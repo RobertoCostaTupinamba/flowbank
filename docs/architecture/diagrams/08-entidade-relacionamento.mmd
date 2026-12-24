@@ -1,0 +1,79 @@
+erDiagram
+  users ||--o{ sessions : "abre"
+  users ||--o{ accounts : "possui"
+  users ||--o{ transactions : "inicia"
+  users ||--o{ notifications : "recebe"
+  accounts ||--o{ ledger_entries : "movimenta"
+  accounts ||--o{ transactions : "origem e destino"
+  transactions ||--o{ ledger_entries : "0 ou 2"
+  transactions |o--o{ transactions : "é estornada por"
+  transactions ||--o| outbox_events : "gera"
+  transactions ||--o{ notifications : "motiva"
+  reconciliation_runs ||--o{ reconciliation_findings : "encontra"
+  users {
+    uuid id PK
+    text email UK
+    text display_name
+    text password_hash
+  }
+  sessions {
+    bytea token_hash PK
+    uuid user_id FK
+    timestamptz expires_at
+  }
+  accounts {
+    uuid id PK
+    text kind "wallet ou simulated_funding"
+    uuid user_id FK "nulo na conta de depósitos"
+    text name
+    bigint balance_cents "carteira nunca negativa"
+  }
+  transactions {
+    uuid id PK
+    text type "deposit, transfer, reversal"
+    text status "completed, rejected"
+    uuid source_account_id FK
+    uuid destination_account_id FK
+    bigint amount_cents "1 a 100000000"
+    uuid reverses_transaction_id FK
+    uuid initiated_by FK, UK
+    uuid idempotency_key UK
+    bytea request_hash
+    text trace_id
+    timestamptz created_at
+  }
+  ledger_entries {
+    bigint id PK
+    uuid transaction_id FK
+    uuid account_id FK
+    bigint amount_cents "negativo sai, positivo entra"
+    bigint balance_after_cents
+  }
+  outbox_events {
+    uuid id PK
+    text type
+    uuid transaction_id FK
+    jsonb data
+    text status "pending, delivered, dead"
+    int attempts
+    timestamptz next_attempt_at
+  }
+  notifications {
+    uuid id PK
+    uuid user_id FK, UK
+    uuid event_id UK
+    uuid transaction_id FK
+    text kind
+    timestamptz read_at
+  }
+  reconciliation_runs {
+    uuid id PK
+    timestamptz started_at
+    int finding_count
+  }
+  reconciliation_findings {
+    uuid run_id FK
+    text check_name
+    bigint expected
+    bigint actual
+  }

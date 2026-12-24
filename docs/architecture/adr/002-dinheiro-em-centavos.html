@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ADR 002: Dinheiro em centavos inteiros, só em real · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="../index.html">Índice</a><a href="../alternativas.html">Alternativas</a><a href="../avaliacao-dos-padroes.html">Padrões</a><a href="../regras-financeiras.html">Regras financeiras</a><a href="../modelo-de-dados.html">Dados</a><a href="../contratos-api.html">API</a><a href="../contratos-eventos.html">Eventos</a><a href="../seguranca.html">Segurança</a><a href="../operacao.html">Operação</a><a href="../tecnologias.html">Tecnologias</a><a href="../etapas.html">Etapas</a><a href="../suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="../adr/README.html">ADRs</a><a href="../evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="adr-002-dinheiro-em-centavos-inteiros-só-em-real">ADR 002: Dinheiro em centavos inteiros, só em real</h1>
+<p><strong>Situação:</strong> proposta, aguarda o dono</p>
+<p><strong>Contexto.</strong> Float é proibido. O valor atravessa PostgreSQL, Go, JSON e JavaScript.</p>
+<p><strong>Decisão.</strong> Inteiro em centavos nos quatro lugares: <code>BIGINT</code>, <code>int64</code>, número inteiro no JSON. Saldo limitado a 2^53 − 1, para o JavaScript nunca perder precisão. Não há campo de moeda.</p>
+<p><strong>Alternativas.</strong> <code>NUMERIC</code>: exato no banco, mas exigiria uma biblioteca decimal em Go e texto no JSON. Valor como texto no JSON: seguro, mas obriga conversão em todo uso, e o limite já elimina o risco. Coluna de moeda: não há segunda moeda.</p>
+<p><strong>Consequências.</strong> Não existe arredondamento, porque nada divide valores. Taxa, juros ou câmbio exigirão novo ADR.</p>
+</main>
+</html>

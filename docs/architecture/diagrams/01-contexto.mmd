@@ -1,0 +1,24 @@
+flowchart TB
+  user["`**Usuário**
+Tem carteiras, deposita,
+transfere e consulta`"]
+  op["`**Operador**
+Acompanha a saúde do sistema
+e a reconciliação`"]
+  fb["`**FlowBank**
+Transações simuladas com
+contabilidade de partidas dobradas`"]
+  obs["`**Observabilidade**
+Grafana, Prometheus, Tempo`"]
+  user -->|"`usa pelo navegador`"| fb
+  fb -->|"`envia métricas e traces`"| obs
+  op -->|"`consulta painéis e alertas`"| obs
+  op -->|"`roda comandos no terminal`"| fb
+  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
+  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
+  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  class user,op pessoa
+  class fb sistema
+  class obs apoio

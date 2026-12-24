@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>O que foi testado nesta proposta · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html" aria-current="page">Evidências</a></nav>
+<main>
+<h1 id="o-que-foi-testado-nesta-proposta">O que foi testado nesta proposta</h1>
+<p>Em 24/12/2026, antes de escrever os documentos, o esquema e o algoritmo foram postos à prova em um PostgreSQL 18.7 temporário, fora do repositório e sem Docker. Os roteiros eram descartáveis, em JavaScript, e não fazem parte da entrega. <strong>Isto prova o desenho, não a implementação:</strong> o QA deve refazer tudo contra o código em Go.</p>
+<h2 id="dinheiro-e-concorrência">Dinheiro e concorrência</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1000 transferências cruzadas entre as mesmas duas carteiras, 60 conexões</td>
+<td>Nenhum deadlock; saldos exatos</td>
+</tr>
+<tr>
+<td>Controle: 200 iguais, <strong>sem</strong> ordenar as travas</td>
+<td>Em duas execuções, 71 e 113 deadlocks, e quase todas as demais esgotaram a espera. A ordenação é o que resolve</td>
+</tr>
+<tr>
+<td>50 requisições simultâneas com a mesma chave</td>
+<td>1 transação, 49 repetições, 1 débito</td>
+</tr>
+<tr>
+<td>Mesma chave com outro valor</td>
+<td>Recusada</td>
+</tr>
+<tr>
+<td>50 transferências de R$ 3,00 com saldo de R$ 10,00</td>
+<td>3 concluídas, 47 rejeitadas, saldo R$ 1,00</td>
+</tr>
+<tr>
+<td>20 estornos simultâneos da mesma transferência</td>
+<td>1 concluído, 19 recusados</td>
+</tr>
+<tr>
+<td>Estorno com o valor já gasto</td>
+<td>Rejeitado, saldo intacto; após depósito e com chave nova, concluído</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="ataques-diretos-ao-banco">Ataques diretos ao banco</h2>
+<p>As 20 tentativas foram recusadas: alterar saldo, criar carteira com saldo, alterar ou apagar histórico (inclusive como dono das tabelas), transação sem lançamentos, com um lado só, com valores diferentes ou com terceiro lançamento, rejeitada com lançamento, depósito saindo de carteira, transferência saindo da conta do sistema, saldo negativo, valor zero, valor acima do limite, mesma conta nos dois lados, estorno de outro valor, segundo estorno e estorno de estorno.</p>
+<h2 id="quedas">Quedas</h2>
+<p>O processo foi morto com <code>SIGKILL</code> em quatro pontos: com as contas travadas, depois dos lançamentos, antes do COMMIT e depois dele. Nos três primeiros nada ficou gravado. No último, a transação ficou. Repetir com a mesma chave resultou em exatamente um débito nos quatro casos.</p>
+<h2 id="eventos">Eventos</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>2000 eventos, 4 workers, 10% das entregas desfeitas antes do COMMIT</td>
+<td>1999 avisos, nenhum repetido</td>
+</tr>
+<tr>
+<td>Evento que sempre falha</td>
+<td>Morto após 8 tentativas, sem segurar os outros</td>
+</tr>
+<tr>
+<td>100 eventos entregues de novo</td>
+<td>Nenhum aviso repetido</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="reconciliação">Reconciliação</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Depois de todos os testes acima</td>
+<td>0 divergências</td>
+</tr>
+<tr>
+<td>20 execuções com transferências em andamento</td>
+<td>0 falsos alarmes</td>
+</tr>
+<tr>
+<td>Saldo alterado, lançamentos e evento apagados por superusuário</td>
+<td>As cinco verificações acusaram</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="tempos">Tempos</h2>
+<p>Servem para ordem de grandeza. Um Mac rápido, sem Docker, com a configuração padrão de gravação do PostgreSQL no macOS, que confirma antes de o disco garantir. No Docker será mais lento.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Medida</th>
+<th>Tempo</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1000 depósitos, 60 conexões</td>
+<td>0,97 s</td>
+</tr>
+<tr>
+<td>2000 transferências entre 20 carteiras, 60 conexões</td>
+<td>0,37 s</td>
+</tr>
+<tr>
+<td>Reconciliação com 200 mil transações</td>
+<td>0,61 s</td>
+</tr>
+<tr>
+<td>50 linhas de extrato</td>
+<td>menos de 1 ms</td>
+</tr>
+<tr>
+<td>30 dias de movimento de uma carteira com cerca de 20 mil lançamentos</td>
+<td>57 ms</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="contratos">Contratos</h2>
+<ul>
+<li>O OpenAPI passou no lint do Redocly, sem contar os avisos de licença e de descrição de grupos.</li>
+<li>O código Go gerado compila, e o TypeScript gerado passa em modo estrito com uma chamada de exemplo.</li>
+<li>Os exemplos dos dois eventos são válidos nos seus esquemas.</li>
+</ul>
+<h2 id="o-que-não-foi-testado">O que não foi testado</h2>
+<ul>
+<li>Nada em Docker, que permaneceu parado: imagens, Compose e otel-lgtm.</li>
+<li>Nada em Go além da compilação do código gerado: <code>pgx</code>, sessão, limites, telemetria.</li>
+<li>As versões do frontend instaladas todas juntas.</li>
+<li>Queda do próprio PostgreSQL e disco cheio.</li>
+</ul>
+</main>
+</html>

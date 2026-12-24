@@ -1,0 +1,36 @@
+flowchart TB
+  t["`Transferência ou estorno
+concluído na api`"]
+  subgraph tx1["`Mesma transação do banco`"]
+    l["`Lançamentos no ledger`"]
+    e["`Evento no outbox
+situação: pendente`"]
+  end
+  p{"`worker pega um evento
+e tenta entregar`"}
+  n["`Na mesma transação do banco:
+cria a notificação, uma por evento
+e marca o evento como entregue`"]
+  r["`Anota o erro e agenda
+1, 2, 4... 64 s`"]
+  x["`Evento morto
+alerta no Grafana`"]
+  o["`Operador corrige a causa e roda
+flowbank outbox replay`"]
+  t --> l & e
+  e --> p
+  p -->|"`funcionou`"| n
+  p -->|"`falhou, tentativas 1 a 7`"| r --> p
+  p -->|"`falhou pela 8ª vez`"| x --> o --> p
+  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
+  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
+  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class t sistema
+  class l,n parte
+  class e dados
+  class p,r,o apoio
+  class x ruim
+  style tx1 fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4

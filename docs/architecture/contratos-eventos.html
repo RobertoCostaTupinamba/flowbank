@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contratos dos eventos · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html" aria-current="page">Eventos</a><a href="seguranca.html">Segurança</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="contratos-dos-eventos">Contratos dos eventos</h1>
+<p>Um evento é um fato já gravado. Ele nasce na mesma transação do banco que moveu o dinheiro, então não existe transferência sem evento nem evento de transferência desfeita.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Evento</th>
+<th>Quando</th>
+<th>Quem consome</th>
+<th>Efeito</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="contracts/events/transfer.completed.v1.schema.json.html">transfer.completed.v1</a></td>
+<td>Transferência concluída</td>
+<td><code>notifications</code></td>
+<td>Avisa quem recebeu</td>
+</tr>
+<tr>
+<td><a href="contracts/events/reversal.completed.v1.schema.json.html">reversal.completed.v1</a></td>
+<td>Estorno concluído</td>
+<td><code>notifications</code></td>
+<td>Avisa quem havia enviado</td>
+</tr>
+</tbody></table>
+</div>
+<p>Depósitos e rejeições não geram evento, porque ninguém os consumiria. Os esquemas trazem um exemplo completo.</p>
+<h2 id="garantias">Garantias</h2>
+<ul>
+<li><strong>Entrega ao menos uma vez.</strong> O consumidor precisa tolerar repetição e usa o <code>id</code> do evento para isso: <code>UNIQUE (event_id, user_id)</code> com <code>ON CONFLICT DO NOTHING</code>.</li>
+<li><strong>Efeito único no FlowBank.</strong> O aviso e a marca de entregue são gravados na mesma transação.</li>
+<li><strong>Sem ordem garantida.</strong> Um evento com falha não segura os seguintes. A tela ordena pela data.</li>
+<li><strong>Versão no nome.</strong> Campo novo opcional mantém a versão. Mudar ou remover campo cria <code>.v2</code>.</li>
+<li><strong>Destinatário.</strong> O consumidor avisa <code>destination_user_id</code>, exceto se for igual a <code>initiated_by</code>. A regra serve aos dois eventos, porque no estorno o destino é quem havia enviado.</li>
+</ul>
+<h2 id="entrega">Entrega</h2>
+<ol>
+<li><p>A cada 1 segundo, ou imediatamente se o ciclo anterior achou algo, o worker executa:</p>
+<pre><code class="language-sql">SELECT * FROM outbox_events
+ WHERE status = &#39;pending&#39; AND next_attempt_at &lt;= now()
+ ORDER BY next_attempt_at, id LIMIT 1
+ FOR UPDATE SKIP LOCKED;
+</code></pre>
+</li>
+<li><p>Abre um <code>SAVEPOINT</code> e chama o consumidor, passando a mesma transação.</p>
+</li>
+<li><p>Deu certo: marca <code>delivered</code> e faz COMMIT.</p>
+</li>
+<li><p>Falhou, inclusive por <code>panic</code>: volta ao <code>SAVEPOINT</code>, soma 1 em <code>attempts</code>, grava <code>last_error</code> e agenda a próxima.</p>
+</li>
+</ol>
+<p>Vários workers podem rodar juntos: <code>SKIP LOCKED</code> impede que dois peguem o mesmo evento.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Falha nº</th>
+<th>1</th>
+<th>2</th>
+<th>3</th>
+<th>4</th>
+<th>5</th>
+<th>6</th>
+<th>7</th>
+<th>8</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Próxima em até</td>
+<td>1 s</td>
+<td>2 s</td>
+<td>4 s</td>
+<td>8 s</td>
+<td>16 s</td>
+<td>32 s</td>
+<td>64 s</td>
+<td>morto</td>
+</tr>
+</tbody></table>
+</div>
+<p>A espera real é sorteada entre metade e o total do valor. Se o banco cair no meio, nada é gravado e a tentativa não conta.</p>
+<p><strong>Eventos mortos</strong> ficam na mesma tabela com <code>status = &#39;dead&#39;</code> e disparam alerta. Depois de corrigir a causa, <code>flowbank outbox replay &lt;id&gt;</code> ou <code>--all-dead</code> os devolve a <code>pending</code> com zero tentativas.</p>
+<h2 id="interface-interna">Interface interna</h2>
+<pre><code class="language-go">package outbox
+
+type Event struct {
+	ID            uuid.UUID
+	Type          string
+	TransactionID uuid.UUID
+	OccurredAt    time.Time
+	Traceparent   *string
+	Data          json.RawMessage
+}
+
+// Append grava o evento na transação de quem chama.
+func Append(ctx context.Context, tx pgx.Tx, eventType string, transactionID uuid.UUID, data any) error
+
+// Handler aplica o efeito usando tx. Devolver erro agenda nova tentativa.
+type Handler func(ctx context.Context, tx pgx.Tx, e Event) error
+</code></pre>
+</main>
+</html>

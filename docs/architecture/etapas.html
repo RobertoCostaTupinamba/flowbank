@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Etapas e trabalho em paralelo · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html" aria-current="page">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="etapas-e-trabalho-em-paralelo">Etapas e trabalho em paralelo</h1>
+<p>Esta página divide o trabalho. O plano detalhado, tarefa a tarefa, é do Tech Lead.</p>
+<h2 id="estrutura-do-repositório">Estrutura do repositório</h2>
+<pre><code>flowbank/
+  go.mod  Makefile  Dockerfile  compose.yaml  .env.example
+  cmd/flowbank/main.go        comandos api, worker, migrate, reconcile, outbox
+  migrations/0001_initial.up.sql
+  api/openapi.yaml            cópia de trabalho do contrato aprovado
+  internal/
+    api/                      código gerado do OpenAPI
+    httpapi/                  servidor, sessão, erros, arquivos web
+    platform/                 config, conexão, telemetria
+    testkit/                  PostgreSQL de teste e dados prontos
+    identity/  ledger/  payments/  reporting/
+    outbox/  notifications/  reconciliation/
+  deploy/                     papéis do banco, painéis e alertas do Grafana
+  web/src/
+    api/                      tipos gerados, cliente, dublês MSW
+    app/                      rotas e moldura das telas
+    shared/                   dinheiro, datas, componentes comuns
+    features/{auth,wallets,dashboard,payments,transactions,statement,notifications}/
+  tests/{integrity,e2e,load}/
+</code></pre>
+<h2 id="etapa-0-fundação-uma-pessoa-antes-de-todos">Etapa 0. Fundação: uma pessoa, antes de todos</h2>
+<p>Entrega tudo que seria disputado por mais de um worker:</p>
+<ul>
+<li><code>go.mod</code>, <code>package.json</code> e lockfiles com <strong>todas</strong> as dependências das duas etapas seguintes;</li>
+<li>migração inicial, contrato e código gerado dos dois lados;</li>
+<li><code>httpapi</code> completo: sessão, tradução de erros, limite de corpo e proteção de origem;</li>
+<li>cada módulo com seu <code>handler.go</code> respondendo 501 e todas as rotas já ligadas. O worker substitui o arquivo sem tocar em <code>main.go</code>;</li>
+<li>as interfaces abaixo;</li>
+<li><code>testkit</code> com PostgreSQL real e funções para criar usuário, carteira e transação;</li>
+<li>no frontend: rotas com telas vazias, cliente, MSW para todas as rotas e <code>parseCents</code>/<code>formatCents</code> testados;</li>
+<li><code>Dockerfile</code>, <code>compose.yaml</code> e <code>make check</code> (formatação, lint, testes e contrato em dia).</li>
+</ul>
+<p><strong>Pronta quando</strong> <code>make check</code> passa e <code>docker compose up</code> mostra a aplicação em <code>127.0.0.1:8080</code> com login respondendo 501.</p>
+<h3 id="interfaces-entre-módulos">Interfaces entre módulos</h3>
+<pre><code class="language-go">// ledger
+type Account struct {
+	ID           uuid.UUID
+	Kind         string     // &quot;wallet&quot; ou &quot;simulated_funding&quot;
+	UserID       *uuid.UUID // nil na conta do sistema
+	BalanceCents int64
+}
+
+var FundingAccountID = uuid.MustParse(&quot;00000000-0000-0000-0000-000000000001&quot;)
+
+// Lock trava as duas contas em ordem de id. A que não existir fica fora do mapa.
+func Lock(ctx context.Context, tx pgx.Tx, a, b uuid.UUID) (map[uuid.UUID]Account, error)
+
+// Post grava os dois lançamentos. Exige Lock antes, na mesma tx.
+func Post(ctx context.Context, tx pgx.Tx, transactionID, source, destination uuid.UUID, amountCents int64) error
+
+// reporting: transação vista por viewer; ErrNotFound se ele não puder vê-la.
+func (r *Reader) Transaction(ctx context.Context, viewer, id uuid.UUID) (api.Transaction, error)
+
+// httpapi: usuário da sessão, posto no contexto pelo middleware.
+func UserID(ctx context.Context) uuid.UUID
+</code></pre>
+<p><code>outbox.Append</code> e <code>outbox.Handler</code> estão em <a href="contratos-eventos.html#interface-interna">contratos dos eventos</a>.</p>
+<h2 id="etapa-1-seis-frentes-ao-mesmo-tempo">Etapa 1. Seis frentes ao mesmo tempo</h2>
+<p>Cada frente é dona exclusiva dos seus diretórios.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Frente</th>
+<th>Diretórios</th>
+<th>Entrega</th>
+<th>Testa sem as outras com</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>B1</strong> Identidade</td>
+<td><code>internal/identity</code></td>
+<td>Cadastro, login, saída, limites</td>
+<td><code>testkit</code></td>
+</tr>
+<tr>
+<td><strong>B2</strong> Dinheiro</td>
+<td><code>internal/ledger</code>, <code>internal/payments</code></td>
+<td>Carteiras, depósito, transferência, estorno, idempotência</td>
+<td><code>testkit</code> e um <code>Reader</code> falso</td>
+</tr>
+<tr>
+<td><strong>B3</strong> Consultas</td>
+<td><code>internal/reporting</code></td>
+<td>Histórico, extrato, dashboard</td>
+<td>Transações criadas pelo <code>testkit</code></td>
+</tr>
+<tr>
+<td><strong>B4</strong> Eventos e conferência</td>
+<td><code>internal/outbox</code>, <code>internal/notifications</code>, <code>internal/reconciliation</code>, <code>deploy/grafana</code></td>
+<td>Entrega, avisos, reconciliação, painéis e alertas</td>
+<td>Eventos criados pelo <code>testkit</code></td>
+</tr>
+<tr>
+<td><strong>F1</strong> Conta e visão geral</td>
+<td><code>web/src/features/{auth,wallets,dashboard}</code></td>
+<td>Entrada, carteiras, dashboard</td>
+<td>MSW</td>
+</tr>
+<tr>
+<td><strong>F2</strong> Movimentação</td>
+<td><code>web/src/features/{payments,transactions,statement,notifications}</code></td>
+<td>Depósito, transferência, estorno, histórico, extrato, avisos</td>
+<td>MSW</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>outbox.Append</code> é entregue pronto na etapa 0, porque B2 depende dele: fica em <code>internal/outbox/append.go</code>, congelado. B4 cria os demais arquivos do pacote.</p>
+<p>B2 é a frente crítica. Merece o revisor mais atento e deve ser revisada antes de B3 e B4.</p>
+<p><strong>Congelados na etapa 1:</strong> tudo fora dos diretórios da tabela, inclusive contrato, migração, manifestos e lockfiles. Quem precisar mudar pede ao Tech Lead; a mudança entra na base e todas as frentes se atualizam.</p>
+<p>O QA pode escrever <code>tests/integrity</code> e <code>tests/e2e</code> em paralelo a partir dos contratos, mas só executa na etapa 2.</p>
+<h2 id="etapa-2-integração">Etapa 2. Integração</h2>
+<p>Juntar B1, B2, B3, B4, F1 e F2, nessa ordem, com <code>make check</code> a cada junção. Pronta quando dois usuários completam no navegador: cadastro, carteira, depósito, transferência, aviso, extrato e estorno.</p>
+<h2 id="etapa-3-provas">Etapa 3. Provas</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parte</th>
+<th>Diretório</th>
+<th>Conteúdo</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Integridade</td>
+<td><code>tests/integrity</code></td>
+<td>As dez regras, a tabela de quedas, eventos duplicados e envenenados</td>
+</tr>
+<tr>
+<td>Ponta a ponta</td>
+<td><code>tests/e2e</code></td>
+<td>Os fluxos com dois usuários e o acesso a recursos alheios</td>
+</tr>
+<tr>
+<td>Carga</td>
+<td><code>tests/load</code></td>
+<td>Transferências cruzadas e concentradas em uma carteira; termina com <code>flowbank reconcile</code> igual a zero</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="etapa-4-fechamento">Etapa 4. Fechamento</h2>
+<p>README, relatório de segurança e consistência, relatório de colaboração. Um documento por pessoa.</p>
+</main>
+</html>

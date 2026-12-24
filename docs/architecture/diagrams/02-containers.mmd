@@ -1,0 +1,38 @@
+flowchart TB
+  user["`**Usuário**`"]
+  subgraph sys["`FlowBank`"]
+    spa["`**Aplicação web**
+React, TypeScript, Tailwind
+roda no navegador`"]
+    api["`**api**
+Go, processo HTTP
+API REST e arquivos da aplicação web`"]
+    worker["`**worker**
+Go, mesma imagem da api
+entrega eventos e reconcilia`"]
+    db[("`**PostgreSQL 18**
+ledger, usuários, sessões,
+outbox e notificações`")]
+  end
+  obs["`**Observabilidade**
+Coletor OpenTelemetry, Prometheus,
+Tempo e Grafana em um container`"]
+  user -->|"`usa`"| spa
+  spa -->|"`JSON por HTTP,
+cookie de sessão`"| api
+  api -->|"`SQL, uma transação
+por operação`"| db
+  worker -->|"`SQL, busca eventos
+pendentes a cada 1 s`"| db
+  api -.->|"`OTLP`"| obs
+  worker -.->|"`OTLP`"| obs
+  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
+  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
+  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  class user pessoa
+  class spa,api,worker sistema
+  class db dados
+  class obs apoio
+  style sys fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4

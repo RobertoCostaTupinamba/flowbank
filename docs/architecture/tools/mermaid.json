@@ -1,0 +1,11 @@
+{
+  "theme": "neutral",
+  "fontFamily": "Helvetica, Arial, sans-serif",
+  "htmlLabels": false,
+  "flowchart": { "htmlLabels": false, "useMaxWidth": true, "wrappingWidth": 420, "nodeSpacing": 60, "rankSpacing": 55 },
+  "sequence": { "useMaxWidth": true, "mirrorActors": false, "messageFontSize": 20, "noteFontSize": 20, "actorFontSize": 20, "actorMargin": 20, "width": 130 },
+  "themeVariables": {
+    "noteBkgColor": "#fffbe6", "noteTextColor": "#3d2a00", "noteBorderColor": "#b7791f", "edgeLabelBackground": "#ffffff"
+  },
+  "themeCSS": ".edgeLabel rect, .edgeLabel .background, .labelBkg { fill: #ffffff !important; opacity: 1 !important; } .edgeLabel { background-color: #ffffff; }"
+}

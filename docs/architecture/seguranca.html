@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Segurança · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html" aria-current="page">Segurança</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="segurança">Segurança</h1>
+<p>A regra de quem vê o quê está em <a href="contratos-api.html#quem-vê-o-quê">contratos da API</a>.</p>
+<h2 id="sessão-e-senha">Sessão e senha</h2>
+<ul>
+<li><strong>Senha:</strong> Argon2id com 19 MiB, 2 passagens e paralelismo 1, o mínimo recomendado pela OWASP. O hash guarda os parâmetros, para que possam mudar.</li>
+<li><strong>Token:</strong> 32 bytes aleatórios de <code>crypto/rand</code>, em base64url. O banco guarda só o SHA-256.</li>
+<li><strong>Cookie:</strong> <code>flowbank_session</code>, <code>HttpOnly</code>, <code>SameSite=Strict</code>, <code>Path=/</code>, 12 horas sem renovação. <code>Secure</code> vem ligado por padrão; o Compose local o desliga, porque há navegadores que recusam <code>Secure</code> em <code>http://localhost</code>.</li>
+<li><strong>Sair</strong> apaga a linha da sessão, e o token deixa de valer na hora. Entrar apaga as sessões vencidas do usuário.</li>
+<li><strong>Login que falha</strong> responde o mesmo texto para e-mail inexistente e senha errada, e calcula um hash nos dois casos para igualar o tempo.</li>
+</ul>
+<h2 id="proteções">Proteções</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Ameaça</th>
+<th>Defesa</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Acessar carteira alheia pelo id</td>
+<td>Dono no <code>WHERE</code> de toda consulta; 404 igual ao de inexistente</td>
+</tr>
+<tr>
+<td>Outro site disparar uma transferência (CSRF)</td>
+<td><code>SameSite=Strict</code> e <code>http.CrossOriginProtection</code>, da biblioteca padrão do Go</td>
+</tr>
+<tr>
+<td>Adivinhar senhas</td>
+<td>5 tentativas por minuto por IP + e-mail e 30 por minuto por IP, em login e cadastro</td>
+</tr>
+<tr>
+<td>Script injetado roubar a sessão</td>
+<td>Cookie <code>HttpOnly</code>; React escapa textos; <code>Content-Security-Policy: default-src &#39;self&#39;</code></td>
+</tr>
+<tr>
+<td>Injeção de SQL</td>
+<td>Só consultas com parâmetros; concatenar valor em SQL reprova a revisão</td>
+</tr>
+<tr>
+<td>Corpo enorme</td>
+<td>Limite de 64 KiB por requisição e tempo máximo de 10 s</td>
+</tr>
+<tr>
+<td>Invasor com a conexão da aplicação</td>
+<td>O papel <code>flowbank_app</code> não altera saldo nem histórico</td>
+</tr>
+<tr>
+<td>Segredo no repositório</td>
+<td><code>.env</code> fora do git; só <code>.env.example</code> é versionado</td>
+</tr>
+<tr>
+<td>Dado pessoal em log</td>
+<td>E-mail, senha, token, cookie e corpo nunca são registrados; só ids</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="limites-aceitos">Limites aceitos</h2>
+<ul>
+<li>O cadastro revela se um e-mail já existe (409). Esconder isso exigiria enviar e-mail, e não há serviço de e-mail.</li>
+<li>O limite de tentativas fica na memória da <code>api</code>: reinicia com ela e não é compartilhado entre réplicas. Atrás da rede do Docker todos podem aparecer com o mesmo IP, então na prática pesa mais o limite por e-mail. Os valores são configuráveis para os testes de carga.</li>
+<li>Não há recuperação de senha, confirmação de e-mail nem segundo fator. Não foram pedidos.</li>
+<li>Não há TLS, porque tudo escuta em 127.0.0.1. Publicar na internet exige rever esta página.</li>
+</ul>
+</main>
+</html>

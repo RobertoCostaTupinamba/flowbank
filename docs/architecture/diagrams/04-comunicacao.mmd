@@ -1,0 +1,37 @@
+flowchart TB
+  spa["`**Aplicação web**`"]
+  subgraph papi["`Processo api`"]
+    direction LR
+    a1["`**httpapi**`"]
+    a2["`**payments**`"]
+    a3["`**ledger** e **outbox**`"]
+  end
+  db[("`**PostgreSQL**
+dados e eventos pendentes`")]
+  subgraph pw["`Processo worker`"]
+    direction LR
+    w1["`**outbox**`"]
+    w2["`**notifications**`"]
+  end
+  spa -->|"`REST, o usuário
+espera a resposta`"| papi
+  spa -.->|"`pergunta por avisos
+a cada 15 s`"| papi
+  a1 -->|"`função Go`"| a2
+  a2 -->|"`função Go, mesma
+transação do banco`"| a3
+  papi -->|"`SQL`"| db
+  db -.->|"`evento, até 1 s depois`"| pw
+  w1 -->|"`função Go, mesma
+transação do banco`"| w2
+  pw -->|"`SQL`"| db
+  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
+  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
+  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  class spa sistema
+  class a1,a2,a3,w1,w2 parte
+  class db dados
+  style papi fill:#f7fafd,stroke:#1168bd
+  style pw fill:#f7fafd,stroke:#1168bd

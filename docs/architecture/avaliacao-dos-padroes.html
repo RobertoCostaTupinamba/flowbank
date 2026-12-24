@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Avaliação dos padrões pedidos · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="avaliacao-dos-padroes.html" aria-current="page">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="avaliação-dos-padrões-pedidos">Avaliação dos padrões pedidos</h1>
+<p>Cada item da seção Arquitetura dos <a href="../requirements.md">requisitos</a>, com a decisão e o motivo.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Decisão</th>
+<th>Motivo</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Microsserviços × monólito modular</td>
+<td><strong>Monólito modular</strong></td>
+<td>Veja <a href="alternativas.html">alternativas</a> e <a href="adr/001-monolito-modular.html">ADR 001</a></td>
+</tr>
+<tr>
+<td>Clean Architecture e hexagonal</td>
+<td><strong>Em parte</strong></td>
+<td>Fica a ideia útil: regras de elegibilidade e validação são funções puras, sem HTTP nem banco. Recusadas as camadas e interfaces para trocar de banco: as garantias dependem do PostgreSQL, e fingir que ele é trocável as esconderia</td>
+</tr>
+<tr>
+<td>Domain-Driven Design</td>
+<td><strong>Em parte</strong></td>
+<td>Fica a divisão em contextos com linguagem própria (<code>identity</code>, <code>ledger</code>, <code>payments</code>...). Recusados agregados, repositórios e fábricas: as regras são poucas e quase todas são restrições do banco</td>
+</tr>
+<tr>
+<td>Comunicação síncrona e assíncrona</td>
+<td><strong>As duas</strong></td>
+<td>Síncrona para o dinheiro, porque o usuário precisa do resultado. Assíncrona para o aviso, que pode esperar</td>
+</tr>
+<tr>
+<td>REST</td>
+<td><strong>Adotado</strong></td>
+<td>O consumidor é um navegador</td>
+</tr>
+<tr>
+<td>gRPC</td>
+<td><strong>Recusado</strong></td>
+<td>Não há chamada entre serviços nossos. Dentro do processo, é uma função Go</td>
+</tr>
+<tr>
+<td>Orientação a eventos</td>
+<td><strong>Em parte</strong></td>
+<td>Dois eventos, com um consumidor. Recusados event sourcing e CQRS: o ledger já é um histórico imutável, e as leituras cabem em <code>JOIN</code></td>
+</tr>
+<tr>
+<td>Partidas dobradas</td>
+<td><strong>Adotado</strong></td>
+<td>É o que permite provar que nenhum valor surgiu ou sumiu. <a href="adr/003-ledger.html">ADR 003</a></td>
+</tr>
+<tr>
+<td>Transactional Outbox</td>
+<td><strong>Adotado</strong></td>
+<td>Sem ele, uma queda entre gravar e avisar perderia o aviso. <a href="adr/007-outbox-sem-broker.html">ADR 007</a></td>
+</tr>
+<tr>
+<td>Broker de mensagens</td>
+<td><strong>Adiado</strong></td>
+<td>Há um só consumidor, no mesmo repositório. Entra quando houver um externo</td>
+</tr>
+<tr>
+<td>Idempotência</td>
+<td><strong>Adotado</strong></td>
+<td>Obrigatória pelas regras financeiras. <a href="adr/005-idempotencia.html">ADR 005</a></td>
+</tr>
+<tr>
+<td>Controle de concorrência</td>
+<td><strong>Adotado</strong></td>
+<td>Travas em ordem fixa. <a href="adr/004-concorrencia.html">ADR 004</a></td>
+</tr>
+<tr>
+<td>Consistência transacional</td>
+<td><strong>Adotado</strong></td>
+<td>Tudo que envolve dinheiro</td>
+</tr>
+<tr>
+<td>Consistência eventual</td>
+<td><strong>Só nos avisos</strong></td>
+<td>Atraso normal de até 1 s no worker e 15 s na tela</td>
+</tr>
+<tr>
+<td>Saga</td>
+<td><strong>Recusado</strong></td>
+<td>Saga coordena transações em bancos diferentes, e há um banco só. O estorno é uma compensação de negócio, pedida por uma pessoa, não o desfazer de uma saga. <a href="adr/006-transacao-sincrona.html">ADR 006</a></td>
+</tr>
+<tr>
+<td>Retries e backoff</td>
+<td><strong>Adotado</strong></td>
+<td>Em três lugares: cliente com a mesma chave, transação após deadlock e entrega de evento</td>
+</tr>
+<tr>
+<td>Dead Letter Queue</td>
+<td><strong>Adotado, sem fila à parte</strong></td>
+<td>Situação <code>dead</code> na tabela de eventos, com alerta e comando para reprocessar</td>
+</tr>
+<tr>
+<td>Circuit breaker</td>
+<td><strong>Recusado</strong></td>
+<td>Não estava na lista, mas costuma vir junto. Não há serviço externo a proteger</td>
+</tr>
+<tr>
+<td>Reconciliação</td>
+<td><strong>Adotado</strong></td>
+<td>Confere o que os gatilhos garantem, por um caminho independente deles</td>
+</tr>
+<tr>
+<td>Auditoria e rastreabilidade</td>
+<td><strong>Em parte</strong></td>
+<td>O ledger imutável é a auditoria financeira. Login, saída e cadastro vão para o log estruturado. Recusada uma tabela de auditoria genérica</td>
+</tr>
+<tr>
+<td>Autenticação e autorização</td>
+<td><strong>Adotado, simples</strong></td>
+<td>Sessão em cookie e filtro por dono em toda consulta. Recusados JWT, provedor externo e papéis de acesso. <a href="adr/009-sessao-em-cookie.html">ADR 009</a></td>
+</tr>
+<tr>
+<td>OpenTelemetry, Prometheus e Grafana</td>
+<td><strong>Adotado, em um container opcional</strong></td>
+<td><a href="adr/011-observabilidade.html">ADR 011</a></td>
+</tr>
+<tr>
+<td>Cache (Redis)</td>
+<td><strong>Recusado</strong></td>
+<td>As leituras medidas levam milissegundos. Saldo em cache seria mais uma fonte de erro</td>
+</tr>
+</tbody></table>
+</div>
+</main>
+</html>

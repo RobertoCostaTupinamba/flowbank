@@ -1,0 +1,47 @@
+flowchart TB
+  subgraph entrada["`Entrada`"]
+    http["`**httpapi**
+rotas geradas do OpenAPI,
+sessão, erros`"]
+    loop["`**laços do worker**
+a cada 1 s e a cada 5 min`"]
+  end
+  subgraph dominio["`Módulos`"]
+    identity["`**identity**
+cadastro, login, sessão`"]
+    payments["`**payments**
+depósito, transferência,
+estorno, idempotência`"]
+    reporting["`**reporting**
+histórico, extrato,
+dashboard (só leitura)`"]
+    ledger["`**ledger**
+carteiras, bloqueio
+e lançamentos`"]
+    outbox["`**outbox**
+grava e entrega eventos,
+tentativas, fila de mortos`"]
+    notifications["`**notifications**
+cria e lista avisos`"]
+    recon["`**reconciliation**
+confere saldos,
+só registra e alerta`"]
+  end
+  db[("`**PostgreSQL**`")]
+  http --> identity & payments & reporting & ledger & notifications
+  loop --> outbox & recon
+  payments -->|"`trava e lança`"| ledger
+  payments -->|"`anexa evento`"| outbox
+  payments -->|"`monta a resposta`"| reporting
+  outbox -->|"`entrega`"| notifications
+  identity & ledger & reporting & outbox & notifications & recon --> db
+  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
+  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
+  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  class http,loop apoio
+  class identity,payments,reporting,ledger,outbox,notifications,recon parte
+  class db dados
+  style entrada fill:#ffffff,stroke:#adb5bd
+  style dominio fill:#f7fafd,stroke:#1168bd
