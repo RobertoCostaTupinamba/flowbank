@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ADR 018: Administradores separados, segundo fator e segunda pessoa · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="../index.html">Índice</a><a href="../alternativas.html">Alternativas</a><a href="../servicos.html">Serviços</a><a href="../avaliacao-dos-padroes.html">Padrões</a><a href="../regras-financeiras.html">Regras financeiras</a><a href="../modelo-de-dados.html">Dados</a><a href="../contratos-api.html">API</a><a href="../contratos-eventos.html">Eventos</a><a href="../seguranca.html">Segurança</a><a href="../modelo-de-ameacas.html">Ameaças</a><a href="../auditoria-e-risco.html">Auditoria e risco</a><a href="../operacao.html">Operação</a><a href="../tecnologias.html">Tecnologias</a><a href="../etapas.html">Etapas</a><a href="../suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="../adr/README.html">ADRs</a><a href="../evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="adr-018-administradores-separados-segundo-fator-e-segunda-pessoa">ADR 018: Administradores separados, segundo fator e segunda pessoa</h1>
+<p><strong>Situação:</strong> proposta, aguarda o dono. A obrigatoriedade para clientes é a pergunta 3 de <a href="../suposicoes-riscos-perguntas.html">perguntas</a></p>
+<p><strong>Motivo:</strong> requisito</p>
+<p><strong>Contexto.</strong> Administradores decidem sobre o dinheiro dos outros. Se houver um só, ou se ele puder criar colegas, a segunda aprovação não protege nada.</p>
+<p><strong>Decisão.</strong> Conta de administrador é outro tipo de conta, sem carteira, em outro processo e endereço. Só nasce pelo terminal. O segundo fator (TOTP) é obrigatório para ela e pedido de novo em cada ação sensível. Desbloquear, subir limite, apagar segundo fator e aprovar estorno alto exigem duas pessoas. Para clientes o segundo fator é opcional, com teto de R$ 1.000,00 por dia sem ele.</p>
+<p><strong>Alternativas.</strong> Um campo de papel na mesma conta e aplicação: uma falha na página do cliente alcançaria o administrador. Chaves de acesso (passkeys): mais fortes contra página falsa, mas pedem HTTPS ou <code>localhost</code> e um segundo caminho para quem não as tem; é o próximo passo natural. Código por SMS ou e-mail: não há canal, e são mais fracos. Tela para criar administradores: uma sessão roubada criaria o cúmplice.</p>
+<p><strong>Consequências.</strong> São necessários pelo menos dois administradores, e quem tem acesso ao terminal da máquina manda no sistema. TOTP não protege de quem engana a pessoa e usa o código na hora. Um cliente que perde aparelho e códigos depende de dois administradores.</p>
+</main>
+</html>

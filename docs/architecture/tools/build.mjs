@@ -30,8 +30,8 @@ if (!process.argv.includes('--html-only')) {
   }
 }
 
-const nav = [['index', 'Índice'], ['alternativas', 'Alternativas'], ['avaliacao-dos-padroes', 'Padrões'], ['regras-financeiras', 'Regras financeiras'],
-  ['modelo-de-dados', 'Dados'], ['contratos-api', 'API'], ['contratos-eventos', 'Eventos'], ['seguranca', 'Segurança'], ['operacao', 'Operação'],
+const nav = [['index', 'Índice'], ['alternativas', 'Alternativas'], ['servicos', 'Serviços'], ['avaliacao-dos-padroes', 'Padrões'], ['regras-financeiras', 'Regras financeiras'],
+  ['modelo-de-dados', 'Dados'], ['contratos-api', 'API'], ['contratos-eventos', 'Eventos'], ['seguranca', 'Segurança'], ['modelo-de-ameacas', 'Ameaças'], ['auditoria-e-risco', 'Auditoria e risco'], ['operacao', 'Operação'],
   ['tecnologias', 'Tecnologias'], ['etapas', 'Etapas'], ['suposicoes-riscos-perguntas', 'Riscos e perguntas'], ['adr/README', 'ADRs'], ['evidencias', 'Evidências']]
 const css = `:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
 nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}

@@ -8,55 +8,109 @@ nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;dis
 main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
 .table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
 code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
-figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
-<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="operacao.html" aria-current="page">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="servicos.html">Serviços</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="modelo-de-ameacas.html">Ameaças</a><a href="auditoria-e-risco.html">Auditoria e risco</a><a href="operacao.html" aria-current="page">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
 <main>
 <h1 id="operação-e-observabilidade">Operação e observabilidade</h1>
 <h2 id="containers">Containers</h2>
 <div class="table"><table>
 <thead>
 <tr>
-<th>Serviço</th>
+<th>Container</th>
 <th>Imagem</th>
-<th>Porta em 127.0.0.1</th>
-<th>Observação</th>
+<th>Endereço em 127.0.0.1</th>
+<th>Memória: esperada · limite</th>
 </tr>
 </thead>
 <tbody><tr>
-<td><code>postgres</code></td>
+<td><code>postgres-core</code></td>
 <td><code>postgres:18.7</code></td>
-<td>5432</td>
-<td>Volume em <code>/var/lib/postgresql</code>: o caminho mudou na versão 18</td>
+<td>não publicado</td>
+<td>150 MB · 512 MB</td>
 </tr>
 <tr>
-<td><code>migrate</code></td>
+<td><code>postgres-audit</code></td>
+<td><code>postgres:18.7</code></td>
+<td>não publicado</td>
+<td>60 MB · 256 MB</td>
+</tr>
+<tr>
+<td><code>nats</code></td>
+<td><code>nats:2.15.4</code></td>
+<td>não publicado</td>
+<td>30 MB · 128 MB</td>
+</tr>
+<tr>
+<td><code>core-api</code></td>
 <td><code>flowbank</code></td>
+<td><code>APP_PORT</code>, 18080</td>
+<td>60 MB · 256 MB</td>
+</tr>
+<tr>
+<td><code>core-admin</code></td>
+<td><code>flowbank</code></td>
+<td><code>ADMIN_PORT</code>, 18081</td>
+<td>40 MB · 256 MB</td>
+</tr>
+<tr>
+<td><code>core-worker</code></td>
+<td><code>flowbank</code></td>
+<td>não publicado</td>
+<td>40 MB · 128 MB</td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td><code>flowbank</code></td>
+<td><code>PROVIDER_PORT</code>, 18090, só a página de pagamento</td>
+<td>30 MB · 128 MB</td>
+</tr>
+<tr>
+<td><code>audit</code></td>
+<td><code>flowbank</code></td>
+<td>não publicado</td>
+<td>30 MB · 256 MB</td>
+</tr>
+<tr>
+<td><code>risk</code></td>
+<td><code>flowbank</code></td>
+<td>não publicado</td>
+<td>30 MB · 128 MB</td>
+</tr>
+<tr>
+<td><strong>Total sempre ligado</strong></td>
 <td></td>
-<td>Roda <code>flowbank migrate</code> e sai. <code>api</code> e <code>worker</code> esperam que termine bem</td>
-</tr>
-<tr>
-<td><code>api</code></td>
-<td><code>flowbank</code></td>
-<td>8080</td>
-<td>Também serve os arquivos da aplicação web</td>
-</tr>
-<tr>
-<td><code>worker</code></td>
-<td><code>flowbank</code></td>
 <td></td>
-<td>Eventos e reconciliação</td>
+<td><strong>cerca de 0,5 GB · 2 GB</strong></td>
 </tr>
 <tr>
-<td><code>observability</code></td>
+<td><code>observability</code>, opcional</td>
 <td><code>grafana/otel-lgtm:0.44.0</code></td>
-<td>3000</td>
-<td>Só com <code>--profile observability</code></td>
+<td><code>GRAFANA_PORT</code>, 18300</td>
+<td>1 GB · 1,5 GB</td>
+</tr>
+<tr>
+<td><code>core-migrate</code>, <code>audit-migrate</code>, <code>nats-setup</code></td>
+<td><code>flowbank</code></td>
+<td></td>
+<td>Rodam uma vez e saem</td>
 </tr>
 </tbody></table>
 </div>
-<p>As portas 5000 e 7000 ficam livres, porque o macOS as usa. A imagem <code>flowbank</code> contém um binário com os comandos <code>api</code>, <code>worker</code>, <code>migrate</code>, <code>reconcile</code> e <code>outbox replay</code>, mais os arquivos da aplicação web.</p>
-<p>Durante o desenvolvimento, o Vite roda fora do Docker em 5173 e repassa <code>/v1</code> para 8080.</p>
+<p><strong>A memória é uma estimativa.</strong> Medi PostgreSQL e NATS fora do Docker; os processos em Go são suposição, a confirmar na etapa 0. Com tudo ligado, o pior caso é 3,5 GB dos cerca de 8 GB do Docker, que é dividido com outros containers do dono. O Compose aplica os limites, para que o FlowBank nunca tome a memória deles.</p>
+<p><strong>Convivência com o que já roda na máquina.</strong> O projeto do Compose se chama <code>flowbank</code>, com redes e volumes próprios. Nenhum banco ou broker publica porta, então as portas padrão de PostgreSQL, NATS, RabbitMQ, Redis e MongoDB não são disputadas. As quatro portas publicadas ficam na faixa 18000 e são configuráveis no <code>.env</code>. O FlowBank não usa, não para e não consulta containers de fora do projeto.</p>
+<p><strong>Uma imagem.</strong> <code>flowbank</code> tem um binário por serviço (<code>core</code>, <code>provider</code>, <code>audit</code>, <code>risk</code>) em alvos separados do mesmo <code>Dockerfile</code>: a imagem de cada serviço não contém o código dos outros. Roda sem root, com sistema de arquivos só de leitura e sem capacidades do Linux. Todos usam <code>restart: unless-stopped</code>.</p>
+<p><strong>Volumes:</strong> <code>core-data</code>, <code>audit-data</code>, <code>nats-data</code>, <code>provider-data</code>, <code>risk-data</code>.</p>
+<p><strong>Acesso.</strong> <code>http://flowbank.localhost:18080</code>, <code>http://admin.localhost:18081</code> e <code>http://provider.localhost:18090</code>. Nomes terminados em <code>.localhost</code> apontam para a própria máquina sem configuração. Para um banco: <code>docker compose exec postgres-core psql -U core_auditor flowbank</code>.</p>
+<p>Durante o desenvolvimento, o Vite roda fora do Docker em 5173 e 5174 e repassa <code>/v1</code>.</p>
+<h2 id="primeira-instalação">Primeira instalação</h2>
+<ol>
+<li><code>make secrets</code> cria <code>secrets/</code> com valores novos. Recusa-se a rodar se a pasta já existir.</li>
+<li><code>docker compose up -d</code></li>
+<li><code>docker compose run --rm core-migrate admin create</code>, duas vezes, para dois administradores.</li>
+</ol>
+<p><code>make demo</code> acrescenta clientes fictícios, com senhas aleatórias mostradas no terminal.</p>
 <h2 id="configuração">Configuração</h2>
+<p>Segredos são arquivos, descritos em <a href="servicos.html#segredos">serviços</a>. O resto vem do ambiente:</p>
 <div class="table"><table>
 <thead>
 <tr>
@@ -66,19 +120,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </thead>
 <tbody><tr>
-<td><code>DATABASE_URL</code></td>
-<td>obrigatória</td>
-<td>Papel <code>flowbank_app</code>; em <code>migrate</code>, <code>flowbank_owner</code></td>
-</tr>
-<tr>
-<td><code>HTTP_ADDR</code></td>
-<td><code>:8080</code></td>
-<td><code>api</code></td>
-</tr>
-<tr>
-<td><code>WEB_DIR</code></td>
-<td><code>/web</code></td>
-<td>Arquivos da aplicação web</td>
+<td><code>APP_PORT</code>, <code>ADMIN_PORT</code>, <code>PROVIDER_PORT</code>, <code>GRAFANA_PORT</code></td>
+<td>18080, 18081, 18090, 18300</td>
+<td>Portas publicadas</td>
 </tr>
 <tr>
 <td><code>COOKIE_SECURE</code></td>
@@ -86,64 +130,87 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td><code>false</code> no Compose local</td>
 </tr>
 <tr>
-<td><code>LOGIN_LIMIT_PER_MINUTE</code>, <code>IP_LIMIT_PER_MINUTE</code></td>
-<td><code>5</code>, <code>30</code></td>
-<td>Limites de tentativas</td>
+<td><code>RETRY_BASE</code></td>
+<td><code>2s</code></td>
+<td>Espera inicial de eventos e webhooks. Os testes usam milissegundos</td>
 </tr>
 <tr>
-<td><code>RECONCILE_INTERVAL</code></td>
+<td><code>RECONCILE_INTERVAL</code>, <code>AUDIT_COMPARE_INTERVAL</code></td>
 <td><code>5m</code></td>
-<td><code>worker</code></td>
+<td>Conferências</td>
 </tr>
 <tr>
 <td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td>
 <td>vazia</td>
-<td>Vazia desliga só o envio. O <code>trace_id</code> continua sendo gerado, porque a transação o guarda</td>
+<td>Vazia desliga só o envio; o <code>trace_id</code> continua sendo gerado</td>
 </tr>
 </tbody></table>
 </div>
-<p>Conexões por processo: 20 na <code>api</code>, 5 no <code>worker</code>.</p>
+<p>Regras de negócio (limites, prazos, valores que pedem código ou segunda pessoa) <strong>não</strong> são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do <code>risk</code>.</p>
+<p>Conexões por processo: 20 no <code>core-api</code>, 10 no <code>core-admin</code>, 8 no <code>core-worker</code>, 5 no <code>audit</code>. Quem não consegue uma em 2 s recebe 503. <code>/readyz</code> usa uma conexão própria, com limite de 1 s. Os <a href="regras-financeiras.html#limites-de-tempo">limites de tempo</a> são fixados pelo programa ao abrir cada conexão.</p>
+<p><strong>Papel do banco.</strong> Antes de atender, cada processo confere <code>current_user</code>. Se não for o seu, registra o motivo e termina com erro.</p>
 <h2 id="o-que-se-observa">O que se observa</h2>
 <ul>
-<li><strong>Traces:</strong> cada requisição HTTP e cada consulta SQL. O <code>trace_id</code> fica na transação, no erro devolvido e no log. O <code>traceparent</code> do evento liga a entrega do aviso à transferência que o gerou.</li>
-<li><strong>Logs:</strong> JSON na saída padrão, com <code>trace_id</code>. Lidos com <code>docker compose logs</code>. Não vão para o Loki.</li>
-<li><strong>Métricas:</strong> enviadas por OTLP.</li>
+<li><strong>Traces:</strong> cada requisição HTTP, consulta SQL, publicação e consumo. O <code>trace_id</code> fica na transação, no evento, no erro devolvido e no log, e atravessa os serviços: um só trace vai da transferência ao aviso, à auditoria e ao alerta.</li>
+<li><strong>Logs:</strong> JSON na saída padrão, com <code>trace_id</code>. Nunca levam e-mail, senha, código, token, cookie, corpo nem segredo.</li>
+<li><strong>Métricas:</strong> enviadas por OTLP. Nenhum rótulo leva id de pessoa, carteira ou transação.</li>
 </ul>
 <div class="table"><table>
 <thead>
 <tr>
 <th>Métrica</th>
+<th>Emitida por</th>
 <th>Alerta</th>
 </tr>
 </thead>
 <tbody><tr>
-<td><code>flowbank_transactions_total{type,status}</code></td>
+<td>Transações por tipo e resultado; duração HTTP por rota</td>
+<td><code>core-api</code>, <code>core-admin</code></td>
 <td></td>
 </tr>
 <tr>
-<td>Duração HTTP por rota, do <code>otelhttp</code></td>
-<td></td>
-</tr>
-<tr>
-<td><code>flowbank_outbox_pending_age_seconds</code>, idade do pendente mais antigo</td>
+<td>Idade do evento não publicado mais antigo</td>
+<td><code>core-admin</code></td>
 <td>Acima de 60 s por 2 min</td>
 </tr>
 <tr>
-<td><code>flowbank_outbox_dead</code></td>
+<td>Mensagens mortas, webhooks mortos</td>
+<td><code>core-admin</code></td>
 <td>Acima de 0</td>
 </tr>
 <tr>
-<td><code>flowbank_reconciliation_findings</code></td>
+<td>Divergências e última reconciliação interna</td>
+<td><code>core-admin</code></td>
+<td>Acima de 0; mais de 15 min atrás</td>
+</tr>
+<tr>
+<td>Depósitos em análise; depósitos sem resposta do provedor há mais de 2 h</td>
+<td><code>core-admin</code></td>
 <td>Acima de 0</td>
 </tr>
 <tr>
-<td><code>flowbank_reconciliation_last_success_timestamp_seconds</code></td>
-<td>Mais de 15 min atrás</td>
+<td>Webhooks com assinatura recusada</td>
+<td><code>core-worker</code></td>
+<td>Acima de 0 em 5 min</td>
+</tr>
+<tr>
+<td>Idade da última prova recebida da auditoria</td>
+<td><code>core-admin</code></td>
+<td>Acima de 5 min</td>
+</tr>
+<tr>
+<td>Divergências, lacunas e última conferência da auditoria</td>
+<td><code>audit</code></td>
+<td>Acima de 0; mais de 15 min atrás</td>
+</tr>
+<tr>
+<td>Alertas de risco abertos há mais de 24 h</td>
+<td><code>core-admin</code></td>
+<td>Acima de 0</td>
 </tr>
 </tbody></table>
 </div>
-<p>Os alertas aparecem no Grafana. Não há envio por e-mail ou mensagem, porque exigiria serviço externo.</p>
-<p>Nenhum rótulo de métrica leva id de usuário, carteira ou transação: criaria uma série por usuário.</p>
+<p>O estado do <code>core-worker</code> é medido pelo <code>core-admin</code>, lendo o banco: se o próprio emitisse, a métrica sumiria quando ele parasse. Pela mesma razão, o core vigia a auditoria e a auditoria vigia o core. Todos os alertas <strong>disparam também na ausência de dados</strong>. Aparecem no Grafana; não há envio externo.</p>
 <h2 id="quando-algo-dá-errado">Quando algo dá errado</h2>
 <div class="table"><table>
 <thead>
@@ -153,16 +220,32 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </thead>
 <tbody><tr>
-<td>Evento morto</td>
-<td>Ler <code>last_error</code>, corrigir a causa, <code>flowbank outbox replay &lt;id&gt;</code></td>
+<td>Mensagem morta</td>
+<td>Ler <code>last_error</code>, corrigir a causa, <code>flowbank &lt;serviço&gt; replay &lt;id&gt;</code></td>
 </tr>
 <tr>
-<td>Divergência na reconciliação</td>
-<td>Ler <code>reconciliation_findings</code>, achar a causa pelo <code>trace_id</code>, só então corrigir</td>
+<td>Divergência interna</td>
+<td>Ler <code>reconciliation_findings</code> e achar a causa pelo <code>trace_id</code>. Saldo derivado errado: procedimento abaixo</td>
 </tr>
 <tr>
-<td>Avisos atrasados</td>
-<td>Conferir se o <code>worker</code> está de pé</td>
+<td>Divergência da auditoria</td>
+<td><strong>Tratar como invasão até prova em contrário.</strong> Parar o <code>core-api</code>, guardar cópia dos dois bancos e rodar <code>audit show &lt;id&gt;</code>. A decisão é do dono</td>
+</tr>
+<tr>
+<td>Lacuna no diário</td>
+<td><code>flowbank core republish --from &lt;seq&gt;</code>. Se continuar, o evento foi apagado no core</td>
+</tr>
+<tr>
+<td>Depósito em análise</td>
+<td>Comparar com <code>provider charge show &lt;referência&gt;</code>; encerrar na tela; devolver com <code>provider charge return &lt;referência&gt;</code></td>
+</tr>
+<tr>
+<td>Avisos e depósitos atrasados</td>
+<td>Conferir se <code>core-worker</code> e <code>nats</code> estão de pé ou reiniciando em laço</td>
+</tr>
+<tr>
+<td>Um processo não inicia</td>
+<td>Ler o log. Os motivos comuns são segredo ausente e papel de banco errado</td>
 </tr>
 <tr>
 <td>Muitos 503</td>
@@ -170,6 +253,61 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p><code>docker compose down</code> preserva os dados. <code>docker compose down -v</code> apaga o volume e <strong>todo</strong> o histórico. Não há backup nesta versão.</p>
+<h3 id="trocar-um-segredo">Trocar um segredo</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Segredo</th>
+<th>Como, sem perder dados</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Senha de papel do banco</td>
+<td><code>ALTER ROLE</code>, trocar o arquivo, reiniciar o processo</td>
+</tr>
+<tr>
+<td>Chave de webhook</td>
+<td>Gerar o par novo; incluir a pública no core; o provedor assina com as duas; retirar a antiga</td>
+</tr>
+<tr>
+<td>Chave das provas</td>
+<td>Gerar o par novo e guardar a pública antiga: ela confere as provas antigas</td>
+</tr>
+<tr>
+<td>Chave NKey, certificado</td>
+<td>Emitir o novo, incluir no servidor, trocar no cliente, retirar o antigo</td>
+</tr>
+<tr>
+<td><code>mfa_key</code></td>
+<td><code>flowbank core rotate-mfa-key</code>, no terminal, decifra e cifra de novo em uma transação</td>
+</tr>
+</tbody></table>
+</div>
+<h3 id="corrigir-um-saldo-derivado">Corrigir um saldo derivado</h3>
+<p>Serve quando os lançamentos estão certos e só o saldo guardado, na conta ou nas linhas do extrato, está errado. <strong>Não muda o valor de nenhum lançamento.</strong> Não existe comando no programa de propósito: precisa de uma pessoa que já achou a causa.</p>
+<ol>
+<li>Parar os processos: <code>docker compose stop core-api core-admin core-worker</code>.</li>
+<li>Guardar uma cópia: <code>docker compose exec postgres-core pg_dump -U core_owner flowbank &gt; antes.sql</code>.</li>
+<li>Abrir <code>docker compose exec postgres-core psql -U core_owner flowbank</code> e executar:</li>
+</ol>
+<pre><code class="language-sql">BEGIN;
+LOCK TABLE accounts, ledger_entries IN SHARE ROW EXCLUSIVE MODE;
+ALTER TABLE ledger_entries DISABLE TRIGGER append_only;
+UPDATE ledger_entries e SET balance_after_cents = r.running
+  FROM (SELECT id, sum(amount_cents) OVER (PARTITION BY account_id ORDER BY id) AS running FROM ledger_entries) r
+ WHERE r.id = e.id AND e.balance_after_cents &lt;&gt; r.running;
+ALTER TABLE ledger_entries ENABLE TRIGGER append_only;
+UPDATE accounts a SET balance_cents = r.total
+  FROM (SELECT c.id, coalesce(sum(e.amount_cents), 0) AS total
+          FROM accounts c LEFT JOIN ledger_entries e ON e.account_id = c.id GROUP BY c.id) r
+ WHERE r.id = a.id AND a.balance_cents &lt;&gt; r.total;
+COMMIT;
+</code></pre>
+<ol start="4">
+<li>Iniciar com <code>docker compose start core-api core-admin core-worker</code> e rodar <code>docker compose exec core-worker flowbank core reconcile</code> e <code>docker compose exec audit flowbank audit compare</code>. Os dois têm de sair com 0; se um sair com 2, outra conferência estava rodando: repetir.</li>
+</ol>
+<p>Se o passo 3 falhar com <code>wallet_not_negative</code>, a pessoa já gastou dinheiro que não existia. Nada foi alterado (executar <code>ROLLBACK</code>). A partir daí é decisão do dono.</p>
+<h2 id="apagar-tudo">Apagar tudo</h2>
+<p><code>docker compose down</code> preserva os dados. <code>docker compose down -v</code> apaga os volumes e <strong>todo</strong> o histórico, inclusive a auditoria. Não há backup nesta versão.</p>
 </main>
 </html>

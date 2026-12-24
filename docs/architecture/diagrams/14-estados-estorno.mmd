@@ -1,0 +1,22 @@
+stateDiagram-v2
+  direction TB
+  state "Pendente" as pend
+  state "Aprovado e estornado" as apr
+  state "Negado" as neg
+  state "Vencido" as ven
+  [*] --> pend: quem enviou pede, com motivo, em até 90 dias
+  note left of pend
+    Continua pendente se falta outra aprovação ou se quem recebeu está sem saldo
+  end note
+  pend --> apr: última aprovação, com saldo
+  pend --> neg: um administrador nega, com motivo
+  pend --> ven: 7 dias sem decisão
+  ven --> [*]: pode pedir de novo nos 90 dias
+  apr --> [*]
+  neg --> [*]
+  classDef aberto fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef bom fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef fim fill:#e9ecef,stroke:#6c757d,color:#212529
+  class pend aberto
+  class apr bom
+  class neg,ven fim

@@ -1,0 +1,47 @@
+flowchart TB
+  cli["`**Navegador do cliente**`"]
+  adm["`**Navegador do administrador**`"]
+  prov["`**provider**
+tratado como outra empresa`"]
+  subgraph f0["`Dentro do FlowBank`"]
+    api["`**core-api**`"]
+    admin["`**core-admin**`"]
+    worker["`**core-worker**`"]
+    db[("`**Banco do core**
+confere papel,
+linha e regra`")]
+    bus{{"`**NATS**
+confere chave
+e assunto`"}}
+    risk["`**risk**
+não decide nada`"]
+    audit["`**audit** e seu banco
+não confia no core`"]
+  end
+  cli ==>|"`**1** sessão, origem,
+dono do recurso`"| api
+  adm ==>|"`**2** o mesmo e
+segundo fator`"| admin
+  prov ==>|"`**4** assinatura, prazo,
+pedido e valor`"| worker
+  api -->|"`**3**`"| db
+  admin -->|"`**3**`"| db
+  worker -->|"`**3**`"| db
+  worker -->|"`**5**`"| bus
+  bus -->|"`**5**`"| risk
+  bus -->|"`**5**`"| audit
+  audit -->|"`**6** só leitura`"| db
+  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
+  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
+  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class cli,adm,prov ruim
+  class api,admin,worker,risk,audit sistema
+  class db dados
+  class bus apoio
+  style f0 fill:#f7fafd,stroke:#b02a37,stroke-width:3px,stroke-dasharray:8 5
+  style db stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4
+  style bus stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4
+  style audit stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4

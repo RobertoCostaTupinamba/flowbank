@@ -1,10 +1,10 @@
 # ADR 005: Chave de idempotência na própria transação
 
-**Situação:** proposta, aguarda o dono
+**Situação:** proposta, aguarda o dono. **Revista com o adendo:** a chave passou a valer para pedidos de depósito e de estorno, que não movem dinheiro na hora.
 
 **Contexto.** O cliente pode repetir um pedido sem saber se o anterior concluiu. Dois pedidos iguais podem chegar juntos.
 
-**Decisão.** `Idempotency-Key` obrigatória nas três rotas que movem dinheiro. A chave e o resumo do pedido são colunas de `transactions`, únicas por usuário. Uma trava por chave enfileira pedidos simultâneos. A resposta da repetição é remontada a partir da transação. `GET /transactions?idempotency_key=` diz ao usuário o que aconteceu com um pedido sem resposta. O navegador guarda as pendências em `localStorage`, por usuário.
+**Decisão.** `Idempotency-Key` obrigatória para transferir, pedir depósito e pedir estorno. A chave e o resumo do pedido são colunas do próprio registro criado, únicas por pessoa. Uma trava por chave enfileira pedidos simultâneos. A resposta da repetição é remontada a partir do registro. Consultar pela chave diz ao usuário o que aconteceu com um pedido sem resposta. O navegador guarda as pendências em `localStorage`, por usuário.
 
 **Alternativas.** Tabela separada com a resposta copiada e validade: mais uma tabela, uma limpeza e um instante em que a chave expira e o débito pode se repetir. Responder 409 ao segundo pedido simultâneo: obrigaria o cliente a tratar um caso a mais.
 

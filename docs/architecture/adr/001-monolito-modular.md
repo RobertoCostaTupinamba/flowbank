@@ -1,6 +1,6 @@
 # ADR 001: Monólito modular com api e worker
 
-**Situação:** proposta, aguarda o dono
+**Situação:** substituída pelo [ADR 012](012-nucleo-e-servicos.md), porque praticar sistemas distribuídos passou a ser um objetivo, e a auditoria independente não cabe em um processo e um banco só. O texto abaixo é o original.
 
 **Contexto.** Uma transferência altera duas carteiras, o histórico e o evento ao mesmo tempo. O sistema roda em uma máquina, para poucos usuários, e será construído por vários workers em paralelo.
 

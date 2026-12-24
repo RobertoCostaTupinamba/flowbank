@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Auditoria independente e operações suspeitas · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="servicos.html">Serviços</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="modelo-de-ameacas.html">Ameaças</a><a href="auditoria-e-risco.html" aria-current="page">Auditoria e risco</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="auditoria-independente-e-operações-suspeitas">Auditoria independente e operações suspeitas</h1>
+<h2 id="auditoria">Auditoria</h2>
+<h3 id="independente-de-quem">Independente de quem</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Independente de</th>
+<th>Porque</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Aplicação do core e seus defeitos</td>
+<td>Outro processo e outro código. O evento nasce no banco do core, por gatilho, não no código que pode esquecê-lo</td>
+</tr>
+<tr>
+<td>Dono do banco do core</td>
+<td>O diário está em outro PostgreSQL, com outra senha e outro dono</td>
+</tr>
+<tr>
+<td>Administradores do FlowBank</td>
+<td>Nenhuma tela ou rota deles alcança o diário</td>
+</tr>
+<tr>
+<td>Provedor</td>
+<td>A auditoria lê as cobranças e compara</td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>Não é independente</strong> de quem controla a máquina, que alcança todos os containers e segredos. Em um ambiente real, a auditoria ficaria com outra equipe, em outra conta.</p>
+<h3 id="o-que-registra">O que registra</h3>
+<p>Todas as transações, concluídas ou rejeitadas; mudanças de depósito e de pedido de estorno; aprovações; atos de administrador com motivo; alertas concluídos; e acessos: entradas, falhas, trocas de credencial, consultas de administrador a clientes. O <a href="contracts/events.schema.json.html">esquema dos eventos</a> lista tudo.</p>
+<p>Não recebe e-mail, nome, senha, código nem texto livre de cliente. Os ids permitem achar a pessoa no core.</p>
+<h3 id="como-funciona">Como funciona</h3>
+<ol>
+<li>O core numera os eventos sem lacunas (<code>seq</code>) e os publica em ordem.</li>
+<li>O <code>audit</code> grava cada um em <code>journal</code>, no texto exato recebido. Cada linha leva o hash da anterior: mudar uma quebra todas as seguintes.</li>
+<li>A cada minuto, ou a cada 1000 linhas, assina com Ed25519 a posição e o hash da última. Essa <strong>prova</strong> vai para o core, que a guarda.</li>
+<li>A cada 5 minutos compara o core e o provedor com o diário, pelas <a href="regras-financeiras.html#reconciliação">conferências</a>.</li>
+</ol>
+<p>Cada lado guarda a prova do outro: o <code>audit</code> tem os fatos do core; o core tem as assinaturas do <code>audit</code>.</p>
+<h3 id="como-adulteração-e-omissão-aparecem">Como adulteração e omissão aparecem</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>O que alguém faz</th>
+<th>Quem percebe</th>
+<th>Como</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Apaga uma transferência inteira e ajusta os saldos no core</td>
+<td><code>audit</code></td>
+<td>Está no diário e não está no banco</td>
+</tr>
+<tr>
+<td>Muda valor, autor ou destino de uma transação</td>
+<td><code>audit</code></td>
+<td>Campos diferentes</td>
+</tr>
+<tr>
+<td>Muda um saldo</td>
+<td>Reconciliação do core e <code>audit</code></td>
+<td>Soma diferente</td>
+</tr>
+<tr>
+<td>Grava uma transação sem evento</td>
+<td>Reconciliação do core e <code>audit</code></td>
+<td>Está no banco e não está no diário</td>
+</tr>
+<tr>
+<td>Impede a publicação ou apaga eventos no broker</td>
+<td><code>audit</code></td>
+<td>Lacuna em <code>seq</code> ou falta em relação ao banco</td>
+</tr>
+<tr>
+<td>Publica um evento falso</td>
+<td><code>audit</code></td>
+<td>Está no diário e não está no banco</td>
+</tr>
+<tr>
+<td>Altera o diário</td>
+<td><code>flowbank audit verify</code></td>
+<td>Hash quebrado</td>
+</tr>
+<tr>
+<td>Altera o diário e refaz todos os hashes</td>
+<td><code>flowbank audit verify</code></td>
+<td>Contradiz as provas que o core guardou</td>
+</tr>
+<tr>
+<td>Apaga as provas no core</td>
+<td><code>flowbank audit verify</code></td>
+<td>O <code>audit</code> tem as assinaturas que emitiu</td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>O que não aparece:</strong> uma mentira contada desde o início. Se o <code>core-api</code> invadido transferir em nome de Ana, a auditoria registra fielmente &quot;Ana transferiu&quot;. E quem apagar uma transação antes de o evento sair, em cerca de um segundo, não deixa rastro, mas também não deixa efeito.</p>
+<h3 id="se-a-auditoria-estiver-fora-do-ar">Se a auditoria estiver fora do ar</h3>
+<p>As operações continuam. Bloqueá-las daria a quem derrubasse a auditoria o poder de parar o FlowBank. Os eventos esperam no banco e no broker, sem prazo, e entram na ordem quando ela volta. Atraso acima de 5 minutos dispara alerta e aparece na tela do administrador. Enquanto durar, uma adulteração só será percebida depois; por isso o atraso é tratado como incidente, não como manutenção.</p>
+<h3 id="quem-lê">Quem lê</h3>
+<p>O operador, no terminal: <code>flowbank audit verify</code>, <code>audit compare</code> e <code>audit show &lt;id&gt;</code>. Os números vão para o Grafana. A tela do administrador mostra só o atraso e a hora da última prova, porque quem é auditado não deve ser o intermediário da auditoria.</p>
+<h2 id="operações-suspeitas">Operações suspeitas</h2>
+<p><strong>As regras alertam depois; nunca bloqueiam.</strong> O que precisa ser impedido antes (limite, bloqueio, código, saldo) está no core e não depende do <code>risk</code>. Assim, um erro na detecção gera um alerta a mais, nunca dinheiro parado.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Regra</th>
+<th>Dispara quando</th>
+<th>Suspeita</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>many_transfers</code></td>
+<td>Mais de 10 transferências da mesma pessoa em 5 minutos</td>
+<td>Automação ou conta tomada</td>
+</tr>
+<tr>
+<td><code>pass_through</code></td>
+<td>80% ou mais do que entrou sai em até 10 minutos, a partir de R$ 500,00</td>
+<td>Conta de passagem</td>
+</tr>
+<tr>
+<td><code>below_threshold</code></td>
+<td>3 ou mais transferências em 24 horas entre R$ 800,00 e R$ 1.000,00, ou total do dia nessa faixa por 3 dias seguidos</td>
+<td>Fracionar para fugir do código</td>
+</tr>
+<tr>
+<td><code>new_recipient_high_value</code></td>
+<td>R$ 2.000,00 ou mais para alguém a quem nunca enviou, até 24 horas depois de trocar senha ou segundo fator</td>
+<td>Conta tomada</td>
+</tr>
+<tr>
+<td><code>many_rejections</code></td>
+<td>5 ou mais recusas de limite, bloqueio, saldo ou código em 10 minutos</td>
+<td>Tentativa e erro</td>
+</tr>
+<tr>
+<td><code>admin_browsing</code></td>
+<td>Um administrador consulta mais de 30 clientes ou aprova mais de 10 estornos em 1 hora</td>
+<td>Abuso interno</td>
+</tr>
+</tbody></table>
+</div>
+<p>Os valores são configuração do serviço. São um ponto de partida, sem dados reais que os justifiquem.</p>
+<p><strong>Quem trata.</strong> O alerta aparece para os administradores, que concluem como procedente ou não, com texto obrigatório. Bloquear a carteira é um ato à parte, decidido por uma pessoa. Um administrador não conclui alerta sobre si mesmo. O cliente não é avisado de que há um alerta.</p>
+<p><strong>Por que a detecção não derruba as transferências.</strong> O <code>risk</code> lê do broker, depois do COMMIT. Não há chamada do core para ele, nem espera, nem trava em comum. Se parar por horas, relê tudo ao voltar. Se perder o arquivo, refaz desde o primeiro evento.</p>
+<p><strong>Repetição, atraso e reprocessamento.</strong> Cada evento conta uma vez, pelo id. As janelas usam a hora do fato, não a da chegada. O id do alerta é calculado a partir da regra, da pessoa e do início da janela: reler produz os mesmos ids, e o core ignora os que já tem. Uma regra nova pode ser testada sobre todo o passado em um arquivo separado, sem publicar.</p>
+</main>
+</html>

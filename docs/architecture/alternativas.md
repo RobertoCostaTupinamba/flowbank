@@ -1,58 +1,85 @@
 # Alternativas arquiteturais
 
+A primeira proposta recusava microsserviços porque praticar sistemas distribuídos não era um objetivo. Agora é, e a segurança virou requisito principal. A comparação foi refeita do zero, com dois motivos aceitos para cada peça: **requisito** do dono ou **prática** de sistemas distribuídos que ele pediu. Peça sem um dos dois não entra.
+
 ## Recomendação
 
-**Opção B: monólito modular com dois processos, `api` e `worker`, sobre um PostgreSQL.** Uma transferência mexe em duas carteiras, no histórico e no evento. Com um banco só, isso é uma transação: ou tudo acontece, ou nada. Separar em serviços trocaria essa garantia por um protocolo que teríamos de construir e testar, sem que o projeto ganhe algo que precise. O segundo processo existe por um motivo concreto: o aviso ao usuário pode falhar ou atrasar sem tocar no dinheiro.
+**Opção C: um núcleo financeiro indivisível, `core`, cercado por três serviços: `provider`, `audit` e `risk`.**
+
+O dinheiro continua se movendo em uma única transação de banco. Os outros três ficam fora do núcleo porque cada um precisa de algo que um módulo não consegue dar:
+
+- o **provedor** é outra empresa na história do projeto; dentro do núcleo, não haveria origem externa para controlar;
+- a **auditoria** só é independente se quem é auditado não puder alterá-la;
+- a **detecção de risco** ganha ao ser refeita do zero a partir dos eventos e não pode atrasar uma transferência.
+
+Assim, tudo que um sistema distribuído tem de difícil (mensagem repetida, perdida ou fora de ordem, serviço fora do ar, confiança entre partes) aparece nas bordas, onde um erro não cria nem destrói dinheiro.
 
 ## As quatro opções
 
-| | A. Monólito, um processo | **B. Monólito modular + worker** | C. Microsserviços | D. B + notificações separadas |
+| | A. Monólito modular | B. Núcleo + provedor + auditoria | **C. B + risco** | D. Microsserviços por domínio |
 |---|---|---|---|---|
-| Processos nossos | 1 | 2, da mesma imagem | 5 | 3 |
-| Bancos | 1 | 1 | 4 | 2 |
-| Mensageria | Nenhuma | Tabela no PostgreSQL | NATS JetStream | NATS JetStream |
-| Contratos a manter | 1 OpenAPI | 1 OpenAPI, 2 eventos | 1 OpenAPI, 4 protobuf, cerca de 5 eventos | 1 OpenAPI, 2 eventos |
-| Transferência | Uma transação | Uma transação | Uma transação, se carteiras e ledger ficarem juntos | Uma transação |
-| Aviso falha | Falha a transferência, ou o aviso se perde | Tenta de novo, sem afetar o dinheiro | Igual a B | Igual a B |
-| Extrato e dashboard | `JOIN` | `JOIN` | Cópia dos dados, com atraso | `JOIN` |
-| Custo de desenvolvimento | Menor | Pouco acima de A: outbox e worker | Muito maior: gateway, autenticação entre serviços, cópias, testes entre serviços | Acima de B: broker, segundo banco e deploy |
-| Custo de operação local | 2 containers | 3, mais o de migração, que sai | 10 ou mais | 6 |
-| Trabalho em paralelo | Bom, por pacote | Bom, por pacote | Bom, por serviço, depois de fechar mais contratos | Bom |
+| Serviços nossos | 1, mais o provedor, que é externo em qualquer opção | 3 | 4 | 9: gateway, identidade, ledger, depósitos, estornos, avisos, risco, auditoria, provedor |
+| Containers sempre ligados | 4 | 8 | 9 | cerca de 20 |
+| Memória estimada, sem observabilidade | 0,3 GB | 0,45 GB | 0,5 GB | cerca de 1 GB |
+| Transferência | Uma transação | Uma transação | Uma transação | Uma transação só se saldo, limite, bloqueio e ledger ficarem juntos |
+| Auditoria independente | **Não.** O dono do banco altera o fato e a prova | Sim | Sim | Sim |
+| Risco fora do ar | Pode atrasar tarefas do mesmo processo | Igual a A | Nenhum efeito no dinheiro | Nenhum efeito no dinheiro |
+| Invasão da entrada pública alcança | Tudo | Só o papel dela no banco | Só o papel dela no banco | Só o serviço dela, mas há mais entradas e credenciais |
+| Prática de sistemas distribuídos | Webhook | + broker, provas entre serviços | + modelo de leitura próprio, reprocessamento, eventos fora de ordem | + autenticação distribuída, saga, cópias de dados |
+| Custo de desenvolvimento | Menor | Médio | Um serviço pequeno acima de B | Muito maior |
 
-Os containers de observabilidade não entram na conta, pois seriam iguais em todas.
+### A. Monólito modular
 
-### A. Monólito em um processo
+- **A favor:** o menor custo e a menor superfície de ataque interna.
+- **Contra:** não atende à auditoria independente. Quem invadir o único processo, ou for dono do único banco, controla o fato e o registro dele. Pratica pouco do que o dono pediu.
 
-- **A favor:** o mínimo possível. O aviso poderia ser gravado junto com a transferência.
-- **Contra:** um defeito no aviso impediria a transferência. Não haveria onde exercitar tentativas, fila de mortos e mensagem duplicada, que o pedido manda o QA testar.
+### B. Núcleo com provedor e auditoria
 
-### B. Monólito modular com worker
+- **A favor:** atende a todos os requisitos. A detecção seria um módulo nas tarefas do `core`.
+- **Contra:** o único leitor de eventos fora do núcleo seria a auditoria, que só grava. Falta o caso mais comum da prática: um serviço que monta a própria visão dos dados e convive com atraso e repetição.
 
-- **A favor:** a garantia financeira é do banco, não de um protocolo nosso. Uma chamada entre módulos é uma função, que não cai nem expira. Uma falha do worker não derruba a api.
-- **Contra:** nada impede fisicamente um módulo de ler a tabela de outro; a disciplina vem de revisão. `api` e `worker` são publicados juntos. O banco é ponto único de falha.
+### C. Núcleo com provedor, auditoria e risco
 
-### C. Microsserviços
+- **A favor:** acrescenta um serviço pequeno e descartável, que pode ser apagado e refeito relendo os eventos.
+- **Contra:** o `risk` **não é exigido por requisito**: entra por prática. Mais um processo e um contrato para manter.
+
+### D. Microsserviços por domínio
 
 ![Alternativa em microsserviços](diagrams/11-alternativa-microsservicos.svg)
 
-*Azul: processo nosso. Amarelo: banco. Cinza: mensageria. Linha cheia: chamada que espera resposta. Tracejada: evento.*
+*Azul: processo nosso, com o banco dele. Cinza: apoio e o provedor. Linha cheia: chamada que espera resposta. Tracejada: evento.*
 
-- **A favor:** cada parte escala, falha e é publicada sozinha. É a melhor opção para praticar sistemas distribuídos.
-- **Contra:** cada chamada passa a poder falhar pela metade. O extrato depende de uma cópia que atrasa. São 10 ou mais containers para um usuário.
-- **Mesmo aqui, carteiras, transferências e ledger ficariam no mesmo serviço.** Separá-los exigiria uma saga para algo que o banco resolve em uma transação, e criaria momentos em que o dinheiro saiu de um lado e não chegou ao outro.
+- **A favor:** pratica mais: autenticação distribuída, saga de estorno, cópias de dados.
+- **Contra:** o limite diário, o bloqueio e o saldo precisam ser lidos e alterados no mesmo instante. Em serviços separados, uma transferência passaria entre a consulta e a gravação, a menos que construíssemos um protocolo de reserva. A dificuldade nova ficaria justamente onde um erro vira dinheiro errado, e haveria mais credenciais e caminhos para um avaliador atacar.
 
-### D. Monólito com notificações separadas
+## Os serviços da recomendação
 
-- **A favor:** pratica broker e serviço independente na única parte em que uma falha não envolve dinheiro.
-- **Contra:** mais um banco, um broker e um deploy para um módulo pequeno.
+| Pergunta | `provider` | `audit` | `risk` |
+|---|---|---|---|
+| Por que existe | **Requisito:** provedor fictício com webhooks | **Requisito:** auditoria independente | **Prática**, a serviço do requisito de detecção |
+| Por que não um módulo | Um módulo assinaria e conferiria o próprio aviso: não haveria duas partes nem confiança a provar | Um módulo usaria o banco, a credencial e o processo de quem é auditado | Poderia ser. Fora, tem dados próprios, não disputa recursos com o dinheiro e pode ser refeito sem tocar no núcleo |
+| Dados que possui | Contas pagadoras fictícias, cobranças e webhooks a entregar | Diário encadeado de tudo que o núcleo publicou, provas assinadas e divergências | Movimentos e sinais recentes, copiados dos eventos |
+| Se ele cair | Depósitos novos esperam; o resto funciona | Tudo funciona; eventos esperam no broker e um alerta avisa do atraso | Tudo funciona; alertas atrasam |
+| Se o resto cair | Continua recebendo pagamentos e repete o webhook por 24 h | Mantém o diário e as provas | Mantém o que já sabe |
+| Quanto custa | 1 container, cerca de 30 MB; um contrato HTTP e um de webhook | 2 containers, cerca de 90 MB; um banco a mais | 1 container, cerca de 30 MB |
+| O que se pratica | Chamada idempotente a terceiros, webhook assinado, conferência do que nunca chegou | Diário à prova de adulteração, prova cruzada entre serviços, detecção de omissão | Leitura própria, eventos repetidos e atrasados, reprocessamento |
+
+O broker, NATS JetStream, passa a se justificar: há três leitores independentes dos mesmos eventos. Na primeira proposta havia um.
+
+## O que ficou de fora, e por quê
+
+| Candidato | Motivo |
+|---|---|
+| Dividir o ledger | Saldo, limite, bloqueio e lançamento precisam da mesma transação |
+| Serviço de identidade | O ganho seria isolar senhas e segredos. O `core` já faz isso por papel de banco e por cifra. O custo seria uma dependência de rede em cada requisição ou sessões que demoram a ser canceladas. É o primeiro candidato se o dono quiser praticar mais |
+| Serviço de notificações | Grava uma linha para a tela. Não tem dado, risco nem ritmo próprio |
+| Serviço de estornos | A aprovação move dinheiro. Fora do ledger, exigiria uma saga para algo que o banco resolve em uma transação |
+| Gateway de API | Há dois endereços públicos, cada um com um processo. Um gateway só repassaria |
 
 ## O que me faria mudar de ideia
 
 | Se isto for verdade | Eu mudaria para |
 |---|---|
-| Praticar microsserviços é um objetivo em si, e não um meio | D. O ledger continua inteiro |
-| Outro sistema, fora deste repositório, precisar dos eventos | B com broker no lugar do laço do worker. O outbox permanece e passa a publicar |
-| Equipes diferentes precisarem publicar em ritmos diferentes | Extrair o módulo dessa equipe |
-| Uma parte precisar de muito mais recursos que as outras | Extrair essa parte. Antes disso, subir mais réplicas de `api` ou `worker` |
-
-B não fecha portas. As fronteiras já existem como pacotes, os eventos já têm contrato, e `notifications` só conhece o evento que recebe.
+| O dono preferir menos peças para manter | B: as regras do `risk` viram um módulo do `core-worker`, sem mudar eventos |
+| O dono quiser praticar autenticação distribuída | C com identidade separada |
+| Uma parte precisar de muito mais recursos que as outras | Mais réplicas dela; nenhum serviço guarda estado só na memória |

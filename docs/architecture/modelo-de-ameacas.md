@@ -1,0 +1,126 @@
+# Modelo de ameaças
+
+Proporcional ao projeto: um simulador local, com dados fictícios, que será atacado de propósito por um avaliador independente. Usa a lista [OWASP ASVS 5.0.0](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0), nível 2, mais três requisitos do nível 3 que combinam com dinheiro. Os números entre colchetes são requisitos dela.
+
+## O que se protege
+
+| Ativo | Se for perdido |
+|---|---|
+| Integridade dos saldos e do histórico | Dinheiro surge, some ou muda de dono |
+| Decisões: estorno, bloqueio, limite | Alguém tira proveito com aparência de regra |
+| Contas e sessões, principalmente de administrador | O atacante age como outra pessoa |
+| Prova do que aconteceu | Não se sabe mais em que acreditar |
+| Dados pessoais: nome, e-mail, movimentação | Exposição |
+| Segredos: senhas de banco, chaves | Todos os anteriores |
+| Disponibilidade das transferências | O serviço para |
+
+## Quem ataca
+
+| Ator | Tem no começo | Quer |
+|---|---|---|
+| Visitante | Acesso às páginas | Entrar em contas, descobrir quem é cliente |
+| Cliente malicioso | Conta, segundo fator e carteiras válidas | Gastar mais do que tem, furar limite, ver ou tirar dos outros |
+| Dois clientes combinados | Duas contas | Enviar, estornar e ficar com os dois lados |
+| Quem tomou uma conta de cliente | Senha ou sessão de alguém | Esvaziar a carteira antes de ser notado |
+| Administrador malicioso ou com conta tomada | Sessão de administrador, talvez com código | Favorecer alguém, espionar, apagar rastros |
+| Provedor falso ou comprometido | Rede, ou a chave de verdade | Criar saldo |
+| Serviço interno comprometido | Um processo inteiro e suas credenciais | Alcançar o que não é dele |
+| Dono de um banco | Senha de migração | Alterar o passado |
+| Dependência maliciosa | Código dentro da compilação | Qualquer um dos anteriores |
+
+Fora do modelo: quem controla a máquina, o Docker ou a pasta `secrets/`. Contra esse, nenhum controle deste projeto vale.
+
+## Fronteiras de confiança
+
+![Fronteiras de confiança](diagrams/12-fronteiras-de-confianca.svg)
+
+Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe confere quem é, se pode e se o conteúdo faz sentido, mesmo que o outro lado seja nosso. Vermelho é o que está fora do nosso controle.
+
+| Fronteira | Quem confere | O que confere |
+|---|---|---|
+| 1. Navegador → `core-api` | `core-api` | Sessão, origem, formato, dono do recurso, código recente |
+| 2. Navegador → `core-admin` | `core-admin` | O mesmo, com papel de administrador |
+| 3. Processos do core → banco | PostgreSQL | Papel, coluna, linha, tipo de movimento, aprovação, limite, equilíbrio |
+| 4. Provedor → core | `core-worker` | Assinatura, prazo, repetição, pedido existente, valor |
+| 5. Serviços → broker | NATS | Chave e lista de assuntos |
+| 6. Core ↔ auditoria | `audit` e `core-worker` | Cada um confere a prova do outro |
+
+## Ameaças e controles
+
+"Onde fica" é o último ponto que segura se os outros falharem. Os testes ficam em `tests/security`, salvo os que já estão nas [regras financeiras](regras-financeiras.md#as-regras).
+
+### Contas e sessões
+
+| Ameaça | Controle | Onde fica | Teste | ASVS |
+|---|---|---|---|---|
+| Adivinhar senha, inclusive em paralelo | Contagem antes da conferência, por IP e e-mail | Banco | 50 palpites simultâneos: no máximo 5 conferidos | 6.3.1 |
+| Usar senhas vazadas | Lista de senhas comuns, segundo fator | `core-api` | Cadastrar com senha da lista: 422 | 6.2.4, 6.3.3 |
+| Descobrir quem é cliente | Mesma resposta e mesmo tempo no login | `core-api` | Comparar corpo e tempo de e-mail existente e inexistente | 6.3.8, em parte |
+| Reusar código do segundo fator | Intervalo só cresce | Banco | O mesmo código 20 vezes ao mesmo tempo: um aceito | 6.5.1 |
+| Ler segredos do segundo fator no banco | AES-GCM com chave fora do banco | Arquivo de segredo | Copiar o segredo cifrado para outra conta: não abre | 11.3 |
+| Pular o segundo fator | Sessão em estágio `password` só aceita código e saída | `core-api`, `core-admin` | Percorrer **todas** as rotas com sessão incompleta: 401 | 2.3.1 |
+| Fixar ou roubar sessão | Token novo a cada nível, `HttpOnly`, prazos, hash no banco | Banco | Usar o token antigo depois do código: 401 | 7.2.4, 7.3 |
+| Sessão roubada e transferência | Código recente acima de R$ 1.000,00 no dia; limite diário | Banco, no limite | Transferir com sessão válida e código de 6 minutos atrás: 403 | 7.5.3 |
+| Cookie do cliente usado no administrador | Nomes, endereços, linhas e papéis separados | Banco | Enviar o token de cliente ao `core-admin`: 401 | 3.5.4 |
+| Outro site disparar ação | `SameSite=Strict` e conferência de origem | Os três processos web | `POST` com `Origin` de outra porta: 403 | 3.5.1 |
+
+### Cliente malicioso
+
+| Ameaça | Controle | Onde fica | Teste | ASVS |
+|---|---|---|---|---|
+| Ver ou usar recurso de outro pelo id | Dono no `WHERE` de toda consulta; 404 igual ao inexistente | `core-api` | Percorrer todas as rotas com id alheio | 8.2.2 |
+| Enviar campos a mais (`role`, `status`, `initiated_by`) | Tipos gerados do contrato ignoram; o banco não dá permissão às colunas | Banco | Enviar os campos em cada rota e conferir que nada mudou | 8.2.3 |
+| Gastar duas vezes, furar limite, repetir | Regras 3, 4, 5 e 11 | Banco | Nas regras | 2.3.4 |
+| Enviar, receber de volta por estorno e pagar com o mesmo dinheiro | O estorno só tira o que ainda está na carteira | Banco | Regra 9 | 2.3.3 |
+| Pedir estorno do que recebeu ou de transferência alheia | Só quem enviou | Banco | Os dois casos: 404 ou 422 | 8.2.2 |
+| Dois clientes combinados contra um terceiro via estorno | Administrador vê os dois lados; duas pessoas acima de R$ 1.000,00 | Pessoa | Não há teste automático; é julgamento humano | 2.3.5 |
+| Texto malicioso em descrição, nome ou motivo | React escapa; CSP; o administrador vê como texto | Navegador | Gravar `<img onerror>` em cada campo e abrir as **três** aplicações | 1.2, 3.4 |
+| Esgotar o sistema | Limites por conta, 64 KiB por corpo, prazos, 4 hashes simultâneos | Todos | Rajada em login, cadastro e consulta; os outros usuários seguem | 2.4.1, 15.1.3 |
+
+### Administrador malicioso ou com conta tomada
+
+| Ameaça | Controle | Onde fica | Teste | ASVS |
+|---|---|---|---|---|
+| Mover dinheiro ou mudar saldo | Nenhuma rota; papel `core_admin` só cria estorno aprovado | Banco | Com o papel dele, criar transferência e depósito: falha | 8.2.1 |
+| Aprovar o próprio pedido ou decidir sozinho | Segunda pessoa | Banco | Regra 14 | 2.3.5 |
+| Criar outro administrador | Só pelo terminal | Banco | Com todos os papéis, inserir e promover: falha | 8.2.1 |
+| Desligar a proteção de uma conta para tomá-la | Segunda pessoa; o administrador não define senha nem código; a pessoa é avisada | Banco | Apagar o segundo fator e tentar entrar sem a senha | 6.4.4 |
+| Espionar clientes | Busca exata, 60 por minuto, cada consulta auditada, regra `admin_browsing` | `core-admin`, `audit` | 31 consultas em uma hora: um alerta e 31 linhas no diário | 16.3 |
+| Apagar rastros | Atos só recebem `INSERT` e decisão; diário fora do alcance | Outro serviço | Regra 15 | 16.4.2 |
+
+### Provedor e webhook
+
+| Ameaça | Controle | Onde fica | Teste | ASVS |
+|---|---|---|---|---|
+| Webhook forjado | Ed25519; o core só tem a chave pública | `core-worker` | Outra chave, corpo, id ou horário trocado: 401 ou 400 | 4.1.5 |
+| Webhook repetido | `webhook-id` único, depósito com estado final, prazo de 5 minutos | Banco | Regra 13 | 2.3.1 |
+| Provedor comprometido cria saldo | Só credita o que foi pedido, uma vez, no valor pedido, até R$ 10.000,00 por pessoa por dia | Banco | Assinar pagamento de pedido inexistente e de outro valor | 2.3.2 |
+| Endereço de pagamento malicioso (`javascript:`, outro site) | Só aceita o prefixo configurado | `core-worker` | Provedor falso devolve endereço ruim: pedido não avança | 1.2.2 |
+| Usar o core para alcançar a rede interna | O core só chama um endereço fixo, da configuração | `core-worker` | Não há entrada de usuário em endereço | 13.2.4 |
+
+### Entre serviços
+
+| Ameaça | Controle | Onde fica | Teste | ASVS |
+|---|---|---|---|---|
+| Um serviço agir como outro | Papel, NKey ou certificado próprio | Banco, broker, provedor | Cada credencial em cada porta que não é dela: recusada | 13.2.1, 13.2.2 |
+| `core-api` invadido cria dinheiro ou vira administrador | Tipo de movimento por papel, segurança por linha | Banco | Os 35 ataques por papel | 8.3.1 |
+| Evento forjado ou apagado | Conferência com o banco, sequência sem lacunas | `audit` | Regra 15 | 16.4.3 |
+| Conectar sem credencial | Nada aceita conexão anônima | Banco, broker, provedor | De um container estranho em cada rede: recusado | 13.2.1 |
+| Escutar a rede interna | TLS em todas as conexões | Todos | Conectar sem TLS e com autoridade certificadora errada: recusado | 12.3 |
+| Dependência ou imagem adulterada | Versões e resumos fixos, `govulncheck`, `npm audit`, lista de componentes (SBOM) | `make check` | Introduzir uma versão vulnerável conhecida: `make check` falha | 15.1.2, 15.2 |
+| Vazar segredo ou dado em log | Lista do que pode ser registrado; erro sem detalhe interno | Todos | Rodar os testes e procurar e-mails, senhas, códigos e tokens nos logs | 16.2.5, 16.5.1 |
+
+## O que ficou de fora da ASVS
+
+| Requisito | Situação | Motivo |
+|---|---|---|
+| 12.1 e 12.2, TLS com o navegador | Fora | Só 127.0.0.1. Exigiria instalar uma autoridade certificadora na máquina do dono |
+| 6.4.3, recuperação de senha | Fora | Não há canal para provar identidade |
+| 6.3.8 no cadastro | Fora | Revela e-mail já usado; esconder exige e-mail |
+| 6.3.3 para clientes | Em parte | Segundo fator opcional, compensado pelo teto de R$ 1.000,00 por dia |
+| 7.5.2, ver cada sessão aberta | Em parte | A pessoa encerra todas as outras, sem lista |
+| 13.3.1, cofre de segredos | Em parte | Arquivos por container. Um cofre seria mais um serviço para uma máquina só |
+| V5 arquivos, V9 tokens autocontidos, V10 OAuth, V17 WebRTC | Não se aplicam | Não existem no sistema |
+| Nível 3 | Fora | Exige chave física e módulo de hardware. As exceções adotadas são 2.3.5, segunda pessoa; 7.5.3, nova confirmação; e 4.1.5, mensagem assinada |
+
+A lista completa, requisito a requisito, é um entregável da [etapa 4](etapas.md#etapa-4-provas), quando houver código para apontar.

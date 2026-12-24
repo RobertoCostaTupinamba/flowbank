@@ -1,29 +1,30 @@
 # Avaliação dos padrões pedidos
 
-Cada item da seção Arquitetura dos [requisitos](../requirements.md), com a decisão e o motivo.
+Cada item da seção Arquitetura dos [requisitos](../requirements.md), reavaliado com o [adendo de segurança](../requirements-adendo-seguranca.md).
 
 | Item | Decisão | Motivo |
 |---|---|---|
-| Microsserviços × monólito modular | **Monólito modular** | Veja [alternativas](alternativas.md) e [ADR 001](adr/001-monolito-modular.md) |
+| Microsserviços × monólito modular | **Meio-termo:** núcleo indivisível e três serviços | Reavaliado com o adendo. Veja [alternativas](alternativas.md) e [ADR 012](adr/012-nucleo-e-servicos.md) |
 | Clean Architecture e hexagonal | **Em parte** | Fica a ideia útil: regras de elegibilidade e validação são funções puras, sem HTTP nem banco. Recusadas as camadas e interfaces para trocar de banco: as garantias dependem do PostgreSQL, e fingir que ele é trocável as esconderia |
-| Domain-Driven Design | **Em parte** | Fica a divisão em contextos com linguagem própria (`identity`, `ledger`, `payments`...). Recusados agregados, repositórios e fábricas: as regras são poucas e quase todas são restrições do banco |
-| Comunicação síncrona e assíncrona | **As duas** | Síncrona para o dinheiro, porque o usuário precisa do resultado. Assíncrona para o aviso, que pode esperar |
+| Domain-Driven Design | **Em parte** | Fica a divisão em contextos com linguagem própria: serviços por fora, módulos por dentro. Recusados agregados, repositórios e fábricas: as regras são poucas e quase todas são restrições do banco |
+| Comunicação síncrona e assíncrona | **As duas** | Síncrona para o dinheiro, dentro de um serviço. Assíncrona entre serviços, para que nenhum pare o outro |
 | REST | **Adotado** | O consumidor é um navegador |
-| gRPC | **Recusado** | Não há chamada entre serviços nossos. Dentro do processo, é uma função Go |
-| Orientação a eventos | **Em parte** | Dois eventos, com um consumidor. Recusados event sourcing e CQRS: o ledger já é um histórico imutável, e as leituras cabem em `JOIN` |
+| gRPC | **Recusado** | Há uma só chamada interna entre serviços nossos e o provedor, que faz o papel de um terceiro; terceiros usam HTTP. Usá-lo só para praticar criaria um contrato sem necessidade |
+| Orientação a eventos | **Adotado entre serviços** | Três leitores independentes. Recusados event sourcing e CQRS dentro do core: o ledger já é um histórico imutável, e as leituras cabem em `JOIN` |
 | Partidas dobradas | **Adotado** | É o que permite provar que nenhum valor surgiu ou sumiu. [ADR 003](adr/003-ledger.md) |
-| Transactional Outbox | **Adotado** | Sem ele, uma queda entre gravar e avisar perderia o aviso. [ADR 007](adr/007-outbox-sem-broker.md) |
-| Broker de mensagens | **Adiado** | Há um só consumidor, no mesmo repositório. Entra quando houver um externo |
+| Transactional Outbox | **Adotado** | O evento nasce por gatilho, na transação do fato. [ADR 013](adr/013-nats-jetstream.md) |
+| Broker de mensagens | **Adotado:** NATS JetStream | Antes havia um leitor; agora há três, em serviços diferentes. [ADR 013](adr/013-nats-jetstream.md) |
 | Idempotência | **Adotado** | Obrigatória pelas regras financeiras. [ADR 005](adr/005-idempotencia.md) |
 | Controle de concorrência | **Adotado** | Travas em ordem fixa. [ADR 004](adr/004-concorrencia.md) |
 | Consistência transacional | **Adotado** | Tudo que envolve dinheiro |
-| Consistência eventual | **Só nos avisos** | Atraso normal de até 1 s no worker e 15 s na tela |
-| Saga | **Recusado** | Saga coordena transações em bancos diferentes, e há um banco só. O estorno é uma compensação de negócio, pedida por uma pessoa, não o desfazer de uma saga. [ADR 006](adr/006-transacao-sincrona.md) |
-| Retries e backoff | **Adotado** | Em três lugares: cliente com a mesma chave, transação após deadlock e entrega de evento |
-| Dead Letter Queue | **Adotado, sem fila à parte** | Situação `dead` na tabela de eventos, com alerta e comando para reprocessar |
-| Circuit breaker | **Recusado** | Não estava na lista, mas costuma vir junto. Não há serviço externo a proteger |
-| Reconciliação | **Adotado** | Confere o que os gatilhos garantem, por um caminho independente deles |
-| Auditoria e rastreabilidade | **Em parte** | O ledger imutável é a auditoria financeira. Login, saída e cadastro vão para o log do container, que se perde com ele. Veja [o que é rastreável](suposicoes-riscos-perguntas.md#o-que-é-rastreável). Recusada uma tabela de auditoria genérica |
-| Autenticação e autorização | **Adotado, simples** | Sessão em cookie e filtro por dono em toda consulta. Recusados JWT, provedor externo e papéis de acesso. [ADR 009](adr/009-sessao-em-cookie.md) |
+| Consistência eventual | **Nas bordas** | Depósito, aviso, auditoria e risco. Nunca em saldo, limite ou bloqueio |
+| Saga | **Recusado** | O depósito tem passos em dois serviços, mas só o último move dinheiro no core, então não há o que desfazer: há repetir e conferir. O estorno é uma transação só |
+| Retries e backoff | **Adotado** | Cliente com a mesma chave, transação após deadlock, chamada ao provedor, webhook e consumo de evento |
+| Dead Letter Queue | **Adotado** | Cada consumidor guarda as suas mensagens mortas, com alerta e comando para reprocessar |
+| Circuit breaker | **Recusado** | A única chamada externa sai de um laço em segundo plano que já espaça as tentativas |
+| Reconciliação | **Adotado, em três níveis** | Interna, core × diário e core × provedor |
+| Auditoria e rastreabilidade | **Adotado, em serviço próprio** | Diário encadeado e provas assinadas. [ADR 015](adr/015-auditoria-independente.md) |
+| Autenticação e autorização | **Adotado** | Sessão em cookie, segundo fator, dois papéis de pessoa e quatro de processo, com o banco conferindo. Recusados JWT e provedor externo. [ADR 009](adr/009-sessao-em-cookie.md), [ADR 018](adr/018-segundo-fator-e-administradores.md) |
 | OpenTelemetry, Prometheus e Grafana | **Adotado, em um container opcional** | [ADR 011](adr/011-observabilidade.md) |
 | Cache (Redis) | **Recusado** | As leituras medidas levam milissegundos. Saldo em cache seria mais uma fonte de erro |
+| Service mesh, Kubernetes, Vault | **Recusados** | Não estavam na lista, mas costumam vir junto. Resolvem problemas de muitas máquinas e equipes |

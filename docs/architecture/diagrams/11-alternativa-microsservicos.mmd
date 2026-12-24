@@ -1,33 +1,38 @@
 flowchart TB
-  spa["`**Aplicação web**`"]
-  gw["`**Gateway**
-rotas e sessão`"]
-  id["`**identity**`"]
+  web["`**Aplicações web**`"]
+  gw["`**gateway**`"]
+  id["`**identidade**
+e banco`"]
   led["`**ledger**
-carteiras, transferências, estornos`"]
-  rep["`**reporting**
-cópia para leitura`"]
-  not["`**notifications**`"]
+saldo, limite, bloqueio,
+transferências e banco`"]
+  dep["`**depósitos**
+e banco`"]
+  rev["`**estornos**
+e banco`"]
+  prov["`**provedor**`"]
   bus{{"`**NATS JetStream**`"}}
-  d1[("`banco`")]
-  d2[("`banco`")]
-  d3[("`banco`")]
-  d4[("`banco`")]
-  spa -->|"`REST`"| gw
-  gw -->|"`gRPC`"| id & led & rep & not
-  led -.->|"`publica`"| bus
-  id -.->|"`publica`"| bus
-  bus -.->|"`consome`"| rep
-  bus -.->|"`consome`"| not
-  id --- d1
-  led --- d2
-  rep --- d3
-  not --- d4
+  not["`**avisos**
+e banco`"]
+  risk["`**risco**
+e banco`"]
+  aud["`**auditoria**
+e banco`"]
+  web -->|"`REST`"| gw
+  gw -->|"`gRPC`"| id & led & dep & rev
+  dep -->|"`credita`"| led
+  rev -->|"`saga`"| led
+  dep <-->|"`HTTPS`"| prov
+  id -.-> bus
+  led -.-> bus
+  rev -.-> bus
+  dep -.-> bus
+  bus -.-> not & risk & aud
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class spa,gw,id,led,rep,not sistema
-  class d1,d2,d3,d4 dados
-  class bus apoio
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class web,gw,id,led,dep,rev,not,risk,aud sistema
+  class bus,prov apoio

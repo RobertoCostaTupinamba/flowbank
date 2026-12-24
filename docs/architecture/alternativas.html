@@ -8,152 +8,241 @@ nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;dis
 main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
 .table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
 code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
-figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
-<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html" aria-current="page">Alternativas</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html" aria-current="page">Alternativas</a><a href="servicos.html">Serviços</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="modelo-de-ameacas.html">Ameaças</a><a href="auditoria-e-risco.html">Auditoria e risco</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
 <main>
 <h1 id="alternativas-arquiteturais">Alternativas arquiteturais</h1>
+<p>A primeira proposta recusava microsserviços porque praticar sistemas distribuídos não era um objetivo. Agora é, e a segurança virou requisito principal. A comparação foi refeita do zero, com dois motivos aceitos para cada peça: <strong>requisito</strong> do dono ou <strong>prática</strong> de sistemas distribuídos que ele pediu. Peça sem um dos dois não entra.</p>
 <h2 id="recomendação">Recomendação</h2>
-<p><strong>Opção B: monólito modular com dois processos, <code>api</code> e <code>worker</code>, sobre um PostgreSQL.</strong> Uma transferência mexe em duas carteiras, no histórico e no evento. Com um banco só, isso é uma transação: ou tudo acontece, ou nada. Separar em serviços trocaria essa garantia por um protocolo que teríamos de construir e testar, sem que o projeto ganhe algo que precise. O segundo processo existe por um motivo concreto: o aviso ao usuário pode falhar ou atrasar sem tocar no dinheiro.</p>
+<p><strong>Opção C: um núcleo financeiro indivisível, <code>core</code>, cercado por três serviços: <code>provider</code>, <code>audit</code> e <code>risk</code>.</strong></p>
+<p>O dinheiro continua se movendo em uma única transação de banco. Os outros três ficam fora do núcleo porque cada um precisa de algo que um módulo não consegue dar:</p>
+<ul>
+<li>o <strong>provedor</strong> é outra empresa na história do projeto; dentro do núcleo, não haveria origem externa para controlar;</li>
+<li>a <strong>auditoria</strong> só é independente se quem é auditado não puder alterá-la;</li>
+<li>a <strong>detecção de risco</strong> ganha ao ser refeita do zero a partir dos eventos e não pode atrasar uma transferência.</li>
+</ul>
+<p>Assim, tudo que um sistema distribuído tem de difícil (mensagem repetida, perdida ou fora de ordem, serviço fora do ar, confiança entre partes) aparece nas bordas, onde um erro não cria nem destrói dinheiro.</p>
 <h2 id="as-quatro-opções">As quatro opções</h2>
 <div class="table"><table>
 <thead>
 <tr>
 <th></th>
-<th>A. Monólito, um processo</th>
-<th><strong>B. Monólito modular + worker</strong></th>
-<th>C. Microsserviços</th>
-<th>D. B + notificações separadas</th>
+<th>A. Monólito modular</th>
+<th>B. Núcleo + provedor + auditoria</th>
+<th><strong>C. B + risco</strong></th>
+<th>D. Microsserviços por domínio</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>Processos nossos</td>
-<td>1</td>
-<td>2, da mesma imagem</td>
-<td>5</td>
+<td>Serviços nossos</td>
+<td>1, mais o provedor, que é externo em qualquer opção</td>
 <td>3</td>
-</tr>
-<tr>
-<td>Bancos</td>
-<td>1</td>
-<td>1</td>
 <td>4</td>
-<td>2</td>
+<td>9: gateway, identidade, ledger, depósitos, estornos, avisos, risco, auditoria, provedor</td>
 </tr>
 <tr>
-<td>Mensageria</td>
-<td>Nenhuma</td>
-<td>Tabela no PostgreSQL</td>
-<td>NATS JetStream</td>
-<td>NATS JetStream</td>
+<td>Containers sempre ligados</td>
+<td>4</td>
+<td>8</td>
+<td>9</td>
+<td>cerca de 20</td>
 </tr>
 <tr>
-<td>Contratos a manter</td>
-<td>1 OpenAPI</td>
-<td>1 OpenAPI, 2 eventos</td>
-<td>1 OpenAPI, 4 protobuf, cerca de 5 eventos</td>
-<td>1 OpenAPI, 2 eventos</td>
+<td>Memória estimada, sem observabilidade</td>
+<td>0,3 GB</td>
+<td>0,45 GB</td>
+<td>0,5 GB</td>
+<td>cerca de 1 GB</td>
 </tr>
 <tr>
 <td>Transferência</td>
 <td>Uma transação</td>
 <td>Uma transação</td>
-<td>Uma transação, se carteiras e ledger ficarem juntos</td>
 <td>Uma transação</td>
+<td>Uma transação só se saldo, limite, bloqueio e ledger ficarem juntos</td>
 </tr>
 <tr>
-<td>Aviso falha</td>
-<td>Falha a transferência, ou o aviso se perde</td>
-<td>Tenta de novo, sem afetar o dinheiro</td>
-<td>Igual a B</td>
-<td>Igual a B</td>
+<td>Auditoria independente</td>
+<td><strong>Não.</strong> O dono do banco altera o fato e a prova</td>
+<td>Sim</td>
+<td>Sim</td>
+<td>Sim</td>
 </tr>
 <tr>
-<td>Extrato e dashboard</td>
-<td><code>JOIN</code></td>
-<td><code>JOIN</code></td>
-<td>Cópia dos dados, com atraso</td>
-<td><code>JOIN</code></td>
+<td>Risco fora do ar</td>
+<td>Pode atrasar tarefas do mesmo processo</td>
+<td>Igual a A</td>
+<td>Nenhum efeito no dinheiro</td>
+<td>Nenhum efeito no dinheiro</td>
+</tr>
+<tr>
+<td>Invasão da entrada pública alcança</td>
+<td>Tudo</td>
+<td>Só o papel dela no banco</td>
+<td>Só o papel dela no banco</td>
+<td>Só o serviço dela, mas há mais entradas e credenciais</td>
+</tr>
+<tr>
+<td>Prática de sistemas distribuídos</td>
+<td>Webhook</td>
+<td>+ broker, provas entre serviços</td>
+<td>+ modelo de leitura próprio, reprocessamento, eventos fora de ordem</td>
+<td>+ autenticação distribuída, saga, cópias de dados</td>
 </tr>
 <tr>
 <td>Custo de desenvolvimento</td>
 <td>Menor</td>
-<td>Pouco acima de A: outbox e worker</td>
-<td>Muito maior: gateway, autenticação entre serviços, cópias, testes entre serviços</td>
-<td>Acima de B: broker, segundo banco e deploy</td>
-</tr>
-<tr>
-<td>Custo de operação local</td>
-<td>2 containers</td>
-<td>3, mais o de migração, que sai</td>
-<td>10 ou mais</td>
-<td>6</td>
-</tr>
-<tr>
-<td>Trabalho em paralelo</td>
-<td>Bom, por pacote</td>
-<td>Bom, por pacote</td>
-<td>Bom, por serviço, depois de fechar mais contratos</td>
-<td>Bom</td>
+<td>Médio</td>
+<td>Um serviço pequeno acima de B</td>
+<td>Muito maior</td>
 </tr>
 </tbody></table>
 </div>
-<p>Os containers de observabilidade não entram na conta, pois seriam iguais em todas.</p>
-<h3 id="a-monólito-em-um-processo">A. Monólito em um processo</h3>
+<h3 id="a-monólito-modular">A. Monólito modular</h3>
 <ul>
-<li><strong>A favor:</strong> o mínimo possível. O aviso poderia ser gravado junto com a transferência.</li>
-<li><strong>Contra:</strong> um defeito no aviso impediria a transferência. Não haveria onde exercitar tentativas, fila de mortos e mensagem duplicada, que o pedido manda o QA testar.</li>
+<li><strong>A favor:</strong> o menor custo e a menor superfície de ataque interna.</li>
+<li><strong>Contra:</strong> não atende à auditoria independente. Quem invadir o único processo, ou for dono do único banco, controla o fato e o registro dele. Pratica pouco do que o dono pediu.</li>
 </ul>
-<h3 id="b-monólito-modular-com-worker">B. Monólito modular com worker</h3>
+<h3 id="b-núcleo-com-provedor-e-auditoria">B. Núcleo com provedor e auditoria</h3>
 <ul>
-<li><strong>A favor:</strong> a garantia financeira é do banco, não de um protocolo nosso. Uma chamada entre módulos é uma função, que não cai nem expira. Uma falha do worker não derruba a api.</li>
-<li><strong>Contra:</strong> nada impede fisicamente um módulo de ler a tabela de outro; a disciplina vem de revisão. <code>api</code> e <code>worker</code> são publicados juntos. O banco é ponto único de falha.</li>
+<li><strong>A favor:</strong> atende a todos os requisitos. A detecção seria um módulo nas tarefas do <code>core</code>.</li>
+<li><strong>Contra:</strong> o único leitor de eventos fora do núcleo seria a auditoria, que só grava. Falta o caso mais comum da prática: um serviço que monta a própria visão dos dados e convive com atraso e repetição.</li>
 </ul>
-<h3 id="c-microsserviços">C. Microsserviços</h3>
-<figure><a href="diagrams/11-alternativa-microsservicos.svg"><img src="diagrams/11-alternativa-microsservicos.svg" alt="Alternativa em microsserviços" width="726"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
-  spa[&quot;`**Aplicação web**`&quot;]
-  gw[&quot;`**Gateway**
-rotas e sessão`&quot;]
-  id[&quot;`**identity**`&quot;]
+<h3 id="c-núcleo-com-provedor-auditoria-e-risco">C. Núcleo com provedor, auditoria e risco</h3>
+<ul>
+<li><strong>A favor:</strong> acrescenta um serviço pequeno e descartável, que pode ser apagado e refeito relendo os eventos.</li>
+<li><strong>Contra:</strong> o <code>risk</code> <strong>não é exigido por requisito</strong>: entra por prática. Mais um processo e um contrato para manter.</li>
+</ul>
+<h3 id="d-microsserviços-por-domínio">D. Microsserviços por domínio</h3>
+<figure><a href="diagrams/11-alternativa-microsservicos.svg"><img src="diagrams/11-alternativa-microsservicos.svg" alt="Alternativa em microsserviços" width="827"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+  web[&quot;`**Aplicações web**`&quot;]
+  gw[&quot;`**gateway**`&quot;]
+  id[&quot;`**identidade**
+e banco`&quot;]
   led[&quot;`**ledger**
-carteiras, transferências, estornos`&quot;]
-  rep[&quot;`**reporting**
-cópia para leitura`&quot;]
-  not[&quot;`**notifications**`&quot;]
+saldo, limite, bloqueio,
+transferências e banco`&quot;]
+  dep[&quot;`**depósitos**
+e banco`&quot;]
+  rev[&quot;`**estornos**
+e banco`&quot;]
+  prov[&quot;`**provedor**`&quot;]
   bus{{&quot;`**NATS JetStream**`&quot;}}
-  d1[(&quot;`banco`&quot;)]
-  d2[(&quot;`banco`&quot;)]
-  d3[(&quot;`banco`&quot;)]
-  d4[(&quot;`banco`&quot;)]
-  spa --&gt;|&quot;`REST`&quot;| gw
-  gw --&gt;|&quot;`gRPC`&quot;| id &amp; led &amp; rep &amp; not
-  led -.-&gt;|&quot;`publica`&quot;| bus
-  id -.-&gt;|&quot;`publica`&quot;| bus
-  bus -.-&gt;|&quot;`consome`&quot;| rep
-  bus -.-&gt;|&quot;`consome`&quot;| not
-  id --- d1
-  led --- d2
-  rep --- d3
-  not --- d4
+  not[&quot;`**avisos**
+e banco`&quot;]
+  risk[&quot;`**risco**
+e banco`&quot;]
+  aud[&quot;`**auditoria**
+e banco`&quot;]
+  web --&gt;|&quot;`REST`&quot;| gw
+  gw --&gt;|&quot;`gRPC`&quot;| id &amp; led &amp; dep &amp; rev
+  dep --&gt;|&quot;`credita`&quot;| led
+  rev --&gt;|&quot;`saga`&quot;| led
+  dep &lt;--&gt;|&quot;`HTTPS`&quot;| prov
+  id -.-&gt; bus
+  led -.-&gt; bus
+  rev -.-&gt; bus
+  dep -.-&gt; bus
+  bus -.-&gt; not &amp; risk &amp; aud
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class spa,gw,id,led,rep,not sistema
-  class d1,d2,d3,d4 dados
-  class bus apoio
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class web,gw,id,led,dep,rev,not,risk,aud sistema
+  class bus,prov apoio
 </code></pre></details></figure>
-<p><em>Azul: processo nosso. Amarelo: banco. Cinza: mensageria. Linha cheia: chamada que espera resposta. Tracejada: evento.</em></p>
+<p><em>Azul: processo nosso, com o banco dele. Cinza: apoio e o provedor. Linha cheia: chamada que espera resposta. Tracejada: evento.</em></p>
 <ul>
-<li><strong>A favor:</strong> cada parte escala, falha e é publicada sozinha. É a melhor opção para praticar sistemas distribuídos.</li>
-<li><strong>Contra:</strong> cada chamada passa a poder falhar pela metade. O extrato depende de uma cópia que atrasa. São 10 ou mais containers para um usuário.</li>
-<li><strong>Mesmo aqui, carteiras, transferências e ledger ficariam no mesmo serviço.</strong> Separá-los exigiria uma saga para algo que o banco resolve em uma transação, e criaria momentos em que o dinheiro saiu de um lado e não chegou ao outro.</li>
+<li><strong>A favor:</strong> pratica mais: autenticação distribuída, saga de estorno, cópias de dados.</li>
+<li><strong>Contra:</strong> o limite diário, o bloqueio e o saldo precisam ser lidos e alterados no mesmo instante. Em serviços separados, uma transferência passaria entre a consulta e a gravação, a menos que construíssemos um protocolo de reserva. A dificuldade nova ficaria justamente onde um erro vira dinheiro errado, e haveria mais credenciais e caminhos para um avaliador atacar.</li>
 </ul>
-<h3 id="d-monólito-com-notificações-separadas">D. Monólito com notificações separadas</h3>
-<ul>
-<li><strong>A favor:</strong> pratica broker e serviço independente na única parte em que uma falha não envolve dinheiro.</li>
-<li><strong>Contra:</strong> mais um banco, um broker e um deploy para um módulo pequeno.</li>
-</ul>
+<h2 id="os-serviços-da-recomendação">Os serviços da recomendação</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Pergunta</th>
+<th><code>provider</code></th>
+<th><code>audit</code></th>
+<th><code>risk</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Por que existe</td>
+<td><strong>Requisito:</strong> provedor fictício com webhooks</td>
+<td><strong>Requisito:</strong> auditoria independente</td>
+<td><strong>Prática</strong>, a serviço do requisito de detecção</td>
+</tr>
+<tr>
+<td>Por que não um módulo</td>
+<td>Um módulo assinaria e conferiria o próprio aviso: não haveria duas partes nem confiança a provar</td>
+<td>Um módulo usaria o banco, a credencial e o processo de quem é auditado</td>
+<td>Poderia ser. Fora, tem dados próprios, não disputa recursos com o dinheiro e pode ser refeito sem tocar no núcleo</td>
+</tr>
+<tr>
+<td>Dados que possui</td>
+<td>Contas pagadoras fictícias, cobranças e webhooks a entregar</td>
+<td>Diário encadeado de tudo que o núcleo publicou, provas assinadas e divergências</td>
+<td>Movimentos e sinais recentes, copiados dos eventos</td>
+</tr>
+<tr>
+<td>Se ele cair</td>
+<td>Depósitos novos esperam; o resto funciona</td>
+<td>Tudo funciona; eventos esperam no broker e um alerta avisa do atraso</td>
+<td>Tudo funciona; alertas atrasam</td>
+</tr>
+<tr>
+<td>Se o resto cair</td>
+<td>Continua recebendo pagamentos e repete o webhook por 24 h</td>
+<td>Mantém o diário e as provas</td>
+<td>Mantém o que já sabe</td>
+</tr>
+<tr>
+<td>Quanto custa</td>
+<td>1 container, cerca de 30 MB; um contrato HTTP e um de webhook</td>
+<td>2 containers, cerca de 90 MB; um banco a mais</td>
+<td>1 container, cerca de 30 MB</td>
+</tr>
+<tr>
+<td>O que se pratica</td>
+<td>Chamada idempotente a terceiros, webhook assinado, conferência do que nunca chegou</td>
+<td>Diário à prova de adulteração, prova cruzada entre serviços, detecção de omissão</td>
+<td>Leitura própria, eventos repetidos e atrasados, reprocessamento</td>
+</tr>
+</tbody></table>
+</div>
+<p>O broker, NATS JetStream, passa a se justificar: há três leitores independentes dos mesmos eventos. Na primeira proposta havia um.</p>
+<h2 id="o-que-ficou-de-fora-e-por-quê">O que ficou de fora, e por quê</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Candidato</th>
+<th>Motivo</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Dividir o ledger</td>
+<td>Saldo, limite, bloqueio e lançamento precisam da mesma transação</td>
+</tr>
+<tr>
+<td>Serviço de identidade</td>
+<td>O ganho seria isolar senhas e segredos. O <code>core</code> já faz isso por papel de banco e por cifra. O custo seria uma dependência de rede em cada requisição ou sessões que demoram a ser canceladas. É o primeiro candidato se o dono quiser praticar mais</td>
+</tr>
+<tr>
+<td>Serviço de notificações</td>
+<td>Grava uma linha para a tela. Não tem dado, risco nem ritmo próprio</td>
+</tr>
+<tr>
+<td>Serviço de estornos</td>
+<td>A aprovação move dinheiro. Fora do ledger, exigiria uma saga para algo que o banco resolve em uma transação</td>
+</tr>
+<tr>
+<td>Gateway de API</td>
+<td>Há dois endereços públicos, cada um com um processo. Um gateway só repassaria</td>
+</tr>
+</tbody></table>
+</div>
 <h2 id="o-que-me-faria-mudar-de-ideia">O que me faria mudar de ideia</h2>
 <div class="table"><table>
 <thead>
@@ -163,23 +252,18 @@ cópia para leitura`&quot;]
 </tr>
 </thead>
 <tbody><tr>
-<td>Praticar microsserviços é um objetivo em si, e não um meio</td>
-<td>D. O ledger continua inteiro</td>
+<td>O dono preferir menos peças para manter</td>
+<td>B: as regras do <code>risk</code> viram um módulo do <code>core-worker</code>, sem mudar eventos</td>
 </tr>
 <tr>
-<td>Outro sistema, fora deste repositório, precisar dos eventos</td>
-<td>B com broker no lugar do laço do worker. O outbox permanece e passa a publicar</td>
-</tr>
-<tr>
-<td>Equipes diferentes precisarem publicar em ritmos diferentes</td>
-<td>Extrair o módulo dessa equipe</td>
+<td>O dono quiser praticar autenticação distribuída</td>
+<td>C com identidade separada</td>
 </tr>
 <tr>
 <td>Uma parte precisar de muito mais recursos que as outras</td>
-<td>Extrair essa parte. Antes disso, subir mais réplicas de <code>api</code> ou <code>worker</code></td>
+<td>Mais réplicas dela; nenhum serviço guarda estado só na memória</td>
 </tr>
 </tbody></table>
 </div>
-<p>B não fecha portas. As fronteiras já existem como pacotes, os eventos já têm contrato, e <code>notifications</code> só conhece o evento que recebe.</p>
 </main>
 </html>

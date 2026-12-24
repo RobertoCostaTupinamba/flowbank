@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Modelo de ameaças · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="servicos.html">Serviços</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="modelo-de-ameacas.html" aria-current="page">Ameaças</a><a href="auditoria-e-risco.html">Auditoria e risco</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="modelo-de-ameaças">Modelo de ameaças</h1>
+<p>Proporcional ao projeto: um simulador local, com dados fictícios, que será atacado de propósito por um avaliador independente. Usa a lista <a href="https://github.com/OWASP/ASVS/tree/v5.0.0/5.0">OWASP ASVS 5.0.0</a>, nível 2, mais três requisitos do nível 3 que combinam com dinheiro. Os números entre colchetes são requisitos dela.</p>
+<h2 id="o-que-se-protege">O que se protege</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Ativo</th>
+<th>Se for perdido</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Integridade dos saldos e do histórico</td>
+<td>Dinheiro surge, some ou muda de dono</td>
+</tr>
+<tr>
+<td>Decisões: estorno, bloqueio, limite</td>
+<td>Alguém tira proveito com aparência de regra</td>
+</tr>
+<tr>
+<td>Contas e sessões, principalmente de administrador</td>
+<td>O atacante age como outra pessoa</td>
+</tr>
+<tr>
+<td>Prova do que aconteceu</td>
+<td>Não se sabe mais em que acreditar</td>
+</tr>
+<tr>
+<td>Dados pessoais: nome, e-mail, movimentação</td>
+<td>Exposição</td>
+</tr>
+<tr>
+<td>Segredos: senhas de banco, chaves</td>
+<td>Todos os anteriores</td>
+</tr>
+<tr>
+<td>Disponibilidade das transferências</td>
+<td>O serviço para</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="quem-ataca">Quem ataca</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Ator</th>
+<th>Tem no começo</th>
+<th>Quer</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Visitante</td>
+<td>Acesso às páginas</td>
+<td>Entrar em contas, descobrir quem é cliente</td>
+</tr>
+<tr>
+<td>Cliente malicioso</td>
+<td>Conta, segundo fator e carteiras válidas</td>
+<td>Gastar mais do que tem, furar limite, ver ou tirar dos outros</td>
+</tr>
+<tr>
+<td>Dois clientes combinados</td>
+<td>Duas contas</td>
+<td>Enviar, estornar e ficar com os dois lados</td>
+</tr>
+<tr>
+<td>Quem tomou uma conta de cliente</td>
+<td>Senha ou sessão de alguém</td>
+<td>Esvaziar a carteira antes de ser notado</td>
+</tr>
+<tr>
+<td>Administrador malicioso ou com conta tomada</td>
+<td>Sessão de administrador, talvez com código</td>
+<td>Favorecer alguém, espionar, apagar rastros</td>
+</tr>
+<tr>
+<td>Provedor falso ou comprometido</td>
+<td>Rede, ou a chave de verdade</td>
+<td>Criar saldo</td>
+</tr>
+<tr>
+<td>Serviço interno comprometido</td>
+<td>Um processo inteiro e suas credenciais</td>
+<td>Alcançar o que não é dele</td>
+</tr>
+<tr>
+<td>Dono de um banco</td>
+<td>Senha de migração</td>
+<td>Alterar o passado</td>
+</tr>
+<tr>
+<td>Dependência maliciosa</td>
+<td>Código dentro da compilação</td>
+<td>Qualquer um dos anteriores</td>
+</tr>
+</tbody></table>
+</div>
+<p>Fora do modelo: quem controla a máquina, o Docker ou a pasta <code>secrets/</code>. Contra esse, nenhum controle deste projeto vale.</p>
+<h2 id="fronteiras-de-confiança">Fronteiras de confiança</h2>
+<figure><a href="diagrams/12-fronteiras-de-confianca.svg"><img src="diagrams/12-fronteiras-de-confianca.svg" alt="Fronteiras de confiança" width="864"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+  cli[&quot;`**Navegador do cliente**`&quot;]
+  adm[&quot;`**Navegador do administrador**`&quot;]
+  prov[&quot;`**provider**
+tratado como outra empresa`&quot;]
+  subgraph f0[&quot;`Dentro do FlowBank`&quot;]
+    api[&quot;`**core-api**`&quot;]
+    admin[&quot;`**core-admin**`&quot;]
+    worker[&quot;`**core-worker**`&quot;]
+    db[(&quot;`**Banco do core**
+confere papel,
+linha e regra`&quot;)]
+    bus{{&quot;`**NATS**
+confere chave
+e assunto`&quot;}}
+    risk[&quot;`**risk**
+não decide nada`&quot;]
+    audit[&quot;`**audit** e seu banco
+não confia no core`&quot;]
+  end
+  cli ==&gt;|&quot;`**1** sessão, origem,
+dono do recurso`&quot;| api
+  adm ==&gt;|&quot;`**2** o mesmo e
+segundo fator`&quot;| admin
+  prov ==&gt;|&quot;`**4** assinatura, prazo,
+pedido e valor`&quot;| worker
+  api --&gt;|&quot;`**3**`&quot;| db
+  admin --&gt;|&quot;`**3**`&quot;| db
+  worker --&gt;|&quot;`**3**`&quot;| db
+  worker --&gt;|&quot;`**5**`&quot;| bus
+  bus --&gt;|&quot;`**5**`&quot;| risk
+  bus --&gt;|&quot;`**5**`&quot;| audit
+  audit --&gt;|&quot;`**6** só leitura`&quot;| db
+  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
+  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
+  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class cli,adm,prov ruim
+  class api,admin,worker,risk,audit sistema
+  class db dados
+  class bus apoio
+  style f0 fill:#f7fafd,stroke:#b02a37,stroke-width:3px,stroke-dasharray:8 5
+  style db stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4
+  style bus stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4
+  style audit stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4
+</code></pre></details></figure>
+<p>Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe confere quem é, se pode e se o conteúdo faz sentido, mesmo que o outro lado seja nosso. Vermelho é o que está fora do nosso controle.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Fronteira</th>
+<th>Quem confere</th>
+<th>O que confere</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. Navegador → <code>core-api</code></td>
+<td><code>core-api</code></td>
+<td>Sessão, origem, formato, dono do recurso, código recente</td>
+</tr>
+<tr>
+<td>2. Navegador → <code>core-admin</code></td>
+<td><code>core-admin</code></td>
+<td>O mesmo, com papel de administrador</td>
+</tr>
+<tr>
+<td>3. Processos do core → banco</td>
+<td>PostgreSQL</td>
+<td>Papel, coluna, linha, tipo de movimento, aprovação, limite, equilíbrio</td>
+</tr>
+<tr>
+<td>4. Provedor → core</td>
+<td><code>core-worker</code></td>
+<td>Assinatura, prazo, repetição, pedido existente, valor</td>
+</tr>
+<tr>
+<td>5. Serviços → broker</td>
+<td>NATS</td>
+<td>Chave e lista de assuntos</td>
+</tr>
+<tr>
+<td>6. Core ↔ auditoria</td>
+<td><code>audit</code> e <code>core-worker</code></td>
+<td>Cada um confere a prova do outro</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="ameaças-e-controles">Ameaças e controles</h2>
+<p>&quot;Onde fica&quot; é o último ponto que segura se os outros falharem. Os testes ficam em <code>tests/security</code>, salvo os que já estão nas <a href="regras-financeiras.html#as-regras">regras financeiras</a>.</p>
+<h3 id="contas-e-sessões">Contas e sessões</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Ameaça</th>
+<th>Controle</th>
+<th>Onde fica</th>
+<th>Teste</th>
+<th>ASVS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Adivinhar senha, inclusive em paralelo</td>
+<td>Contagem antes da conferência, por IP e e-mail</td>
+<td>Banco</td>
+<td>50 palpites simultâneos: no máximo 5 conferidos</td>
+<td>6.3.1</td>
+</tr>
+<tr>
+<td>Usar senhas vazadas</td>
+<td>Lista de senhas comuns, segundo fator</td>
+<td><code>core-api</code></td>
+<td>Cadastrar com senha da lista: 422</td>
+<td>6.2.4, 6.3.3</td>
+</tr>
+<tr>
+<td>Descobrir quem é cliente</td>
+<td>Mesma resposta e mesmo tempo no login</td>
+<td><code>core-api</code></td>
+<td>Comparar corpo e tempo de e-mail existente e inexistente</td>
+<td>6.3.8, em parte</td>
+</tr>
+<tr>
+<td>Reusar código do segundo fator</td>
+<td>Intervalo só cresce</td>
+<td>Banco</td>
+<td>O mesmo código 20 vezes ao mesmo tempo: um aceito</td>
+<td>6.5.1</td>
+</tr>
+<tr>
+<td>Ler segredos do segundo fator no banco</td>
+<td>AES-GCM com chave fora do banco</td>
+<td>Arquivo de segredo</td>
+<td>Copiar o segredo cifrado para outra conta: não abre</td>
+<td>11.3</td>
+</tr>
+<tr>
+<td>Pular o segundo fator</td>
+<td>Sessão em estágio <code>password</code> só aceita código e saída</td>
+<td><code>core-api</code>, <code>core-admin</code></td>
+<td>Percorrer <strong>todas</strong> as rotas com sessão incompleta: 401</td>
+<td>2.3.1</td>
+</tr>
+<tr>
+<td>Fixar ou roubar sessão</td>
+<td>Token novo a cada nível, <code>HttpOnly</code>, prazos, hash no banco</td>
+<td>Banco</td>
+<td>Usar o token antigo depois do código: 401</td>
+<td>7.2.4, 7.3</td>
+</tr>
+<tr>
+<td>Sessão roubada e transferência</td>
+<td>Código recente acima de R$ 1.000,00 no dia; limite diário</td>
+<td>Banco, no limite</td>
+<td>Transferir com sessão válida e código de 6 minutos atrás: 403</td>
+<td>7.5.3</td>
+</tr>
+<tr>
+<td>Cookie do cliente usado no administrador</td>
+<td>Nomes, endereços, linhas e papéis separados</td>
+<td>Banco</td>
+<td>Enviar o token de cliente ao <code>core-admin</code>: 401</td>
+<td>3.5.4</td>
+</tr>
+<tr>
+<td>Outro site disparar ação</td>
+<td><code>SameSite=Strict</code> e conferência de origem</td>
+<td>Os três processos web</td>
+<td><code>POST</code> com <code>Origin</code> de outra porta: 403</td>
+<td>3.5.1</td>
+</tr>
+</tbody></table>
+</div>
+<h3 id="cliente-malicioso">Cliente malicioso</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Ameaça</th>
+<th>Controle</th>
+<th>Onde fica</th>
+<th>Teste</th>
+<th>ASVS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Ver ou usar recurso de outro pelo id</td>
+<td>Dono no <code>WHERE</code> de toda consulta; 404 igual ao inexistente</td>
+<td><code>core-api</code></td>
+<td>Percorrer todas as rotas com id alheio</td>
+<td>8.2.2</td>
+</tr>
+<tr>
+<td>Enviar campos a mais (<code>role</code>, <code>status</code>, <code>initiated_by</code>)</td>
+<td>Tipos gerados do contrato ignoram; o banco não dá permissão às colunas</td>
+<td>Banco</td>
+<td>Enviar os campos em cada rota e conferir que nada mudou</td>
+<td>8.2.3</td>
+</tr>
+<tr>
+<td>Gastar duas vezes, furar limite, repetir</td>
+<td>Regras 3, 4, 5 e 11</td>
+<td>Banco</td>
+<td>Nas regras</td>
+<td>2.3.4</td>
+</tr>
+<tr>
+<td>Enviar, receber de volta por estorno e pagar com o mesmo dinheiro</td>
+<td>O estorno só tira o que ainda está na carteira</td>
+<td>Banco</td>
+<td>Regra 9</td>
+<td>2.3.3</td>
+</tr>
+<tr>
+<td>Pedir estorno do que recebeu ou de transferência alheia</td>
+<td>Só quem enviou</td>
+<td>Banco</td>
+<td>Os dois casos: 404 ou 422</td>
+<td>8.2.2</td>
+</tr>
+<tr>
+<td>Dois clientes combinados contra um terceiro via estorno</td>
+<td>Administrador vê os dois lados; duas pessoas acima de R$ 1.000,00</td>
+<td>Pessoa</td>
+<td>Não há teste automático; é julgamento humano</td>
+<td>2.3.5</td>
+</tr>
+<tr>
+<td>Texto malicioso em descrição, nome ou motivo</td>
+<td>React escapa; CSP; o administrador vê como texto</td>
+<td>Navegador</td>
+<td>Gravar <code>&lt;img onerror&gt;</code> em cada campo e abrir as <strong>três</strong> aplicações</td>
+<td>1.2, 3.4</td>
+</tr>
+<tr>
+<td>Esgotar o sistema</td>
+<td>Limites por conta, 64 KiB por corpo, prazos, 4 hashes simultâneos</td>
+<td>Todos</td>
+<td>Rajada em login, cadastro e consulta; os outros usuários seguem</td>
+<td>2.4.1, 15.1.3</td>
+</tr>
+</tbody></table>
+</div>
+<h3 id="administrador-malicioso-ou-com-conta-tomada">Administrador malicioso ou com conta tomada</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Ameaça</th>
+<th>Controle</th>
+<th>Onde fica</th>
+<th>Teste</th>
+<th>ASVS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Mover dinheiro ou mudar saldo</td>
+<td>Nenhuma rota; papel <code>core_admin</code> só cria estorno aprovado</td>
+<td>Banco</td>
+<td>Com o papel dele, criar transferência e depósito: falha</td>
+<td>8.2.1</td>
+</tr>
+<tr>
+<td>Aprovar o próprio pedido ou decidir sozinho</td>
+<td>Segunda pessoa</td>
+<td>Banco</td>
+<td>Regra 14</td>
+<td>2.3.5</td>
+</tr>
+<tr>
+<td>Criar outro administrador</td>
+<td>Só pelo terminal</td>
+<td>Banco</td>
+<td>Com todos os papéis, inserir e promover: falha</td>
+<td>8.2.1</td>
+</tr>
+<tr>
+<td>Desligar a proteção de uma conta para tomá-la</td>
+<td>Segunda pessoa; o administrador não define senha nem código; a pessoa é avisada</td>
+<td>Banco</td>
+<td>Apagar o segundo fator e tentar entrar sem a senha</td>
+<td>6.4.4</td>
+</tr>
+<tr>
+<td>Espionar clientes</td>
+<td>Busca exata, 60 por minuto, cada consulta auditada, regra <code>admin_browsing</code></td>
+<td><code>core-admin</code>, <code>audit</code></td>
+<td>31 consultas em uma hora: um alerta e 31 linhas no diário</td>
+<td>16.3</td>
+</tr>
+<tr>
+<td>Apagar rastros</td>
+<td>Atos só recebem <code>INSERT</code> e decisão; diário fora do alcance</td>
+<td>Outro serviço</td>
+<td>Regra 15</td>
+<td>16.4.2</td>
+</tr>
+</tbody></table>
+</div>
+<h3 id="provedor-e-webhook">Provedor e webhook</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Ameaça</th>
+<th>Controle</th>
+<th>Onde fica</th>
+<th>Teste</th>
+<th>ASVS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Webhook forjado</td>
+<td>Ed25519; o core só tem a chave pública</td>
+<td><code>core-worker</code></td>
+<td>Outra chave, corpo, id ou horário trocado: 401 ou 400</td>
+<td>4.1.5</td>
+</tr>
+<tr>
+<td>Webhook repetido</td>
+<td><code>webhook-id</code> único, depósito com estado final, prazo de 5 minutos</td>
+<td>Banco</td>
+<td>Regra 13</td>
+<td>2.3.1</td>
+</tr>
+<tr>
+<td>Provedor comprometido cria saldo</td>
+<td>Só credita o que foi pedido, uma vez, no valor pedido, até R$ 10.000,00 por pessoa por dia</td>
+<td>Banco</td>
+<td>Assinar pagamento de pedido inexistente e de outro valor</td>
+<td>2.3.2</td>
+</tr>
+<tr>
+<td>Endereço de pagamento malicioso (<code>javascript:</code>, outro site)</td>
+<td>Só aceita o prefixo configurado</td>
+<td><code>core-worker</code></td>
+<td>Provedor falso devolve endereço ruim: pedido não avança</td>
+<td>1.2.2</td>
+</tr>
+<tr>
+<td>Usar o core para alcançar a rede interna</td>
+<td>O core só chama um endereço fixo, da configuração</td>
+<td><code>core-worker</code></td>
+<td>Não há entrada de usuário em endereço</td>
+<td>13.2.4</td>
+</tr>
+</tbody></table>
+</div>
+<h3 id="entre-serviços">Entre serviços</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Ameaça</th>
+<th>Controle</th>
+<th>Onde fica</th>
+<th>Teste</th>
+<th>ASVS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Um serviço agir como outro</td>
+<td>Papel, NKey ou certificado próprio</td>
+<td>Banco, broker, provedor</td>
+<td>Cada credencial em cada porta que não é dela: recusada</td>
+<td>13.2.1, 13.2.2</td>
+</tr>
+<tr>
+<td><code>core-api</code> invadido cria dinheiro ou vira administrador</td>
+<td>Tipo de movimento por papel, segurança por linha</td>
+<td>Banco</td>
+<td>Os 35 ataques por papel</td>
+<td>8.3.1</td>
+</tr>
+<tr>
+<td>Evento forjado ou apagado</td>
+<td>Conferência com o banco, sequência sem lacunas</td>
+<td><code>audit</code></td>
+<td>Regra 15</td>
+<td>16.4.3</td>
+</tr>
+<tr>
+<td>Conectar sem credencial</td>
+<td>Nada aceita conexão anônima</td>
+<td>Banco, broker, provedor</td>
+<td>De um container estranho em cada rede: recusado</td>
+<td>13.2.1</td>
+</tr>
+<tr>
+<td>Escutar a rede interna</td>
+<td>TLS em todas as conexões</td>
+<td>Todos</td>
+<td>Conectar sem TLS e com autoridade certificadora errada: recusado</td>
+<td>12.3</td>
+</tr>
+<tr>
+<td>Dependência ou imagem adulterada</td>
+<td>Versões e resumos fixos, <code>govulncheck</code>, <code>npm audit</code>, lista de componentes (SBOM)</td>
+<td><code>make check</code></td>
+<td>Introduzir uma versão vulnerável conhecida: <code>make check</code> falha</td>
+<td>15.1.2, 15.2</td>
+</tr>
+<tr>
+<td>Vazar segredo ou dado em log</td>
+<td>Lista do que pode ser registrado; erro sem detalhe interno</td>
+<td>Todos</td>
+<td>Rodar os testes e procurar e-mails, senhas, códigos e tokens nos logs</td>
+<td>16.2.5, 16.5.1</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="o-que-ficou-de-fora-da-asvs">O que ficou de fora da ASVS</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Requisito</th>
+<th>Situação</th>
+<th>Motivo</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>12.1 e 12.2, TLS com o navegador</td>
+<td>Fora</td>
+<td>Só 127.0.0.1. Exigiria instalar uma autoridade certificadora na máquina do dono</td>
+</tr>
+<tr>
+<td>6.4.3, recuperação de senha</td>
+<td>Fora</td>
+<td>Não há canal para provar identidade</td>
+</tr>
+<tr>
+<td>6.3.8 no cadastro</td>
+<td>Fora</td>
+<td>Revela e-mail já usado; esconder exige e-mail</td>
+</tr>
+<tr>
+<td>6.3.3 para clientes</td>
+<td>Em parte</td>
+<td>Segundo fator opcional, compensado pelo teto de R$ 1.000,00 por dia</td>
+</tr>
+<tr>
+<td>7.5.2, ver cada sessão aberta</td>
+<td>Em parte</td>
+<td>A pessoa encerra todas as outras, sem lista</td>
+</tr>
+<tr>
+<td>13.3.1, cofre de segredos</td>
+<td>Em parte</td>
+<td>Arquivos por container. Um cofre seria mais um serviço para uma máquina só</td>
+</tr>
+<tr>
+<td>V5 arquivos, V9 tokens autocontidos, V10 OAuth, V17 WebRTC</td>
+<td>Não se aplicam</td>
+<td>Não existem no sistema</td>
+</tr>
+<tr>
+<td>Nível 3</td>
+<td>Fora</td>
+<td>Exige chave física e módulo de hardware. As exceções adotadas são 2.3.5, segunda pessoa; 7.5.3, nova confirmação; e 4.1.5, mensagem assinada</td>
+</tr>
+</tbody></table>
+</div>
+<p>A lista completa, requisito a requisito, é um entregável da <a href="etapas.html#etapa-4-provas">etapa 4</a>, quando houver código para apontar.</p>
+</main>
+</html>

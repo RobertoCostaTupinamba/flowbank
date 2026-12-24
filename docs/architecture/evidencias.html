@@ -8,12 +8,13 @@ nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;dis
 main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
 .table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
 code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
-figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
-<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html" aria-current="page">Evidências</a></nav>
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="servicos.html">Serviços</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="modelo-de-ameacas.html">Ameaças</a><a href="auditoria-e-risco.html">Auditoria e risco</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html" aria-current="page">Evidências</a></nav>
 <main>
 <h1 id="o-que-foi-testado-nesta-proposta">O que foi testado nesta proposta</h1>
-<p>Em 24/12/2026, antes de escrever os documentos, o esquema e o algoritmo foram postos à prova em um PostgreSQL 18.7 temporário, fora do repositório e sem Docker. Os roteiros eram descartáveis, em JavaScript, e não fazem parte da entrega. <strong>Isto prova o desenho, não a implementação:</strong> o QA deve refazer tudo contra o código em Go.</p>
-<h2 id="dinheiro-e-concorrência">Dinheiro e concorrência</h2>
+<p>Em 24/12/2026, os esquemas e os mecanismos foram postos à prova com PostgreSQL 18.7, NATS 2.15.4 e SQLite temporários, fora do repositório e do Docker. Os roteiros eram descartáveis, em JavaScript, e não fazem parte da entrega. <strong>Isto prova o desenho, não a implementação:</strong> o QA deve refazer tudo contra o código em Go.</p>
+<p>Os resultados são do esquema atual, salvo os marcados com <strong>¹</strong>, que vêm da primeira proposta e cujo mecanismo não mudou.</p>
+<h2 id="dinheiro-limite-e-bloqueio">Dinheiro, limite e bloqueio</h2>
 <div class="table"><table>
 <thead>
 <tr>
@@ -22,40 +23,40 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </thead>
 <tbody><tr>
-<td>1000 transferências cruzadas entre as mesmas duas carteiras, 60 conexões</td>
-<td>Nenhum deadlock; saldos exatos</td>
-</tr>
-<tr>
-<td>Controle: 200 iguais, <strong>sem</strong> ordenar as travas</td>
-<td>Em duas execuções, 71 e 113 deadlocks, e quase todas as demais esgotaram a espera. A ordenação é o que resolve</td>
+<td>1000 transferências cruzadas entre duas carteiras</td>
+<td>0,9 s, nenhum deadlock, saldos exatos</td>
 </tr>
 <tr>
 <td>50 requisições simultâneas com a mesma chave</td>
 <td>1 transação, 49 repetições, 1 débito</td>
 </tr>
 <tr>
-<td>Mesma chave com outro valor</td>
-<td>Recusada</td>
+<td>50 transferências de R$ 3,00 com saldo de R$ 10,00, uma para cada destino</td>
+<td>3 concluídas, 47 rejeitadas</td>
 </tr>
 <tr>
-<td>50 transferências de R$ 3,00 com saldo de R$ 10,00</td>
-<td>3 concluídas, 47 rejeitadas, saldo R$ 1,00</td>
+<td>50 transferências simultâneas de R$ 300,00, saindo de três carteiras da mesma pessoa, limite de R$ 5.000,00</td>
+<td>16 concluídas, 34 recusadas</td>
 </tr>
 <tr>
-<td>20 estornos simultâneos da mesma transferência</td>
-<td>1 concluído, 19 recusados</td>
+<td>O mesmo, <strong>sem</strong> a conferência no código</td>
+<td>Ainda 16; o banco recusa as outras 34</td>
 </tr>
 <tr>
-<td>Estorno com o valor já gasto</td>
-<td>Rejeitado, saldo intacto; após depósito e com chave nova, concluído</td>
+<td>Controle: conferir o limite sem travar</td>
+<td>Passaram R$ 7.500,00. A trava é o que resolve</td>
+</tr>
+<tr>
+<td>Bloqueio no meio de 40 transferências</td>
+<td>Nenhuma concluída depois dele; sem a conferência no código, o banco recusa</td>
+</tr>
+<tr>
+<td>Mesma pessoa pede e confirma o desbloqueio</td>
+<td>Recusado; outra pessoa consegue</td>
 </tr>
 </tbody></table>
 </div>
-<h2 id="ataques-diretos-ao-banco">Ataques diretos ao banco</h2>
-<p>As 20 tentativas foram recusadas: alterar saldo, criar carteira com saldo, alterar ou apagar histórico (inclusive como dono das tabelas), transação sem lançamentos, com um lado só, com valores diferentes ou com terceiro lançamento, rejeitada com lançamento, depósito saindo de carteira, transferência saindo da conta do sistema, saldo negativo, valor zero, valor acima do limite, mesma conta nos dois lados, estorno de outro valor, segundo estorno e estorno de estorno.</p>
-<h2 id="quedas">Quedas</h2>
-<p>O processo foi morto com <code>SIGKILL</code> em quatro pontos: com as contas travadas, depois dos lançamentos, antes do COMMIT e depois dele. Nos três primeiros nada ficou gravado. No último, a transação ficou. Repetir com a mesma chave resultou em exatamente um débito nos quatro casos.</p>
-<h2 id="eventos">Eventos</h2>
+<h2 id="depósito-e-estorno">Depósito e estorno</h2>
 <div class="table"><table>
 <thead>
 <tr>
@@ -64,16 +65,175 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </thead>
 <tbody><tr>
-<td>2000 eventos, 4 workers, 10% das entregas desfeitas antes do COMMIT</td>
-<td>1999 avisos, nenhum repetido</td>
+<td>O mesmo pagamento avisado 20 vezes ao mesmo tempo</td>
+<td>1 crédito</td>
 </tr>
 <tr>
-<td>Evento que sempre falha</td>
-<td>Morto após 8 tentativas, sem segurar os outros</td>
+<td>Valor diferente do pedido</td>
+<td>Em análise, sem crédito</td>
 </tr>
 <tr>
-<td>100 eventos entregues de novo</td>
-<td>Nenhum aviso repetido</td>
+<td>&quot;Pago&quot; depois de &quot;vencido&quot;; &quot;recusado&quot; depois de &quot;pago&quot;</td>
+<td>Creditado; ignorado</td>
+</tr>
+<tr>
+<td>15 pedidos de R$ 1.000,00 no mesmo dia</td>
+<td>10 aceitos, o teto</td>
+</tr>
+<tr>
+<td>10 aprovações simultâneas do mesmo estorno</td>
+<td>1 aprovada, 9 já decididas, 1 movimento</td>
+</tr>
+<tr>
+<td>Estorno acima de R$ 1.000,00</td>
+<td>Exige duas pessoas; a segunda aprovação da mesma é recusada</td>
+</tr>
+<tr>
+<td>Quem recebeu já gastou</td>
+<td>Pedido continua pendente, sem saldo negativo</td>
+</tr>
+<tr>
+<td>Quem recebeu está com a carteira bloqueada</td>
+<td>O estorno acontece</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="ataques-ao-banco-com-a-credencial-de-cada-processo">Ataques ao banco com a credencial de cada processo</h2>
+<p><strong>35 de 35 recusados.</strong> Entre eles: <code>core-api</code> criando depósito, estorno ou administrador, desbloqueando carteira ou abrindo sessão de administrador; <code>core-admin</code> criando transferência ou depósito, ou estorno sem pedido e aprovação; <code>core-worker</code> transferindo ou mudando o valor de um pedido; alteração direta de saldo, limite usado, eventos ou histórico; auditor escrevendo ou lendo e-mail.</p>
+<h2 id="entre-serviços">Entre serviços</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Broker morto durante 100 transferências</td>
+<td>As 100 concluídas; eventos publicados na volta</td>
+</tr>
+<tr>
+<td>Dois publicadores, mortos 9 vezes, e o auditor, morto 10 vezes</td>
+<td>430 de 430 eventos no diário, em ordem e sem lacuna</td>
+</tr>
+<tr>
+<td>Mensagem que derruba o processo a cada entrega</td>
+<td>Morta após 8 quedas; as outras 430 entregues sem aviso repetido</td>
+</tr>
+<tr>
+<td>Um serviço usando assuntos ou leitores de outro no broker</td>
+<td>6 de 6 tentativas recusadas; conexão anônima também</td>
+</tr>
+<tr>
+<td>Dono do banco do core apaga uma transferência inteira</td>
+<td>Reconciliação do core: 0 diferenças. <strong>Auditoria: acusa</strong></td>
+</tr>
+<tr>
+<td>Autor trocado em uma transação; transação sem evento</td>
+<td>A auditoria acusa as duas</td>
+</tr>
+<tr>
+<td>Diário reescrito, com todos os hashes refeitos</td>
+<td>Acusado pelas provas guardadas no core</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="senha-código-e-webhook">Senha, código e webhook</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Exemplos oficiais da RFC 6238</td>
+<td>Conferem</td>
+</tr>
+<tr>
+<td>O mesmo código 20 vezes ao mesmo tempo</td>
+<td>1 aceito</td>
+</tr>
+<tr>
+<td>Segredo cifrado copiado para outra pessoa</td>
+<td>Não abre</td>
+</tr>
+<tr>
+<td>50 palpites simultâneos, limite 5</td>
+<td>5 conferidos</td>
+</tr>
+<tr>
+<td>Webhook com corpo, id, chave ou destino trocado, ou com 6 minutos</td>
+<td>Recusado</td>
+</tr>
+<tr>
+<td>Exemplo oficial da assinatura <code>v2a</code> do Standard Webhooks</td>
+<td>Confere</td>
+</tr>
+<tr>
+<td>Troca de chave com duas assinaturas</td>
+<td>Aceita, sem perder avisos</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="os-testes-falham-quando-a-regra-é-quebrada">Os testes falham quando a regra é quebrada?</h2>
+<p>Quebrei o algoritmo de propósito.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Regra quebrada</th>
+<th>O teste</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>3, sem travar a carteira de origem ¹</td>
+<td>Falha: 19 erros do banco. Com um só destino, passaria</td>
+</tr>
+<tr>
+<td>5, sem ordem nas travas ¹</td>
+<td>Falha: contador de deadlocks sobe 40. Só pelo resultado, passaria</td>
+</tr>
+<tr>
+<td>7 e 15, transação sem evento</td>
+<td>Falha: a auditoria acusa</td>
+</tr>
+<tr>
+<td>11, limite sem trava</td>
+<td>Falha: R$ 7.500,00 passam</td>
+</tr>
+<tr>
+<td>12, bloqueio sem conferência no código</td>
+<td>O banco recusa, como deve</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="quedas-e-espera">Quedas e espera</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Processo morto antes do COMMIT ou depois dele ¹</td>
+<td>Repetir com a mesma chave: sempre um débito</td>
+</tr>
+<tr>
+<td>Resposta do COMMIT engolida por um proxy ¹</td>
+<td>A consulta pela chave encontra; repetir não debita de novo</td>
+</tr>
+<tr>
+<td>PostgreSQL encerrado à força sob carga ¹</td>
+<td>1061 operações confirmadas, nenhuma perdida</td>
+</tr>
+<tr>
+<td>Processo congelado com a conta comum dos depósitos travada ¹</td>
+<td>Os outros concluem em cerca de 2,0 s</td>
+</tr>
+<tr>
+<td>Pior caso: chave e as duas contas ocupadas ¹</td>
+<td>Erro controlado em 5,8 s, abaixo do prazo de 8 s</td>
 </tr>
 </tbody></table>
 </div>
@@ -86,62 +246,44 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </thead>
 <tbody><tr>
-<td>Depois de todos os testes acima</td>
-<td>0 divergências</td>
+<td>Depois de todos os testes de dinheiro</td>
+<td>0 divergências nas oito conferências</td>
 </tr>
 <tr>
-<td>20 execuções com transferências em andamento</td>
-<td>0 falsos alarmes</td>
+<td>Saldo e extrato adulterados</td>
+<td>Acusados em três conferências</td>
 </tr>
 <tr>
-<td>Saldo alterado, lançamentos e evento apagados por superusuário</td>
-<td>As cinco verificações acusaram</td>
-</tr>
-</tbody></table>
-</div>
-<h2 id="tempos">Tempos</h2>
-<p>Servem para ordem de grandeza. Um Mac rápido, sem Docker, com a configuração padrão de gravação do PostgreSQL no macOS, que confirma antes de o disco garantir. No Docker será mais lento.</p>
-<div class="table"><table>
-<thead>
-<tr>
-<th>Medida</th>
-<th>Tempo</th>
-</tr>
-</thead>
-<tbody><tr>
-<td>1000 depósitos, 60 conexões</td>
-<td>0,97 s</td>
+<td><a href="operacao.html#corrigir-um-saldo-derivado">Procedimento de correção</a>, copiado do documento</td>
+<td>De 3 divergências para 0; o histórico volta a ficar protegido</td>
 </tr>
 <tr>
-<td>2000 transferências entre 20 carteiras, 60 conexões</td>
-<td>0,37 s</td>
-</tr>
-<tr>
-<td>Reconciliação com 200 mil transações</td>
-<td>0,61 s</td>
-</tr>
-<tr>
-<td>50 linhas de extrato</td>
-<td>menos de 1 ms</td>
-</tr>
-<tr>
-<td>30 dias de movimento de uma carteira com cerca de 20 mil lançamentos</td>
-<td>57 ms</td>
+<td>O mesmo, com o dinheiro inexistente já gasto</td>
+<td>O banco recusa e nada muda</td>
 </tr>
 </tbody></table>
 </div>
 <h2 id="contratos">Contratos</h2>
 <ul>
-<li>O OpenAPI passou no lint do Redocly, sem contar os avisos de licença e de descrição de grupos.</li>
-<li>O código Go gerado compila, e o TypeScript gerado passa em modo estrito com uma chamada de exemplo.</li>
-<li>Os exemplos dos dois eventos são válidos nos seus esquemas.</li>
+<li>Os três OpenAPI passaram no lint do Redocly, com avisos de licença, descrição de grupos e um componente sem uso; geram Go que compila e TypeScript que passa em modo estrito.</li>
+<li>Nenhum valor em <code>float</code> no Go gerado.</li>
+<li>1.235 eventos reais, criados pelos gatilhos durante os testes, são válidos em <code>events.schema.json</code>.</li>
+</ul>
+<h2 id="memória-e-portas">Memória e portas</h2>
+<ul>
+<li>Fora do Docker, parados: PostgreSQL 59 MB, NATS 27 MB. O resto da <a href="operacao.html#containers">tabela</a> é estimativa.</li>
+<li>As portas 18080, 18081, 18090 e 18300 estavam livres. Nomes <code>*.localhost</code> apontam para esta máquina.</li>
 </ul>
 <h2 id="o-que-não-foi-testado">O que não foi testado</h2>
 <ul>
-<li>Nada em Docker, que permaneceu parado: imagens, Compose e otel-lgtm.</li>
-<li>Nada em Go além da compilação do código gerado: <code>pgx</code>, sessão, limites, telemetria.</li>
+<li><strong>Nada em Docker:</strong> imagens, Compose, limites de memória e redes.</li>
+<li><strong>Nada em Go</strong> além do código gerado. As regras do <code>risk</code> são só texto; o arquivo de esquema executa.</li>
+<li>TLS, TLS mútuo e a troca de cada segredo. O NATS foi testado com NKey, sem TLS.</li>
+<li>O processo do provedor, inclusive a consulta quando o webhook não chega.</li>
+<li>NATS que perde os dados e recebe tudo de novo.</li>
+<li>Disco cheio e queda de energia.</li>
+<li>Meta de carga, alertas e comportamento do navegador, que dependem do produto pronto.</li>
 <li>As versões do frontend instaladas todas juntas.</li>
-<li>Queda do próprio PostgreSQL e disco cheio.</li>
 </ul>
 </main>
 </html>

@@ -1,38 +1,56 @@
 flowchart TB
-  browser["`**Navegador**`"]
-  subgraph host["`Docker Compose`"]
-    subgraph app["`Imagem flowbank`"]
-      direction LR
-      worker["`**worker**
-sem porta`"]
-      api["`**api**
-porta 8080`"]
-    end
-    migrate["`**migrate**
-imagem flowbank,
-roda uma vez e sai`"]
-    lgtm["`**observability** (opcional)
-otel-lgtm 0.44.0
-porta 3000`"]
-    pg[("`**postgres**
-postgres 18.7
-porta não publicada`")]
-    vol[["`volume pgdata`"]]
+  browser["`**Navegador**
+na mesma máquina`"]
+  subgraph host["`⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀Docker Compose, projeto flowbank`"]
+    api["`**core-api**
+porta 18080
+papel core_api`"]
+    admin["`**core-admin**
+porta 18081
+papel core_admin`"]
+    prov["`**provider**
+porta 18090
+volume provider-data`"]
+    worker["`**core-worker**
+sem porta
+papel core_worker`"]
+    pg[("`**postgres-core**
+sem porta
+volume core-data`")]
+    nats{{"`**nats**
+sem porta
+volume nats-data`"}}
+    risk["`**risk**
+sem porta
+volume risk-data`"]
+    audit["`**audit**
+sem porta
+papel core_auditor`"]
+    apg[("`**postgres-audit**
+sem porta
+volume audit-data`")]
+    obs["`**observability** (opcional)
+porta 18300`"]
   end
-  browser -->|"`painéis`"| lgtm
-  browser -->|"`aplicação`"| app
-  app -.->|"`OTLP, porta 4318`"| lgtm
-  app -->|"`papel flowbank_app`"| pg
-  migrate -->|"`papel flowbank_owner`"| pg
-  pg --- vol
+  browser --> api & admin & prov
+  browser --> obs
+  api --> pg
+  admin --> pg
+  worker --> pg
+  worker <-->|"`TLS mútuo`"| prov
+  worker -->|"`NKey`"| nats
+  nats -->|"`NKey`"| risk
+  nats -->|"`NKey`"| audit
+  audit -->|"`só leitura`"| pg
+  audit --> apg
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
   class browser pessoa
-  class api,worker,migrate sistema
-  class pg,vol dados
-  class lgtm apoio
+  class api,admin,worker,risk,audit sistema
+  class pg,apg dados
+  class nats,obs,prov apoio
   style host fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4
-  style app fill:#ffffff,stroke:#1168bd

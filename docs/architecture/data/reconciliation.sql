@@ -1,9 +1,10 @@
--- Reconciliação: cada linha devolvida é uma divergência. Resultado vazio = tudo confere.
+-- Reconciliação interna do core: cada linha devolvida é uma divergência. Resultado vazio = tudo confere.
 -- Executar em BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY, para que todas as
 -- verificações vejam o mesmo instante e transferências em andamento não gerem falso alarme.
+-- Entre serviços, quem confere é o audit: veja auditoria-e-risco.md.
 
 -- 1. Saldo guardado na conta = soma dos seus lançamentos.
-SELECT 'balance_matches_entries' AS check_name, a.id AS account_id, NULL::uuid AS transaction_id,
+SELECT 'balance_matches_entries' AS check_name, a.id AS subject_id,
        coalesce(sum(e.amount_cents), 0)::bigint AS expected, a.balance_cents AS actual
   FROM accounts a LEFT JOIN ledger_entries e ON e.account_id = a.id
  GROUP BY a.id
@@ -11,13 +12,13 @@ HAVING coalesce(sum(e.amount_cents), 0) <> a.balance_cents
 
 UNION ALL
 -- 2. Saldo impresso em cada linha do extrato = soma acumulada até ela.
-SELECT 'running_balance', account_id, transaction_id, running::bigint, balance_after_cents
+SELECT 'running_balance', transaction_id, running::bigint, balance_after_cents
   FROM (SELECT *, sum(amount_cents) OVER (PARTITION BY account_id ORDER BY id) AS running FROM ledger_entries) r
  WHERE running <> balance_after_cents
 
 UNION ALL
 -- 3. Transação concluída tem o débito na origem e o crédito no destino; rejeitada não tem nada.
-SELECT 'transaction_entries', NULL, t.id,
+SELECT 'transaction_entries', t.id,
        CASE t.status WHEN 'completed' THEN 2 ELSE 0 END,
        count(e.id) FILTER (WHERE (e.account_id = t.source_account_id      AND e.amount_cents = -t.amount_cents)
                               OR (e.account_id = t.destination_account_id AND e.amount_cents =  t.amount_cents))
@@ -28,13 +29,34 @@ HAVING count(e.id) <> CASE t.status WHEN 'completed' THEN 2 ELSE 0 END
                                              OR (e.account_id = t.destination_account_id AND e.amount_cents =  t.amount_cents))
 
 UNION ALL
--- 4. A soma de todas as contas, incluindo a de depósitos simulados, é zero.
-SELECT 'ledger_sums_to_zero', NULL, NULL, 0, sum(balance_cents)::bigint
+-- 4. A soma de todas as contas, incluindo a contrapartida do provedor, é zero.
+SELECT 'ledger_sums_to_zero', NULL, 0, sum(balance_cents)::bigint
   FROM accounts HAVING sum(balance_cents) <> 0
 
 UNION ALL
--- 5. Toda transferência ou estorno concluído gerou seu evento.
-SELECT 'missing_event', NULL, t.id, 1, 0
+-- 5. Toda transação gerou seu evento.
+SELECT 'missing_event', t.id, 1, 0
   FROM transactions t
- WHERE t.status = 'completed' AND t.type IN ('transfer', 'reversal')
-   AND NOT EXISTS (SELECT 1 FROM outbox_events o WHERE o.transaction_id = t.id AND o.type = t.type || '.completed.v1');
+ WHERE NOT EXISTS (SELECT 1 FROM outbox_events o WHERE o.type = 'core.transaction.recorded.v1' AND o.data->>'id' = t.id::text)
+
+UNION ALL
+-- 6. Depósito creditado tem a sua transação. O inverso é garantido no COMMIT.
+SELECT 'credited_deposit', d.id, 1, 0
+  FROM deposits d
+ WHERE d.status = 'credited' AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.deposit_id = d.id)
+
+UNION ALL
+-- 7. Estorno aprovado tem a sua transação. O inverso é garantido no COMMIT.
+SELECT 'approved_reversal', r.id, 1, 0
+  FROM reversal_requests r
+ WHERE r.status = 'approved' AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.reverses_transaction_id = r.transaction_id)
+
+UNION ALL
+-- 8. Uso diário guardado = soma das transferências do dia para outras pessoas.
+SELECT 'daily_usage', u.user_id, coalesce(s.total, 0)::bigint, u.used_cents
+  FROM daily_usage u LEFT JOIN (
+    SELECT src.user_id, (t.created_at AT TIME ZONE 'America/Sao_Paulo')::date AS day, sum(t.amount_cents) AS total
+      FROM transactions t JOIN accounts src ON src.id = t.source_account_id JOIN accounts dst ON dst.id = t.destination_account_id
+     WHERE t.type = 'transfer' AND t.status = 'completed' AND src.user_id <> dst.user_id
+     GROUP BY 1, 2) s USING (user_id, day)
+ WHERE u.kind = 'transfer' AND u.used_cents <> coalesce(s.total, 0);

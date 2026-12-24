@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>events.schema.json · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="../index.html">Índice</a><a href="../alternativas.html">Alternativas</a><a href="../servicos.html">Serviços</a><a href="../avaliacao-dos-padroes.html">Padrões</a><a href="../regras-financeiras.html">Regras financeiras</a><a href="../modelo-de-dados.html">Dados</a><a href="../contratos-api.html">API</a><a href="../contratos-eventos.html">Eventos</a><a href="../seguranca.html">Segurança</a><a href="../modelo-de-ameacas.html">Ameaças</a><a href="../auditoria-e-risco.html">Auditoria e risco</a><a href="../operacao.html">Operação</a><a href="../tecnologias.html">Tecnologias</a><a href="../etapas.html">Etapas</a><a href="../suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="../adr/README.html">ADRs</a><a href="../evidencias.html">Evidências</a></nav>
+<main>
+<h1>events.schema.json</h1>
+<p><a href="events.schema.json" download>Baixar o arquivo</a></p>
+<pre><code>{
+  &quot;$schema&quot;: &quot;https://json-schema.org/draft/2020-12/schema&quot;,
+  &quot;title&quot;: &quot;Mensagens entre os serviços do FlowBank&quot;,
+  &quot;description&quot;: &quot;Envelope comum e o conteúdo de cada tipo. Campo novo opcional mantém a versão; mudar ou remover campo cria .v2.&quot;,
+  &quot;allOf&quot;: [
+    { &quot;$ref&quot;: &quot;#/$defs/envelope&quot; }
+  ],
+  &quot;oneOf&quot;: [
+    {
+      &quot;properties&quot;: {
+        &quot;type&quot;: { &quot;const&quot;: &quot;core.transaction.recorded.v1&quot; },
+        &quot;data&quot;: { &quot;$ref&quot;: &quot;#/$defs/core.transaction.recorded.v1&quot; }
+      }
+    },
+    {
+      &quot;properties&quot;: {
+        &quot;type&quot;: { &quot;const&quot;: &quot;core.deposit.changed.v1&quot; },
+        &quot;data&quot;: { &quot;$ref&quot;: &quot;#/$defs/core.deposit.changed.v1&quot; }
+      }
+    },
+    {
+      &quot;properties&quot;: {
+        &quot;type&quot;: { &quot;const&quot;: &quot;core.reversal_request.changed.v1&quot; },
+        &quot;data&quot;: { &quot;$ref&quot;: &quot;#/$defs/core.reversal_request.changed.v1&quot; }
+      }
+    },
+    {
+      &quot;properties&quot;: {
+        &quot;type&quot;: { &quot;const&quot;: &quot;core.reversal_approval.recorded.v1&quot; },
+        &quot;data&quot;: { &quot;$ref&quot;: &quot;#/$defs/core.reversal_approval.recorded.v1&quot; }
+      }
+    },
+    {
+      &quot;properties&quot;: {
+        &quot;type&quot;: { &quot;const&quot;: &quot;core.admin_action.changed.v1&quot; },
+        &quot;data&quot;: { &quot;$ref&quot;: &quot;#/$defs/core.admin_action.changed.v1&quot; }
+      }
+    },
+    {
+      &quot;properties&quot;: {
+        &quot;type&quot;: { &quot;const&quot;: &quot;core.alert.resolved.v1&quot; },
+        &quot;data&quot;: { &quot;$ref&quot;: &quot;#/$defs/core.alert.resolved.v1&quot; }
+      }
+    },
+    {
+      &quot;properties&quot;: {
+        &quot;type&quot;: { &quot;const&quot;: &quot;core.security.recorded.v1&quot; },
+        &quot;data&quot;: { &quot;$ref&quot;: &quot;#/$defs/core.security.recorded.v1&quot; }
+      }
+    },
+    {
+      &quot;properties&quot;: {
+        &quot;type&quot;: { &quot;const&quot;: &quot;risk.alert.raised.v1&quot; },
+        &quot;data&quot;: { &quot;$ref&quot;: &quot;#/$defs/risk.alert.raised.v1&quot; }
+      }
+    },
+    {
+      &quot;properties&quot;: {
+        &quot;type&quot;: { &quot;const&quot;: &quot;audit.checkpoint.signed.v1&quot; },
+        &quot;data&quot;: { &quot;$ref&quot;: &quot;#/$defs/audit.checkpoint.signed.v1&quot; }
+      }
+    }
+  ],
+  &quot;$defs&quot;: {
+    &quot;envelope&quot;: {
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;id&quot;, &quot;seq&quot;, &quot;type&quot;, &quot;occurred_at&quot;, &quot;trace_id&quot;, &quot;data&quot;],
+      &quot;properties&quot;: {
+        &quot;id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot;, &quot;description&quot;: &quot;Identidade do evento; é por ela que o consumidor reconhece repetição&quot; },
+        &quot;seq&quot;: { &quot;type&quot;: [&quot;integer&quot;, &quot;null&quot;], &quot;minimum&quot;: 1, &quot;description&quot;: &quot;Contínua, sem lacunas, em eventos do core; nula nos do risk e do audit&quot; },
+        &quot;type&quot;: { &quot;type&quot;: &quot;string&quot; },
+        &quot;occurred_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; },
+        &quot;trace_id&quot;: {
+          &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;],
+          &quot;pattern&quot;: &quot;^[0-9a-f]{32}$&quot;
+        },
+        &quot;data&quot;: { &quot;type&quot;: &quot;object&quot; }
+      }
+    },
+    &quot;core.transaction.recorded.v1&quot;: {
+      &quot;description&quot;: &quot;Toda transação gravada, concluída ou rejeitada. source_user_id é nulo em depósito.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;id&quot;, &quot;type&quot;, &quot;status&quot;, &quot;rejection_code&quot;, &quot;source_account_id&quot;, &quot;source_user_id&quot;, &quot;destination_account_id&quot;, &quot;destination_user_id&quot;, &quot;amount_cents&quot;, &quot;deposit_id&quot;, &quot;reverses_transaction_id&quot;, &quot;initiated_by&quot;, &quot;created_at&quot;],
+      &quot;properties&quot;: {
+        &quot;id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;type&quot;: { &quot;enum&quot;: [&quot;deposit&quot;, &quot;transfer&quot;, &quot;reversal&quot;] },
+        &quot;status&quot;: { &quot;enum&quot;: [&quot;completed&quot;, &quot;rejected&quot;] },
+        &quot;rejection_code&quot;: { &quot;enum&quot;: [&quot;insufficient_funds&quot;, &quot;daily_limit_exceeded&quot;, &quot;wallet_frozen&quot;, null] },
+        &quot;source_account_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;source_user_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;destination_account_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;destination_user_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;amount_cents&quot;: { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1 },
+        &quot;deposit_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;reverses_transaction_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;initiated_by&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;created_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; }
+      }
+    },
+    &quot;core.deposit.changed.v1&quot;: {
+      &quot;description&quot;: &quot;Pedido de depósito criado ou com nova situação.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;id&quot;, &quot;user_id&quot;, &quot;wallet_id&quot;, &quot;amount_cents&quot;, &quot;status&quot;, &quot;provider_charge_id&quot;, &quot;provider_amount_cents&quot;, &quot;created_at&quot;],
+      &quot;properties&quot;: {
+        &quot;id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;user_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;wallet_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;amount_cents&quot;: { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1 },
+        &quot;status&quot;: { &quot;enum&quot;: [&quot;requested&quot;, &quot;awaiting_payment&quot;, &quot;credited&quot;, &quot;declined&quot;, &quot;expired&quot;, &quot;under_review&quot;, &quot;closed&quot;] },
+        &quot;provider_charge_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;] },
+        &quot;provider_amount_cents&quot;: { &quot;type&quot;: [&quot;integer&quot;, &quot;null&quot;] },
+        &quot;created_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; }
+      }
+    },
+    &quot;core.reversal_request.changed.v1&quot;: {
+      &quot;description&quot;: &quot;Pedido de estorno criado ou decidido.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;id&quot;, &quot;transaction_id&quot;, &quot;requested_by&quot;, &quot;amount_cents&quot;, &quot;required_approvals&quot;, &quot;status&quot;, &quot;denied_by&quot;, &quot;denial_reason&quot;, &quot;created_at&quot;, &quot;decided_at&quot;],
+      &quot;properties&quot;: {
+        &quot;id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;transaction_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;requested_by&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;amount_cents&quot;: { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1 },
+        &quot;required_approvals&quot;: { &quot;enum&quot;: [1, 2] },
+        &quot;status&quot;: { &quot;enum&quot;: [&quot;pending&quot;, &quot;approved&quot;, &quot;denied&quot;, &quot;expired&quot;] },
+        &quot;denied_by&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;denial_reason&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;] },
+        &quot;created_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; },
+        &quot;decided_at&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;date-time&quot; }
+      }
+    },
+    &quot;core.reversal_approval.recorded.v1&quot;: {
+      &quot;description&quot;: &quot;Uma aprovação de estorno.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;request_id&quot;, &quot;admin_id&quot;, &quot;approved_at&quot;],
+      &quot;properties&quot;: {
+        &quot;request_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;admin_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;approved_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; }
+      }
+    },
+    &quot;core.admin_action.changed.v1&quot;: {
+      &quot;description&quot;: &quot;Ato de administrador pedido, aplicado ou recusado.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;id&quot;, &quot;kind&quot;, &quot;target_user_id&quot;, &quot;target_wallet_id&quot;, &quot;target_deposit_id&quot;, &quot;new_limit_cents&quot;, &quot;reason&quot;, &quot;status&quot;, &quot;requested_by&quot;, &quot;requested_at&quot;, &quot;decided_by&quot;, &quot;decided_at&quot;],
+      &quot;properties&quot;: {
+        &quot;id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;kind&quot;: { &quot;enum&quot;: [&quot;freeze_wallet&quot;, &quot;lower_limit&quot;, &quot;revoke_sessions&quot;, &quot;close_deposit&quot;, &quot;unfreeze_wallet&quot;, &quot;raise_limit&quot;, &quot;reset_second_factor&quot;] },
+        &quot;target_user_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;target_wallet_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;target_deposit_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;new_limit_cents&quot;: { &quot;type&quot;: [&quot;integer&quot;, &quot;null&quot;] },
+        &quot;reason&quot;: { &quot;type&quot;: &quot;string&quot; },
+        &quot;status&quot;: { &quot;enum&quot;: [&quot;pending&quot;, &quot;applied&quot;, &quot;denied&quot;] },
+        &quot;requested_by&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;requested_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; },
+        &quot;decided_by&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;decided_at&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;date-time&quot; }
+      }
+    },
+    &quot;core.alert.resolved.v1&quot;: {
+      &quot;description&quot;: &quot;Alerta concluído por um administrador.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;id&quot;, &quot;rule&quot;, &quot;subject_user_id&quot;, &quot;transaction_ids&quot;, &quot;detected_at&quot;, &quot;status&quot;, &quot;resolved_by&quot;, &quot;resolution&quot;, &quot;resolved_at&quot;],
+      &quot;properties&quot;: {
+        &quot;id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;rule&quot;: { &quot;type&quot;: &quot;string&quot; },
+        &quot;subject_user_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;transaction_ids&quot;: {
+          &quot;type&quot;: &quot;array&quot;,
+          &quot;items&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; }
+        },
+        &quot;detected_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; },
+        &quot;status&quot;: { &quot;enum&quot;: [&quot;dismissed&quot;, &quot;confirmed&quot;] },
+        &quot;resolved_by&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;resolution&quot;: { &quot;type&quot;: &quot;string&quot; },
+        &quot;resolved_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; }
+      }
+    },
+    &quot;core.security.recorded.v1&quot;: {
+      &quot;description&quot;: &quot;Acesso, credencial ou consulta de administrador. user_id é nulo quando o e-mail não existe. Nunca leva e-mail, senha ou código.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;action&quot;, &quot;user_id&quot;, &quot;process&quot;, &quot;details&quot;],
+      &quot;properties&quot;: {
+        &quot;action&quot;: {
+          &quot;enum&quot;: [&quot;login_succeeded&quot;, &quot;login_failed&quot;, &quot;second_factor_failed&quot;, &quot;recovery_code_used&quot;, &quot;second_factor_enabled&quot;, &quot;second_factor_disabled&quot;, &quot;password_changed&quot;, &quot;logout&quot;, &quot;limit_lowered&quot;, &quot;signed_up&quot;, &quot;customer_viewed&quot;, &quot;admin_created&quot;, &quot;admin_reset&quot;]
+        },
+        &quot;user_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;process&quot;: { &quot;type&quot;: &quot;string&quot; },
+        &quot;details&quot;: { &quot;type&quot;: &quot;object&quot; }
+      }
+    },
+    &quot;risk.alert.raised.v1&quot;: {
+      &quot;description&quot;: &quot;Do risk para o core. O id é calculado a partir da regra, da pessoa e da janela: repetir não cria outro.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;id&quot;, &quot;rule&quot;, &quot;subject_user_id&quot;, &quot;transaction_ids&quot;, &quot;detected_at&quot;],
+      &quot;properties&quot;: {
+        &quot;id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;rule&quot;: { &quot;enum&quot;: [&quot;many_transfers&quot;, &quot;pass_through&quot;, &quot;below_threshold&quot;, &quot;new_recipient_high_value&quot;, &quot;many_rejections&quot;, &quot;admin_browsing&quot;] },
+        &quot;subject_user_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;transaction_ids&quot;: {
+          &quot;type&quot;: &quot;array&quot;,
+          &quot;items&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; }
+        },
+        &quot;detected_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; }
+      }
+    },
+    &quot;audit.checkpoint.signed.v1&quot;: {
+      &quot;description&quot;: &quot;Do audit para o core. Assinatura Ed25519 sobre '&lt;position&gt;|' seguido dos 32 bytes de head_hash.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;position&quot;, &quot;head_hash&quot;, &quot;signature&quot;],
+      &quot;properties&quot;: {
+        &quot;position&quot;: { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1 },
+        &quot;head_hash&quot;: {
+          &quot;type&quot;: &quot;string&quot;,
+          &quot;pattern&quot;: &quot;^[0-9a-f]{64}$&quot;
+        },
+        &quot;signature&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;contentEncoding&quot;: &quot;base64&quot; }
+      }
+    },
+    &quot;charge.v1&quot;: {
+      &quot;description&quot;: &quot;Corpo do webhook do provedor. Não usa o envelope: segue Standard Webhooks, e a identificação vai nos cabeçalhos.&quot;,
+      &quot;type&quot;: &quot;object&quot;,
+      &quot;required&quot;: [&quot;type&quot;, &quot;timestamp&quot;, &quot;data&quot;],
+      &quot;properties&quot;: {
+        &quot;type&quot;: { &quot;enum&quot;: [&quot;charge.paid&quot;, &quot;charge.declined&quot;, &quot;charge.expired&quot;] },
+        &quot;timestamp&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; },
+        &quot;data&quot;: {
+          &quot;type&quot;: &quot;object&quot;,
+          &quot;required&quot;: [&quot;charge_id&quot;, &quot;reference&quot;, &quot;amount_cents&quot;],
+          &quot;properties&quot;: {
+            &quot;charge_id&quot;: { &quot;type&quot;: &quot;string&quot; },
+            &quot;reference&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+            &quot;amount_cents&quot;: { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1 }
+          }
+        }
+      }
+    }
+  },
+  &quot;examples&quot;: [
+    {
+      &quot;id&quot;: &quot;019b5170-0a00-7000-8000-00000000000a&quot;,
+      &quot;seq&quot;: 42,
+      &quot;type&quot;: &quot;core.transaction.recorded.v1&quot;,
+      &quot;occurred_at&quot;: &quot;2026-12-24T18:00:00.123456Z&quot;,
+      &quot;trace_id&quot;: &quot;4bf92f3577b34da6a3ce929d0e0e4736&quot;,
+      &quot;data&quot;: {
+        &quot;id&quot;: &quot;019b5170-0a00-7000-8000-000000000002&quot;,
+        &quot;type&quot;: &quot;transfer&quot;,
+        &quot;status&quot;: &quot;completed&quot;,
+        &quot;rejection_code&quot;: null,
+        &quot;source_account_id&quot;: &quot;019b5170-0a00-7000-8000-000000000003&quot;,
+        &quot;source_user_id&quot;: &quot;019b5170-0a00-7000-8000-000000000004&quot;,
+        &quot;destination_account_id&quot;: &quot;019b5170-0a00-7000-8000-000000000005&quot;,
+        &quot;destination_user_id&quot;: &quot;019b5170-0a00-7000-8000-000000000006&quot;,
+        &quot;amount_cents&quot;: 1500,
+        &quot;deposit_id&quot;: null,
+        &quot;reverses_transaction_id&quot;: null,
+        &quot;initiated_by&quot;: &quot;019b5170-0a00-7000-8000-000000000004&quot;,
+        &quot;created_at&quot;: &quot;2026-12-24T18:00:00.120001Z&quot;
+      }
+    }
+  ]
+}
+</code></pre>
+</main>
+</html>

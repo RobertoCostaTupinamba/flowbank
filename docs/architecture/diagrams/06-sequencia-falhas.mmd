@@ -1,47 +1,38 @@
 sequenceDiagram
   participant Web as Aplicação web
-  participant API as api
-  participant DB as PostgreSQL
-  participant W as worker
+  participant API as core-api
+  participant DB as Banco do core
+  participant W as core-worker
+  participant X as NATS ou provedor
   rect rgb(232, 242, 252)
-    Note over Web,W: A. A resposta se perde e o cliente repete
+    Note over Web,X: A. A resposta se perde e o cliente repete
     Web->>API: Transferir, chave K
     API->>DB: COMMIT feito
     API--xWeb: Conexão cai antes da resposta
-    Note over Web: Não sabe se concluiu
     Web->>API: Transferir de novo, mesma chave K
     API->>DB: Procura a chave K
     DB-->>API: Transação já concluída
-    API-->>Web: 201, a mesma transação, sem novo débito
+    API-->>Web: 201, a mesma, sem novo débito
   end
   rect rgb(255, 244, 214)
-    Note over Web,W: B. O aviso falha, o dinheiro não é afetado
-    W->>DB: Reserva o evento e conta a tentativa 1
-    Note over W: Erro ao criar o aviso, ou o processo cai
-    Note over DB: O aviso é desfeito, a tentativa fica contada
-    loop Tentativas 2 a 7, espera dobra
-      W->>DB: Reserva, conta e tenta outra vez
+    Note over Web,X: B. O broker cai, mas o dinheiro não para
+    Web->>API: Transferir
+    API->>DB: Transação e evento, COMMIT
+    API-->>Web: 201
+    loop Até o broker voltar
+      W-xX: Tenta publicar
     end
-    alt Uma tentativa funciona
-      W->>DB: Aviso criado e evento entregue
-    else Oitava falha ou queda
-      W->>DB: Marca como morto e dispara alerta
-      Note over W: Operador corrige e manda reprocessar
-    end
+    W->>X: Publica tudo, na ordem
+    X->>W: Entrega ao leitor de avisos
+    W->>DB: Cria o aviso, uma vez por evento
   end
-  rect rgb(229, 245, 233)
-    Note over Web,W: C. Quem recebeu estorna a transferência
-    Web->>API: Estornar transação T, chave nova
-    API->>DB: Trava as duas carteiras
-    API->>DB: T já foi estornada?
-    alt Já estornada
-      API-->>Web: 409, nada muda
-    else Recebedor já gastou o valor
-      API->>DB: Grava estorno rejeitado
-      API-->>Web: 422 saldo insuficiente, pode tentar depois
-    else Tem saldo
-      API->>DB: Nova transação com lançamentos opostos
-      Note right of DB: T não é alterada
-      API-->>Web: 201 estorno concluído
-    end
+  rect rgb(225, 243, 228)
+    Note over Web,X: C. O aviso do provedor nunca chega
+    Web->>API: Quero depositar R$ 50,00
+    API->>DB: Grava o pedido
+    W->>X: Cria a cobrança
+    X--xW: Webhook perdido
+    W->>X: Consulta a cobrança, 2 minutos depois
+    X-->>W: Paga, R$ 50,00
+    W->>DB: Credita uma única vez
   end

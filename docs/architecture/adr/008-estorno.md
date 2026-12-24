@@ -1,6 +1,6 @@
 # ADR 008: Estorno pedido por quem recebeu, integral, em transação nova
 
-**Situação:** proposta, aguarda o dono. É a pergunta 2 de [perguntas](../suposicoes-riscos-perguntas.md)
+**Situação:** substituída pelo [ADR 014](014-estorno-com-aprovacao.md), porque o dono pediu solicitação e aprovação, e agora existem administradores. O texto abaixo é o original.
 
 **Contexto.** O pedido fala em "transações elegíveis" sem dizer quem pede nem o que é elegível.
 

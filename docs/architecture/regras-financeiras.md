@@ -1,170 +1,250 @@
 # Regras financeiras
 
-Este documento define o comportamento do dinheiro no FlowBank. Em caso de dúvida entre ele e outro texto, vale este. O mecanismo está em [data/schema.sql](data/schema.sql).
+Este documento define o comportamento do dinheiro no FlowBank. Em caso de dúvida entre ele e outro texto, vale este. O mecanismo está em [data/core.sql](data/core.sql).
 
-## As dez regras obrigatórias
+## As regras
 
-"Onde fica" diz quem garante a regra mesmo que o resto do código erre. Cada teste foi escrito para **falhar quando a regra estiver quebrada**, não só para passar quando ela estiver certa.
+"Onde fica" diz quem garante a regra mesmo que o resto do código erre. Cada teste foi escrito para **falhar quando a regra estiver quebrada**, não só para passar quando ela estiver certa. As dez primeiras são as obrigatórias do dono; as demais vêm do adendo.
 
 | # | Regra | Mecanismo | Onde fica | Como um teste tenta quebrar |
 |---|---|---|---|---|
-| 1 | Nunca usar float para dinheiro | Inteiro em centavos: `BIGINT` no banco, `int64` em Go, inteiro no JSON e no TypeScript | Banco e contrato | Digitar na tela 0,29, 1,15 e 4,35 e esperar 29, 115 e 435 no banco: com `parseFloat(x) * 100` truncado dariam 28, 114 e 434. Enviar `10.5`, `10.0` e `"10"` à API e esperar 422 |
-| 2 | Não criar nem destruir saldo | Toda transação concluída tem exatamente dois lançamentos, −valor na origem e +valor no destino. O gatilho `check_transaction` confere no COMMIT | Banco | Pela API, com três pessoas: depois de cada operação, conferir o saldo de **cada uma** contra o valor calculado no teste, e a soma. Isso pega o crédito na carteira errada, que tem lançamentos coerentes. No banco: gravar só um lado, valores diferentes ou um terceiro lançamento; o COMMIT tem de falhar |
-| 3 | Impedir saldo negativo | A aplicação confere o saldo com a carteira travada; `wallet_not_negative` recusa o que passar | Transação e banco | 50 transferências simultâneas de R$ 3,00, **cada uma para uma carteira diferente**, saindo de carteira com R$ 10,00: 3 respostas 201, 47 respostas 422 `insufficient_funds`, **nenhum 5xx**, sobra R$ 1,00. Com um só destino, a trava do destino esconderia a falta da trava da origem. Repetir misturando estornos que saem da mesma carteira |
-| 4 | Requisição duplicada não gera débito duplicado | `UNIQUE (initiated_by, idempotency_key)` na própria transação, com trava por chave | Banco e transação | 50 requisições iguais ao mesmo tempo, divididas entre dois processos `api`: **50 respostas 201** com o mesmo `id`, uma transação, um débito. Reiniciar a `api` e repetir: mesmo `id` |
+| 1 | Nunca usar float para dinheiro | Inteiro em centavos: `BIGINT` no PostgreSQL, `INTEGER` estrito no SQLite, `int64` em Go, inteiro no JSON e no TypeScript | Banco e contrato | Digitar na tela 0,29, 1,15 e 4,35 e esperar 29, 115 e 435 no banco: com `parseFloat(x) * 100` truncado dariam 28, 114 e 434. Enviar `10.5`, `10.0` e `"10"` à API e esperar 422 |
+| 2 | Não criar nem destruir saldo | Toda transação concluída tem exatamente dois lançamentos, −valor na origem e +valor no destino. `check_transaction` confere no COMMIT | Banco | Pela API, com três pessoas: depois de cada operação, conferir o saldo de **cada uma** contra o valor calculado no teste, e a soma. Isso pega o crédito na carteira errada, que tem lançamentos coerentes. No banco: gravar só um lado, valores diferentes ou um terceiro lançamento; o COMMIT tem de falhar |
+| 3 | Impedir saldo negativo | A aplicação confere o saldo com a carteira travada; `wallet_not_negative` recusa o que passar | Transação e banco | 50 transferências simultâneas de R$ 3,00, **cada uma para uma carteira diferente**, saindo de carteira com R$ 10,00: 3 respostas 201, 47 respostas 422 `insufficient_funds`, **nenhum 5xx**, sobra R$ 1,00. Com um só destino, a trava do destino esconderia a falta da trava da origem |
+| 4 | Requisição duplicada não gera débito duplicado | `UNIQUE (initiated_by, idempotency_key)` na própria transação, com trava por chave | Banco e transação | 50 requisições iguais ao mesmo tempo, divididas entre dois processos `core-api`: **50 respostas 201** com o mesmo `id`, uma transação, um débito. Reiniciar e repetir: mesmo `id` |
 | 5 | Transferências simultâneas da mesma carteira | `SELECT ... FOR UPDATE` nas duas contas, sempre em ordem de `id` | Transação | 1000 transferências cruzadas A→B e B→A: saldo final exato **e** `pg_stat_database.deadlocks` igual antes e depois. Só o resultado não basta, porque as novas tentativas escondem os deadlocks |
-| 6 | Integridade do ledger | O saldo só muda por `INSERT` em `ledger_entries`: o gatilho `apply_entry` atualiza a conta, e o papel da aplicação não tem `UPDATE` em `balance_cents` | Banco | Com `api` e `worker` rodando, ler em `pg_stat_activity` que as conexões deles usam `flowbank_app`. Iniciar cada um com `flowbank_owner` e esperar que se recuse. Com `flowbank_app`, tentar `UPDATE accounts SET balance_cents`; esperar erro 42501 |
-| 7 | Rastrear todas as operações | Cada transação guarda quem pediu, quando, a chave, o `trace_id` e o resultado, inclusive as rejeitadas por saldo. O banco exige `trace_id` e confere que quem pediu é o dono da carteira que paga (no depósito, da que recebe) | Banco | Para depósito, transferência, estorno e rejeição: enviar um `traceparent` conhecido e conferir na linha gravada o `trace_id` igual, o autor, a chave e a hora. No banco: `trace_id` nulo e transferência da carteira de Ana em nome de Bia têm de falhar |
-| 8 | Não alterar histórico para estornar | `transactions` e `ledger_entries` recusam `UPDATE`, `DELETE` e `TRUNCATE`, inclusive do dono das tabelas | Banco | Tentar as três operações com os dois papéis. Com `flowbank_app`, tentar desligar os gatilhos e esperar 42501. Comparar a linha original inteira antes e depois do estorno |
-| 9 | Usar transação compensatória | O estorno é uma transação nova, espelho da original e ligada a ela. O banco confere o espelho e permite um só estorno concluído | Banco | 20 estornos ao mesmo tempo: um conclui, os demais recebem 409. Um estorno competindo com 10 gastos do mesmo saldo: só um dos 11 conclui e o saldo fica em zero. Direto no banco, porque a API não recebe valor: estorno com outro valor e estorno de estorno |
-| 10 | Falhas parciais e serviço indisponível | Tudo que é dinheiro cabe em uma transação do banco. O aviso sai depois, pelo outbox | Transação | Para cada linha da [tabela de quedas](#quedas-do-processo): provocar a queda com os [pontos de parada](etapas.md#pontos-de-parada), consultar pela chave, repetir com a mesma chave, conferir **exatamente um** débito, um evento e um aviso, e reconciliar. A resposta do COMMIT perdida é provocada pelo proxy de teste; o PostgreSQL é morto de verdade, com carga em andamento |
+| 6 | Integridade do ledger | O saldo só muda por `INSERT` em `ledger_entries`; nenhum papel da aplicação tem `UPDATE` em `balance_cents` | Banco | Com tudo rodando, ler em `pg_stat_activity` que cada processo usa o próprio papel. Iniciar cada um com `core_owner` e esperar que se recuse. Com cada papel, tentar `UPDATE accounts SET balance_cents`; esperar 42501 |
+| 7 | Rastrear todas as operações | Cada transação guarda autor, hora, chave, `trace_id` e resultado, inclusive as rejeitadas. O banco exige `trace_id`, confere o autor e **gera o evento sozinho** | Banco | Para cada tipo e para cada rejeição: enviar um `traceparent` conhecido e conferir na linha **e no diário da auditoria** o mesmo `trace_id`, autor e hora. No banco: `trace_id` nulo e transferência da carteira de Ana em nome de Bia têm de falhar |
+| 8 | Não alterar histórico para estornar | `transactions` e `ledger_entries` recusam `UPDATE`, `DELETE` e `TRUNCATE`, inclusive do dono das tabelas | Banco | Tentar as três operações com todos os papéis e tentar desligar os gatilhos com os da aplicação. Comparar a linha original inteira antes e depois do estorno |
+| 9 | Usar transação compensatória | O estorno é uma transação nova, espelho da original e ligada a ela. O banco confere o espelho, a aprovação e permite um só | Banco | 10 aprovações ao mesmo tempo: uma conclui, as demais recebem 409, um só crédito. Estorno competindo com 10 gastos do mesmo saldo: só um dos 11 conclui. Direto no banco: outro valor, sem aprovação, estorno de estorno |
+| 10 | Falhas parciais e serviço indisponível | O dinheiro cabe em uma transação do banco. Todo o resto sai depois, por eventos | Transação | Para cada linha da [tabela de quedas](#quedas): provocar com os [pontos de parada](etapas.md#pontos-de-parada), consultar pela chave, repetir, conferir **exatamente um** débito, um evento, um aviso e uma linha no diário |
+| 11 | Limite diário não pode ser furado | Uma linha por pessoa e dia em `daily_usage`, somada no próprio `INSERT` da transferência, com recusa se passar | Banco | 50 transferências simultâneas de R$ 300,00 saindo de **três carteiras da mesma pessoa**, limite de R$ 5.000,00: 16 concluem, 34 recebem 422. Repetir sem a conferência do Go: ainda 16. Com uma carteira só, a trava da carteira esconderia a falha |
+| 12 | Carteira bloqueada não envia | A transferência lê `frozen_at` com a carteira travada; `check_transaction` recusa no COMMIT | Transação e banco | 40 transferências com um bloqueio no meio: nenhuma concluída com hora posterior à do bloqueio. Depósito e recebimento continuam entrando |
+| 13 | Depósito só com origem comprovada | Só `core_worker` cria depósito, uma vez por pedido, com o valor e a carteira do pedido | Banco | O mesmo webhook 20 vezes ao mesmo tempo credita uma vez. Assinatura de outra chave, corpo alterado e valor diferente não creditam. Com `core_api` e `core_admin`, criar depósito tem de falhar |
+| 14 | Ninguém decide sozinho o que é sensível | Aprovação e segunda pessoa são conferidas por restrição e gatilho | Banco | A mesma pessoa confirma o próprio pedido; a mesma pessoa aprova duas vezes um estorno acima de R$ 1.000,00; cliente tenta agir como administrador: tudo falha |
+| 15 | O que o core apagar ou calar aparece | Diário independente, provas assinadas e conferência cruzada | Outro serviço | Como `core_owner`, apagar uma transferência inteira e ajustar os saldos: a reconciliação do core dá zero e **a auditoria acusa**. Gravar uma transação sem evento e reescrever o diário: também acusa |
 
-**Limites conhecidos.** O dono das tabelas (`flowbank_owner`) e o superusuário podem desligar gatilhos. Contra eles o banco não protege, e a reconciliação só detecta alterações **incoerentes**: quem apagar uma transferência inteira e ajustar os dois saldos não será percebido. Por isso a `api` e o `worker` se recusam a iniciar se não estiverem com o papel `flowbank_app`, e `flowbank_owner` serve só para a migração e para a [correção manual](operacao.md#corrigir-um-saldo-derivado). Encadear os registros por hash foi descartado: quem tem esse acesso também recalcularia os hashes.
+**Limites conhecidos.** Os donos dos bancos e os superusuários podem desligar gatilhos. Contra isso, o banco não protege; a [auditoria](auditoria-e-risco.md) detecta depois. Quem controlar a máquina inteira controla tudo, inclusive as duas chaves. Por isso cada processo se recusa a iniciar com um papel que não seja o seu.
 
 ## Dinheiro
 
-- **Moeda:** só real (BRL). Não existe coluna nem campo de moeda, porque não há segunda moeda. Incluir uma no futuro é acrescentar a coluna com valor padrão `BRL`.
+- **Moeda:** só real (BRL). Não existe coluna nem campo de moeda.
 - **Unidade:** centavos inteiros. `1500` é R$ 15,00. Todo campo de dinheiro termina em `_cents`.
-- **Por operação:** de 1 a 100.000.000 centavos (R$ 0,01 a R$ 1.000.000,00).
-- **Saldo:** não há teto de negócio. O limite técnico é 2^53 − 1 centavos, o maior inteiro exato do JavaScript. Para chegar lá seriam necessários 90 milhões de depósitos no valor máximo; se acontecer, a operação falha com 500 e nada é gravado.
-- **Arredondamento:** não existe. Nenhuma operação divide ou multiplica valores: não há taxa, juros, câmbio nem estorno parcial. Se surgir uma, a regra de arredondamento precisa de um ADR antes do código.
-- **Na tela:** o texto digitado vira centavos por manipulação de texto, nunca por `parseFloat`. `1.234,56` vira `123456`. Mais de duas casas decimais é erro de preenchimento, não arredondamento.
+- **Por operação:** transferência de R$ 0,01 a R$ 1.000.000,00, sujeita ao limite diário; depósito de R$ 0,01 a R$ 10.000,00.
+- **Saldo:** o limite técnico é 2^53 − 1 centavos, o maior inteiro exato do JavaScript.
+- **Arredondamento:** não existe. Nenhuma operação divide ou multiplica valores. Se surgir uma, a regra precisa de um ADR antes do código.
+- **Na tela:** o texto digitado vira centavos por manipulação de texto, nunca por `parseFloat`. Mais de duas casas decimais é erro de preenchimento.
 
 ## Partidas dobradas
 
 O lançamento positivo aumenta o saldo da conta e o negativo diminui. Os dois lançamentos de uma transação somam zero, logo a soma de todas as contas também é sempre zero.
 
-| Operação | Origem (−) | Destino (+) |
-|---|---|---|
-| Depósito simulado | Conta `simulated_funding` | Carteira do usuário |
-| Transferência | Carteira de quem envia | Carteira de quem recebe |
-| Estorno | Carteira de quem havia recebido | Carteira de quem havia enviado |
+| Operação | Origem (−) | Destino (+) | Único processo que pode criar |
+|---|---|---|---|
+| Depósito | Conta `provider_settlement` | Carteira do cliente | `core-worker` |
+| Transferência | Carteira de quem envia | Carteira de quem recebe | `core-api` |
+| Estorno | Carteira de quem havia recebido | Carteira de quem havia enviado | `core-admin` |
 
-**Contrapartida dos depósitos.** Existe uma única conta do sistema, `simulated_funding`, criada pela migração. Ela é a única que pode ficar negativa, e seu saldo negativo é o total de dinheiro simulado em circulação. O banco recusa um depósito que saia de carteira e uma transferência que saia dessa conta.
+A última coluna é imposta pelo banco: invadir um processo não dá acesso aos outros tipos de movimento.
 
-## O que acontece em uma operação
+`provider_settlement` é a única conta que pode ficar negativa. Seu saldo negativo é o total recebido do provedor, e a auditoria o compara com o que o provedor diz ter cobrado.
 
-A mesma sequência vale para depósito, transferência e estorno. Os passos 1 a 7 são uma única transação do banco em `READ COMMITTED`.
+## Transferência passo a passo
+
+Os passos 1 a 8 são uma única transação do banco em `READ COMMITTED`.
 
 1. `BEGIN`. A conexão já traz os [limites de tempo](#limites-de-tempo).
 2. `SELECT pg_advisory_xact_lock(hashtextextended(usuario || ':' || chave, 0))`. Requisições com a mesma chave passam uma por vez.
-3. Procura transação com `(initiated_by, idempotency_key)`. Se existir, encerra e responde conforme a seção de idempotência.
-4. `SELECT ... FROM accounts WHERE id = ANY(...) ORDER BY id FOR UPDATE`. Trava as duas contas e lê os saldos já atualizados. Confere dono, tipo e, no estorno, se já houve estorno e se o prazo não passou.
-5. Sem saldo na carteira de origem: grava a transação `rejected`, faz COMMIT e responde 422.
-6. Com saldo: grava a transação `completed`, os dois lançamentos e, em transferência ou estorno, o evento.
-7. `COMMIT`. O gatilho adiado confere a transação inteira.
+3. Procura transação com `(initiated_by, idempotency_key)`. Se existir, encerra e responde conforme a [idempotência](#idempotência).
+4. `SELECT ... FROM accounts WHERE id = ANY(...) ORDER BY id FOR UPDATE`. Trava as duas contas; lê dono, saldo e bloqueio atuais.
+5. Se o destino é de outra pessoa, `lock_daily_transfers(usuario)` trava e devolve o uso de hoje e o limite. Acima do valor que pede código, confere se a sessão tem código recente; se não tiver, desfaz tudo e responde 403.
+6. Carteira bloqueada, sem saldo ou acima do limite: grava a transação `rejected` com o motivo, faz COMMIT e responde 422.
+7. Senão, grava a transação `completed` e os dois lançamentos. Os gatilhos atualizam saldos, somam o limite e gravam o evento.
+8. `COMMIT`. O gatilho adiado confere a transação inteira.
 
-### Transferências cruzadas
+**Ordem das travas, para todo o código:** pedido ou chave; depois contas, em ordem de `id`; por último, a linha do limite diário. Como todos seguem a mesma ordem, ninguém espera em círculo.
 
-A para B e B para A travam as contas na mesma ordem, a do `id`. Uma espera a outra por milissegundos e nenhuma forma ciclo. Depósitos entram na mesma regra, com a conta do sistema.
-
-Se ainda assim o PostgreSQL devolver deadlock (`40P01`) ou falha de serialização (`40001`), a aplicação refaz a transação inteira, até 3 tentativas, com espera aleatória de 10 a 50 ms. Repetir é seguro porque a tentativa anterior foi desfeita. Esgotadas as tentativas ou um dos limites abaixo, a resposta é 503 com `Retry-After: 1`. O usuário nunca vê um erro de deadlock.
+Se ainda assim o PostgreSQL devolver deadlock (`40P01`) ou falha de serialização (`40001`), a aplicação refaz a transação inteira, até 3 tentativas, com espera aleatória de 10 a 50 ms. Esgotadas as tentativas ou um dos limites abaixo, a resposta é 503 com `Retry-After: 1`.
 
 ### Limites de tempo
 
 | Limite | Valor | Onde | O que evita |
 |---|---|---|---|
-| Transação aberta e parada | 2 s | `idle_in_transaction_session_timeout`, na conexão | Uma `api` congelada segurar uma carteira, ou a conta do sistema, e parar os depósitos de todos |
-| Cada comando SQL, com a espera por travas | 3 s (`57014`) | `statement_timeout`, na conexão | Esperar sem fim. Substitui o limite por trava, que se somava: chave e duas contas chegavam a 8 s |
-| Espera por conexão livre | 2 s | Conjunto de conexões | Uma carteira disputada ocupar todas as conexões e prender os outros usuários |
+| Transação aberta e parada | 2 s | `idle_in_transaction_session_timeout`, na conexão | Um processo congelado segurar uma carteira, ou a conta do provedor, e parar todos os depósitos |
+| Cada comando SQL, com a espera por travas | 3 s (`57014`) | `statement_timeout`, na conexão | Esperar sem fim |
+| Espera por conexão livre | 2 s | Conjunto de conexões | Uma carteira disputada prender os outros usuários |
 | Operação inteira, com novas tentativas | 8 s | Contexto em Go | Responder depois de o navegador desistir |
 | Requisição HTTP | 10 s | Servidor | Conexões presas |
-| Espera do navegador | 15 s | Frontend | Desistir antes de a `api` responder |
+| Espera do navegador | 15 s | Frontend | Desistir antes de o servidor responder |
 
-O primeiro é menor que o segundo de propósito: quem espera por uma `api` congelada consegue concluir, em vez de falhar. A reconciliação lê o histórico inteiro e usa `statement_timeout` de 5 minutos só na sua transação.
+O primeiro é menor que o segundo de propósito: quem espera por um processo congelado consegue concluir, em vez de falhar. A reconciliação e a leitura da auditoria usam `statement_timeout` de 5 minutos.
 
 ### Relógio
 
-Vale o relógio do banco. `created_at` e o prazo de estorno usam `clock_timestamp()`, lido **depois** de obter as travas: um estorno que venceu durante a espera é recusado. Exatamente 90 dias (2160 horas) ainda vale; um microssegundo depois, não. O dia de uma transação, no extrato e no dashboard, é o de `created_at` em America/Sao_Paulo.
+Vale o relógio do banco, por `clock_timestamp()`, lido **depois** de obter as travas. Um prazo que venceu durante a espera está vencido. Exatamente no limite ainda vale; um microssegundo depois, não. O dia de uma transação é o de `created_at` em America/Sao_Paulo.
 
-## Idempotência
+## Limite diário
 
-| Ponto | Definição |
+| Pergunta | Resposta |
 |---|---|
-| Onde é exigida | `POST /deposits`, `POST /transfers` e `POST /transactions/{id}/reversal`. Sem o cabeçalho, ou se ele não for UUID, 400 |
-| Escopo | Usuário + chave. Vale entre rotas: a mesma chave não serve para um depósito e depois uma transferência. Usuários diferentes podem usar chaves iguais |
-| Validade | Não expira, porque a chave é uma coluna da própria transação |
-| O que a consome | Só o que grava transação: `completed` e `rejected`. Os demais 4xx não consomem. **Em 5xx e em falha de rede o resultado é desconhecido:** a transação pode ter sido gravada antes de a resposta se perder |
-| Mesma chave, mesmo pedido | Mesmo código HTTP (201, ou 422 se foi rejeitada), mesma transação e cabeçalho `Idempotent-Replayed: true`. O corpo é montado na hora: `reversible` e `reversed_by_transaction_id` podem refletir um estorno posterior |
-| Mesma chave, pedido diferente | 422 `idempotency_key_reused`. Nada é executado |
-| Duas iguais ao mesmo tempo | A segunda espera a primeira terminar e devolve o mesmo resultado. Não há resposta "em andamento" |
-| Tentar de novo após rejeição | Exige chave nova. A chave antiga repete a rejeição, mesmo que agora haja saldo |
+| O que conta | Transferências **concluídas** para carteiras de **outras pessoas** |
+| O que não conta | Transferência entre carteiras próprias, rejeições, estornos e depósitos |
+| De quem é | Da pessoa, somando todas as carteiras. Por carteira, bastaria criar mais uma |
+| Valor inicial | R$ 5.000,00 |
+| Qual dia | O dia de calendário em America/Sao_Paulo, pelo relógio do banco. Zera à meia-noite |
+| Quem baixa | A própria pessoa ou um administrador, na hora |
+| Quem sobe | Um administrador pede e **outro** confirma. Vale na hora da confirmação |
+| Efeito do estorno | Nenhum, dos dois lados. O estorno não devolve limite a quem enviou, para que enviar e estornar não vire um jeito de movimentar mais, e não gasta o de quem recebeu |
+| Baixar abaixo do já usado | Permitido. Nada mais sai naquele dia |
 
-**Comparação do pedido.** `request_hash` é o SHA-256 dos campos já validados, com `\n` entre eles: `deposit`, carteira, valor; ou `transfer`, origem, destino, valor, descrição (vazia se nula); ou `reversal`, id da original. UUIDs em minúsculas. Espaços no JSON e ordem dos campos não importam.
+**Por que transferências simultâneas não furam.** A soma do dia é uma única linha por pessoa. Cada transferência a trava antes de decidir e a soma dentro do próprio `INSERT`, no banco. A segunda espera a primeira e enxerga o valor já somado, mesmo saindo de outra carteira. Conferido sem trava, o mesmo teste deixou passar R$ 7.500,00 com limite de R$ 5.000,00.
 
-### Regra para o frontend
+**Código acima de R$ 1.000,00 no dia.** A transferência que leva o total do dia acima desse valor exige um código do segundo fator digitado nos últimos 5 minutos. Quem não ligou o segundo fator não passa desse total. Nada é gravado quando falta o código, e a chave continua livre para repetir.
 
-**Guardar.** A chave nasce quando o usuário confirma a operação. Antes de enviar, o frontend grava em `localStorage`, em uma lista separada por id de usuário: chave, rota, corpo e hora do último envio. Pode haver várias pendências, cada uma com a sua chave. O botão fica desabilitado até o resultado.
+**Depósitos** têm um teto próprio: R$ 10.000,00 **pedidos** por pessoa por dia, mesmo que não sejam pagos. Ele limita o dano de um provedor comprometido e não é ajustável por administrador.
 
-| Situação | O que o frontend faz |
+## Carteira bloqueada
+
+O bloqueio impede a pessoa de **tirar** dinheiro. Não impede que ele entre, nem uma decisão de administrador.
+
+| Situação | Resultado |
 |---|---|
-| 201, 400, 403, 404, 409 ou 422 | Resultado definitivo desta tentativa: mostra e apaga a pendência. |
-| Falha de rede, 15 s sem resposta ou 5xx | Repete com a mesma chave até 3 vezes (após 1, 2 e 4 s). Depois mostra "Não sabemos se a operação foi concluída", com "Verificar" e "Enviar de novo" |
-| 401 | Esta tentativa não foi processada, **mas uma anterior pode ter sido**. Mantém a pendência e pede login |
-| Mesmo usuário entra de novo, ou reabre o app | Consulta cada pendência pela chave. Encontrou: mostra o resultado e apaga. Não encontrou: pergunta se quer enviar de novo; nunca reenvia sozinho |
-| Outro usuário entra | Não mostra nem envia pendências de outra pessoa. Elas continuam guardadas para o dono |
-| Desistir | Só depois de consultar a chave |
+| Transferir a partir dela | Recusada: 422 `wallet_frozen`, registrada como rejeitada |
+| Receber transferência | Entra. Quem envia não fica sabendo do bloqueio |
+| Pedir depósito novo | Recusado: 422 `wallet_frozen` |
+| Depósito já pedido | É creditado. O dinheiro já saiu da conta de origem |
+| Estorno aprovado que **tira** dela | Acontece. O bloqueio serve, entre outras coisas, para o dinheiro ainda estar lá na hora do estorno |
+| Estorno aprovado que **devolve** a ela | Acontece |
+| Pedir estorno de algo enviado por ela | Permitido |
+| Transferência no instante do bloqueio | As duas disputam a trava da carteira. Se a transferência travou primeiro, conclui, e o bloqueio vale em seguida. Se o bloqueio travou primeiro, ela é recusada. Não há meio-termo |
 
-**Consultar.** `GET /v1/transactions?idempotency_key=<chave>` devolve a transação ou uma lista vazia. Lista vazia só é conclusiva 15 s depois do último envio, porque até lá o pedido ainda pode estar em execução; antes disso a tela mostra "Verificando".
+**Quem bloqueia:** um administrador, sozinho e na hora, porque é proteção. **Quem desbloqueia:** um administrador pede e outro confirma em até 24 horas. **Motivo** é obrigatório nos dois, fica em `admin_actions`, que não pode ser apagada, e segue para a auditoria. O dono da carteira é avisado e vê "Bloqueada"; não vê o motivo. Bloquear uma carteira não bloqueia as outras da mesma pessoa.
 
-**Enviar de novo** usa sempre a mesma chave, então não há risco de pagar duas vezes. **Confirmar em duas abas são duas intenções**, com duas chaves e dois débitos. Para reduzir o engano, os formulários de pagamento mostram as pendências do usuário.
+## Depósito
+
+O dinheiro só nasce em contas fictícias do provedor, cadastradas na instalação e com saldo finito.
+
+1. A pessoa pede um valor. O `core-api` grava o pedido, `requested`, e responde 202.
+2. O `core-worker` cria a cobrança no provedor, com o id do pedido como referência. Repetir devolve a mesma cobrança. Guarda o endereço de pagamento: `awaiting_payment`.
+3. A pessoa abre a página do provedor, escolhe uma conta fictícia e paga ou recusa.
+4. O provedor debita a conta fictícia e grava o webhook na mesma transação, depois o envia assinado.
+5. O `core-worker` confere a assinatura e o prazo, grava em `webhook_inbox` e responde. Em seguida processa: confere de novo e credita.
+
+| Situação | O que acontece |
+|---|---|
+| Webhook repetido | `webhook-id` já existe: responde sucesso e não faz nada. Mesmo com outro id, o pedido já creditado não credita de novo |
+| Assinatura inválida | 401; nada é gravado, só o contador de recusas sobe e dispara alerta |
+| Mais de 5 minutos entre a assinatura e a chegada | 400. O provedor assina de novo a cada tentativa; uma cópia guardada por alguém não serve |
+| Fora de ordem: "pago" depois de "vencido" ou "recusado" | Credita. O dinheiro saiu da origem, e só o provedor sabe disso |
+| Fora de ordem: "vencido" depois de "pago" | Ignorado. `credited` é final |
+| Aviso antes de o core guardar a cobrança | Funciona: a ligação é pela referência, que é o id do pedido |
+| Valor diferente do pedido | Não credita. Vai para `under_review` e alerta. Um administrador encerra com motivo; a devolução é feita no terminal do provedor. Nenhum administrador credita |
+| Referência desconhecida | Vai para mensagens mortas e alerta |
+| Webhook nunca chega | O `core-worker` consulta o provedor a cada 2 minutos na primeira hora e a cada 10 depois. A resposta segue o mesmo caminho do webhook |
+| Provedor fora do ar | O pedido espera. **O core nunca declara vencido por conta própria**: só o provedor sabe se foi pago |
+| Carteira bloqueada no meio | Credita |
 
 ## Estorno
 
 | Pergunta | Resposta |
 |---|---|
-| O que pode ser estornado | Transferência `completed`, sem estorno concluído, criada há no máximo 90 dias (90 × 24 h) |
-| O que não pode | Depósito, estorno e transação rejeitada |
-| Quem pede | O dono da carteira que **recebeu**. Ele devolve um valor que está com ele |
-| E quem enviou | Vê a transação, mas o pedido dá 422 `not_reversible` |
-| Parcial | Não. Sempre o valor inteiro |
-| Duplo | Não. O segundo pedido, com outra chave, recebe 409 `already_reversed` |
-| Destinatário já gastou | O estorno é gravado como `rejected`, com `insufficient_funds`, e a resposta é 422. Nenhum saldo fica negativo e não se cria dívida. Pode tentar de novo depois, com chave nova |
-| O que muda na original | Nada. A API passa a informar `reversed_by_transaction_id` e a tela mostra "Estornada" |
+| Quem pede | Quem **enviou** a transferência, com motivo, em até 90 dias (2160 horas) |
+| O que pode ser pedido | Transferência concluída, sempre inteira. Depósito e estorno, não |
+| Quem aprova | Um administrador até R$ 1.000,00; **dois diferentes** acima disso. Cada um digita um código recente |
+| A mesma pessoa pode pedir e aprovar? | Não. Administrador não tem carteira, então não envia, não pede e não é parte. O banco impede os dois papéis na mesma conta |
+| Quem recebeu | É avisado do pedido e da decisão. Não decide |
+| Prazo para decidir | 7 dias. Depois vence, e a pessoa pode pedir de novo dentro dos 90 dias |
+| Negado | É definitivo e exige motivo, que a pessoa vê |
+| Sem saldo na hora da aprovação | Nada muda: 422 `insufficient_funds`, o pedido continua pendente e pode ser aprovado depois. Nenhum saldo fica negativo e não se cria dívida |
+| Carteira bloqueada na hora | Não impede, de nenhum dos lados |
+| Duas aprovações simultâneas | A primeira trava o pedido. A segunda espera, vê o pedido decidido e recebe 409. Um só movimento |
+| Pedido repetido | Um por transferência. O segundo, com outra chave, recebe 409 `reversal_exists` |
+| O que muda na original | Nada. A tela mostra "Estornada" |
 
-A escolha de quem pede é a decisão de produto mais discutível desta proposta. Veja o [ADR 008](adr/008-estorno.md) e as [perguntas](suposicoes-riscos-perguntas.md).
+A aprovação final e o movimento do dinheiro são **a mesma transação**: não existe estorno aprovado e não executado.
+
+O administrador decide sem ouvir quem recebeu. É o ponto mais discutível desta regra; veja o [ADR 014](adr/014-estorno-com-aprovacao.md).
+
+## Idempotência
+
+| Ponto | Definição |
+|---|---|
+| Onde é exigida | `POST /transfers`, `POST /deposits` e `POST /transactions/{id}/reversal-requests`. Sem o cabeçalho, ou se ele não for UUID, 400 |
+| Escopo | Pessoa + tipo de operação + chave |
+| Validade | Não expira, porque a chave é uma coluna do próprio registro |
+| O que a consome | Só o que grava: transação concluída ou rejeitada, pedido de depósito, pedido de estorno. Os demais 4xx não consomem. **Em 5xx e em falha de rede o resultado é desconhecido** |
+| Mesma chave, mesmo pedido | Mesmo código HTTP, mesmo registro e cabeçalho `Idempotent-Replayed: true`. O corpo mostra a situação atual |
+| Mesma chave, pedido diferente | 422 `idempotency_key_reused`. Nada é executado |
+| Duas iguais ao mesmo tempo | A segunda espera a primeira terminar e devolve o mesmo resultado |
+| Tentar de novo após rejeição | Exige chave nova |
+
+**Comparação do pedido.** `request_hash` é o SHA-256 dos campos já validados, com `\n` entre eles: `transfer`, origem, destino, valor, descrição (vazia se nula); `deposit`, carteira, valor; ou `reversal`, id da original, motivo. UUIDs em minúsculas.
+
+Nas aprovações não há chave: aprovar duas vezes já dá 409, e a tela mostra a decisão registrada.
+
+### Regra para o frontend
+
+**Guardar.** A chave nasce quando a pessoa confirma a operação. Antes de enviar, o frontend grava em `localStorage`, em uma lista separada por id de usuário: chave, rota, corpo e hora do último envio. Pode haver várias pendências, cada uma com a sua chave. O botão fica desabilitado até o resultado.
+
+| Situação | O que o frontend faz |
+|---|---|
+| 201, 202, 400, 404, 409, 422 ou 403 que não peça código | Resultado definitivo desta tentativa: mostra e apaga a pendência |
+| 403 `step_up_required` | Pede o código e envia de novo com a mesma chave |
+| Falha de rede, 15 s sem resposta ou 5xx | Repete com a mesma chave até 3 vezes (após 1, 2 e 4 s). Depois mostra "Não sabemos se a operação foi concluída", com "Verificar" e "Enviar de novo" |
+| 401 | Esta tentativa não foi processada, **mas uma anterior pode ter sido**. Mantém a pendência e pede login |
+| A mesma pessoa entra de novo, ou reabre o app | Consulta cada pendência pela chave. Encontrou: mostra o resultado e apaga. Não encontrou: pergunta se quer enviar de novo; nunca reenvia sozinho |
+| Outra pessoa entra | Não mostra nem envia pendências alheias. Elas continuam guardadas para a dona |
+| Desistir | Só depois de consultar a chave |
+
+**Consultar.** `GET` em `/transactions`, `/deposits` ou `/reversal-requests` com `?idempotency_key=<chave>` devolve o registro ou uma lista vazia. Lista vazia só é conclusiva 15 s depois do último envio; antes disso a tela mostra "Verificando".
+
+**Enviar de novo** usa sempre a mesma chave, então não há risco de pagar duas vezes. **Confirmar em duas abas são duas intenções**, com dois débitos. Para reduzir o engano, os formulários mostram as pendências.
 
 ## Estados
 
-| Estado | Gravado? | Significado |
+| Registro | Estados | Finais |
 |---|---|---|
-| Processando | Não | Só existe enquanto a transação do banco está aberta. Ninguém mais o vê |
-| `completed` | Sim | Lançamentos feitos e saldos atualizados |
-| `rejected` | Sim | Não havia saldo. Sem lançamentos |
-| Estornada | Não | Deduzido: existe um estorno `completed` que aponta para a transferência |
+| Transação | `completed`, `rejected`. Nasce em um deles e nunca muda. "Estornada" é deduzido | Os dois |
+| Depósito | `requested` → `awaiting_payment` → `credited`, `declined`, `expired` ou `under_review` → `closed` | `credited`, `closed` |
+| Pedido de estorno | `pending` → `approved`, `denied` ou `expired` | Os três |
+| Ato com segunda pessoa | `pending` → `applied` ou `denied`. Após 24 horas não pode mais ser confirmado | `applied`, `denied` |
 
-Uma linha nasce em `completed` ou `rejected` e nunca muda. Não existe estado pendente para um processo resolver depois de uma queda.
+## Quedas
 
-## Quedas do processo
-
-| Onde cai | O que fica gravado | O que o cliente faz | Resultado |
-|---|---|---|---|
-| api, antes do COMMIT | Nada. O PostgreSQL desfaz tudo e solta as travas | Repete com a mesma chave | Executa uma vez |
-| api, com o COMMIT em curso ou a resposta do banco perdida | Tudo ou nada, sem saber qual | Recebe 503 ou nada; repete com a mesma chave | Se gravou, devolve a mesma transação; se não, executa |
-| api, depois do COMMIT e antes da resposta | Tudo | Repete com a mesma chave | Devolve a mesma transação |
-| api congela, sem cair, com contas travadas | Nada. Após 2 s o PostgreSQL encerra a sessão e solta as travas | Repete com a mesma chave | Executa uma vez. Os demais esperam até 2 s e concluem |
-| worker, antes de concluir a entrega | A tentativa, já contada ao reservar o evento. O aviso não | Nada | O evento volta na hora marcada |
-| worker, sempre no mesmo evento | As tentativas | Nada | Após 8 quedas o evento fica morto. Os demais saem normalmente entre uma queda e outra |
-| worker, depois de concluir a entrega | Aviso criado e evento entregue | Nada | Concluído |
-| worker parado por horas | Transferências seguem normais | Nada | Os avisos atrasam e saem quando ele voltar. A `api` percebe o atraso e o alerta dispara |
-| PostgreSQL cai | O que teve COMMIT confirmado volta com a recuperação do WAL | Recebe 503 e repete com a mesma chave | Igual às quedas da api |
-| Observabilidade cai | Nada se perde no negócio; telemetria do período se perde | Nada | Operações seguem normais |
-| Reconciliação interrompida | Nada | Nada | Roda de novo em 5 minutos |
+| Onde cai | O que fica gravado | Resultado |
+|---|---|---|
+| `core-api`, antes do COMMIT | Nada. O PostgreSQL desfaz e solta as travas | Repetir com a mesma chave executa uma vez |
+| `core-api`, com o COMMIT em curso ou a resposta do banco perdida | Tudo ou nada, sem saber qual | Repetir com a mesma chave: devolve o que gravou ou executa |
+| `core-api`, depois do COMMIT e antes da resposta | Tudo | Repetir devolve a mesma transação |
+| Qualquer processo congela com contas travadas | Nada. Após 2 s o PostgreSQL encerra a sessão | Os demais esperam até 2 s e concluem |
+| `core-admin`, no meio de uma aprovação | Nada, nem a aprovação | O pedido continua pendente; aprovar de novo |
+| `core-worker`, depois de criar a cobrança e antes de guardá-la | O pedido segue `requested` | Cria de novo; o provedor devolve a mesma cobrança |
+| `core-worker`, no meio de um webhook | O webhook, com a tentativa já contada | Processa de novo; após 8 quedas vai para mensagens mortas, e os demais seguem |
+| `core-worker`, entre publicar e anotar que publicou | O evento sai de novo | O broker descarta a cópia em até 2 minutos; depois disso, o consumidor a reconhece pelo id |
+| `core-worker` parado | Transferências e estornos seguem. Depósitos, avisos, auditoria e risco atrasam | Tudo sai quando ele voltar |
+| `provider` cai | Pedidos esperam | O core consulta quando ele voltar |
+| `provider`, entre debitar a origem e avisar | O webhook, gravado junto com o débito | Envia quando voltar; o core também consulta |
+| NATS cai | Eventos ficam em `outbox_events` | Publica na ordem quando voltar |
+| NATS perde os dados | O diário e o banco | `flowbank core republish --from <seq>`; a auditoria acusa a lacuna até lá |
+| `audit` cai | Eventos ficam no broker | Continua de onde parou; o alerta de atraso dispara |
+| `risk` cai ou perde o arquivo | Nada do núcleo | Relê os eventos; alertas repetidos têm o mesmo id e não duplicam |
+| Evento que derruba `audit`, `risk` ou os avisos | O broker conta cada entrega, mesmo se o processo morrer | Na 9ª entrega vai para mensagens mortas. No `audit` isso não ocorre: ele guarda o texto recebido sem interpretá-lo |
+| PostgreSQL do core cai | O que teve COMMIT confirmado volta com a recuperação do WAL | 503 enquanto isso |
+| Observabilidade cai | Nada se perde no negócio | Operações seguem normais |
 
 ## Reconciliação
 
-- **O que compara:** as cinco consultas de [data/reconciliation.sql](data/reconciliation.sql).
-  1. Saldo guardado na conta × soma dos lançamentos.
-  2. Saldo impresso em cada linha do extrato × soma acumulada até ela.
-  3. Lançamentos existentes × os que a transação exige.
-  4. Soma de todas as contas × zero.
-  5. Transferências e estornos concluídos × eventos gerados.
-- **Quando roda:** ao iniciar o worker, a cada 5 minutos e sob demanda com `flowbank reconcile`. `pg_try_advisory_xact_lock` impede duas execuções ao mesmo tempo.
-- **Códigos de saída do comando:** 0, conferiu e tudo bate; 1, há divergência; 2, não conferiu, por erro ou porque outra execução estava em andamento. Um teste só passa com 0.
-- **Como lê:** em uma transação `REPEATABLE READ READ ONLY`. Todas as consultas veem o mesmo instante, então movimento em andamento não gera falso alarme.
-- **Se encontrar diferença:** grava em `reconciliation_runs` e `reconciliation_findings` (até 1000 linhas por execução; `finding_count` guarda o total), registra log de erro e muda a métrica que dispara o alerta. **Não corrige nem bloqueia nada sozinha.** Uma divergência indica defeito ou acesso indevido; corrigir em silêncio esconderia a causa.
+Há três conferências, de alcance crescente.
+
+| Conferência | Quem faz | Compara | Quando |
+|---|---|---|---|
+| Interna | `core-worker` | As oito consultas de [data/reconciliation.sql](data/reconciliation.sql): saldos, extrato, lançamentos, soma zero, eventos, depósitos, estornos e limite diário | Ao iniciar, a cada 5 minutos e com `flowbank core reconcile` |
+| Core × diário | `audit` | Cada transação do banco com a cópia no diário, nos dois sentidos; saldos com a soma das transações; lacunas | A cada 5 minutos e com `flowbank audit compare` |
+| Core × provedor | `audit` | Cada cobrança paga com o depósito creditado, nos dois sentidos, em quantidade e valor | A cada 5 minutos, fora o que mudou nos últimos 5 |
+
+- **Como lê o core:** em uma transação `REPEATABLE READ READ ONLY`, então movimento em andamento não gera falso alarme. O que é recente demais para ter chegado ao diário espera a próxima conferência.
+- **Códigos de saída dos comandos:** 0, conferiu e tudo bate; 1, há divergência; 2, não conferiu, por erro ou porque outra execução estava em andamento. Um teste só passa com 0.
+- **Se encontrar diferença:** registra, muda a métrica e dispara o alerta. **Não corrige nem bloqueia nada sozinha.** Corrigir em silêncio esconderia a causa.
 - **Quem corrige:** depende do que está errado, sempre depois de achar a causa.
-  - *Saldo derivado* (verificações 1 e 2, com os lançamentos certos): o operador recalcula pelo [procedimento](operacao.md#corrigir-um-saldo-derivado). Nenhum lançamento muda de valor.
-  - *Lançamento ou transação* (verificação 3): é o histórico que está errado. A decisão é do dono; não há procedimento pronto.
-  - *Evento ausente* (verificação 5): nenhum saldo está errado, só faltou um aviso. Corrigir a causa.
-  - *Soma diferente de zero* (verificação 4): é consequência de uma das outras.
+  - *Saldo derivado, com os lançamentos certos:* o operador recalcula pelo [procedimento](operacao.md#corrigir-um-saldo-derivado).
+  - *Lançamento, transação ou diferença com o diário ou com o provedor:* a decisão é do dono; não há procedimento pronto.

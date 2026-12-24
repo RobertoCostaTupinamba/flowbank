@@ -2,70 +2,151 @@
 <html lang="pt-BR">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Contratos dos eventos · FlowBank</title>
+<title>Eventos, webhooks e comunicação interna · FlowBank</title>
 <style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
 nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
 main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
 .table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
 code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
-figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
-<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html" aria-current="page">Eventos</a><a href="seguranca.html">Segurança</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="servicos.html">Serviços</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html" aria-current="page">Eventos</a><a href="seguranca.html">Segurança</a><a href="modelo-de-ameacas.html">Ameaças</a><a href="auditoria-e-risco.html">Auditoria e risco</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
 <main>
-<h1 id="contratos-dos-eventos">Contratos dos eventos</h1>
-<p>Um evento é um fato já gravado. Ele nasce na mesma transação do banco que moveu o dinheiro, então não existe transferência sem evento nem evento de transferência desfeita.</p>
+<h1 id="eventos-webhooks-e-comunicação-interna">Eventos, webhooks e comunicação interna</h1>
+<h2 id="eventos">Eventos</h2>
+<p>Um evento é um fato já gravado. No core, ele nasce <strong>por gatilho</strong>, na mesma transação do fato: não existe transação sem evento nem evento de transação desfeita, e o código em Go não pode esquecê-lo. O formato de cada tipo está em <a href="contracts/events.schema.json.html">events.schema.json</a>.</p>
 <div class="table"><table>
 <thead>
 <tr>
 <th>Evento</th>
 <th>Quando</th>
-<th>Quem consome</th>
-<th>Efeito</th>
+<th><code>audit</code></th>
+<th><code>risk</code></th>
+<th>Avisos</th>
 </tr>
 </thead>
 <tbody><tr>
-<td><a href="contracts/events/transfer.completed.v1.schema.json.html">transfer.completed.v1</a></td>
-<td>Transferência concluída</td>
-<td><code>notifications</code></td>
-<td>Avisa quem recebeu</td>
+<td><code>core.transaction.recorded.v1</code></td>
+<td>Transação concluída ou rejeitada</td>
+<td>✓</td>
+<td>✓</td>
+<td>Quem recebeu</td>
 </tr>
 <tr>
-<td><a href="contracts/events/reversal.completed.v1.schema.json.html">reversal.completed.v1</a></td>
-<td>Estorno concluído</td>
-<td><code>notifications</code></td>
-<td>Avisa quem havia enviado</td>
+<td><code>core.deposit.changed.v1</code></td>
+<td>Depósito pedido ou com nova situação</td>
+<td>✓</td>
+<td></td>
+<td>Recusado, vencido ou em análise</td>
+</tr>
+<tr>
+<td><code>core.reversal_request.changed.v1</code></td>
+<td>Estorno pedido ou decidido</td>
+<td>✓</td>
+<td></td>
+<td>Os dois lados</td>
+</tr>
+<tr>
+<td><code>core.reversal_approval.recorded.v1</code></td>
+<td>Uma aprovação</td>
+<td>✓</td>
+<td>✓</td>
+<td></td>
+</tr>
+<tr>
+<td><code>core.admin_action.changed.v1</code></td>
+<td>Ato pedido, aplicado ou recusado</td>
+<td>✓</td>
+<td>✓</td>
+<td>Dono da carteira ou do limite</td>
+</tr>
+<tr>
+<td><code>core.alert.resolved.v1</code></td>
+<td>Alerta concluído</td>
+<td>✓</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>core.security.recorded.v1</code></td>
+<td>Acesso, credencial, consulta de administrador</td>
+<td>✓</td>
+<td>✓</td>
+<td>Troca de senha ou segundo fator</td>
+</tr>
+<tr>
+<td><code>risk.alert.raised.v1</code></td>
+<td>Regra disparada</td>
+<td></td>
+<td></td>
+<td>Vira linha em <code>risk_alerts</code></td>
+</tr>
+<tr>
+<td><code>audit.checkpoint.signed.v1</code></td>
+<td>Prova assinada</td>
+<td></td>
+<td></td>
+<td>Vira linha em <code>audit_checkpoints</code></td>
 </tr>
 </tbody></table>
 </div>
-<p>Depósitos e rejeições não geram evento, porque ninguém os consumiria. Os esquemas trazem um exemplo completo.</p>
-<h2 id="garantias">Garantias</h2>
+<h3 id="garantias">Garantias</h3>
 <ul>
-<li><strong>Entrega ao menos uma vez.</strong> O consumidor precisa tolerar repetição e usa o <code>id</code> do evento para isso: <code>UNIQUE (event_id, user_id)</code> com <code>ON CONFLICT DO NOTHING</code>.</li>
-<li><strong>Efeito único no FlowBank.</strong> O aviso e a marca de entregue são gravados na mesma transação.</li>
-<li><strong>Sem ordem garantida.</strong> Um evento com falha não segura os seguintes. A tela ordena pela data.</li>
-<li><strong>Versão no nome.</strong> Campo novo opcional mantém a versão. Mudar ou remover campo cria <code>.v2</code>.</li>
-<li><strong>Destinatário.</strong> O consumidor avisa <code>destination_user_id</code>, exceto se for igual a <code>initiated_by</code>. A regra serve aos dois eventos, porque no estorno o destino é quem havia enviado.</li>
+<li><strong>Entrega ao menos uma vez.</strong> Todo consumidor tolera repetição e reconhece o evento pelo <code>id</code>.</li>
+<li><strong>Efeito único.</strong> O consumidor grava o efeito e a marca do evento na mesma transação do seu banco, e só então confirma ao broker. Se cair no meio, recebe de novo e reconhece.</li>
+<li><strong>Ordem só para a auditoria.</strong> Ela recebe um evento por vez, em ordem de <code>seq</code>. Os demais recebem vários e toleram desordem.</li>
+<li><strong>Versão no nome.</strong> Campo novo opcional mantém a versão. Mudar ou remover campo cria <code>.v2</code>, publicado em paralelo até o último leitor mudar.</li>
 </ul>
-<h2 id="entrega">Entrega</h2>
+<h3 id="publicação">Publicação</h3>
+<p>O <code>core-worker</code> faz, em laço, com uma trava que deixa <strong>um só publicador</strong> por vez, mesmo havendo dois processos:</p>
 <ol>
-<li><p>A cada 1 segundo, ou imediatamente se o ciclo anterior achou algo, o worker executa:</p>
-<pre><code class="language-sql">SELECT * FROM outbox_events
- WHERE status = &#39;pending&#39; AND next_attempt_at &lt;= now()
- ORDER BY next_attempt_at, id LIMIT 1
- FOR UPDATE SKIP LOCKED;
-</code></pre>
-</li>
-<li><p>Abre um <code>SAVEPOINT</code> e chama o consumidor, passando a mesma transação.</p>
-</li>
-<li><p>Deu certo: marca <code>delivered</code> e faz COMMIT.</p>
-</li>
-<li><p>Falhou, inclusive por <code>panic</code>: volta ao <code>SAVEPOINT</code>, soma 1 em <code>attempts</code>, grava <code>last_error</code> e agenda a próxima.</p>
-</li>
+<li>Numera, em uma transação curta, os eventos sem <code>seq</code>, em ordem de <code>id</code>, continuando do maior. Como só um numera e a numeração só vale com o COMMIT, não há lacunas.</li>
+<li>Publica os não publicados, em ordem de <code>seq</code>, com <code>Nats-Msg-Id</code> igual ao <code>id</code>, esperando a confirmação de cada um.</li>
+<li>Marca <code>published_at</code>.</li>
 </ol>
-<p>Vários workers podem rodar juntos: <code>SKIP LOCKED</code> impede que dois peguem o mesmo evento.</p>
+<p>Se cair entre 2 e 3, publica de novo; o broker descarta cópias por 2 minutos, e depois disso o consumidor as reconhece. Um evento com erro para a fila, em vez de ser pulado, porque pular criaria uma lacuna na auditoria.</p>
+<h3 id="broker">Broker</h3>
+<p>NATS JetStream, com dois fluxos gravados em disco, sem prazo de retenção e com exclusão de mensagens desligada.</p>
 <div class="table"><table>
 <thead>
 <tr>
-<th>Falha nº</th>
+<th>Fluxo</th>
+<th>Assuntos</th>
+<th>Leitor</th>
+<th>Entregas ao mesmo tempo</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>CORE</code></td>
+<td><code>core.&gt;</code></td>
+<td><code>audit</code></td>
+<td>1</td>
+</tr>
+<tr>
+<td><code>CORE</code></td>
+<td><code>core.&gt;</code></td>
+<td><code>risk</code></td>
+<td>64</td>
+</tr>
+<tr>
+<td><code>CORE</code></td>
+<td><code>core.&gt;</code></td>
+<td><code>notifications</code>, no <code>core-worker</code></td>
+<td>64</td>
+</tr>
+<tr>
+<td><code>FEEDBACK</code></td>
+<td><code>risk.&gt;</code>, <code>audit.&gt;</code></td>
+<td><code>core</code>, no <code>core-worker</code></td>
+<td>64</td>
+</tr>
+</tbody></table>
+</div>
+<p>Cada serviço se identifica com a própria chave NKey e tem lista fechada de assuntos: <code>risk</code> só publica <code>risk.alert.raised.v1</code>, <code>audit</code> só <code>audit.checkpoint.signed.v1</code>, <code>core-worker</code> só <code>core.&gt;</code>. Nenhum consegue ler pelo leitor de outro, criar ou apagar fluxos. Fluxos e leitores são criados por <code>nats-setup</code>, que roda uma vez com uma chave que nenhum serviço tem.</p>
+<h3 id="falha-ao-consumir">Falha ao consumir</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Entrega que falhou</th>
 <th>1</th>
 <th>2</th>
 <th>3</th>
@@ -77,37 +158,96 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </thead>
 <tbody><tr>
-<td>Próxima em até</td>
-<td>1 s</td>
+<td>Próxima em</td>
 <td>2 s</td>
 <td>4 s</td>
 <td>8 s</td>
 <td>16 s</td>
 <td>32 s</td>
 <td>64 s</td>
-<td>morto</td>
+<td>128 s</td>
+<td>morta</td>
 </tr>
 </tbody></table>
 </div>
-<p>A espera real é sorteada entre metade e o total do valor. Se o banco cair no meio, nada é gravado e a tentativa não conta.</p>
-<p><strong>Eventos mortos</strong> ficam na mesma tabela com <code>status = &#39;dead&#39;</code> e disparam alerta. Depois de corrigir a causa, <code>flowbank outbox replay &lt;id&gt;</code> ou <code>--all-dead</code> os devolve a <code>pending</code> com zero tentativas.</p>
-<h2 id="interface-interna">Interface interna</h2>
-<pre><code class="language-go">package outbox
+<p>O broker conta a entrega <strong>ao entregar</strong>, antes de o consumidor fazer qualquer coisa. Por isso um evento que derruba o processo também chega ao fim: após oito quedas, na nona entrega, o consumidor o grava em mensagens mortas sem processá-lo, e o alerta dispara. Enquanto isso os outros passam. Depois de corrigir a causa, <code>flowbank &lt;serviço&gt; replay &lt;id&gt;</code> ou <code>--all-dead</code> reprocessa a partir da cópia guardada.</p>
+<p>O <code>audit</code> é a exceção: guarda o texto recebido como está, mesmo que seja ilegível, e nunca descarta.</p>
+<h2 id="webhooks-do-provedor">Webhooks do provedor</h2>
+<p>Seguem a especificação <a href="https://www.standardwebhooks.com/">Standard Webhooks</a>, com assinatura assimétrica <code>v2a</code>.</p>
+<pre><code class="language-http">POST /webhooks/provider HTTP/1.1
+Host: core-worker:8443
+webhook-id: msg_01HZX4T9
+webhook-timestamp: 1798135200
+webhook-signature: v2a,&lt;base64 de Ed25519(SHA-256(&quot;destino.id.timestamp.corpo&quot;))&gt;
+content-type: application/json
 
-type Event struct {
-	ID            uuid.UUID
-	Type          string
-	TransactionID uuid.UUID
-	OccurredAt    time.Time
-	Traceparent   *string
-	Data          json.RawMessage
-}
-
-// Append grava o evento na transação de quem chama.
-func Append(ctx context.Context, tx pgx.Tx, eventType string, transactionID uuid.UUID, data any) error
-
-// Handler aplica o efeito usando tx. Devolver erro agenda nova tentativa.
-type Handler func(ctx context.Context, tx pgx.Tx, e Event) error
+{&quot;type&quot;:&quot;charge.paid&quot;,&quot;timestamp&quot;:&quot;2026-12-24T18:00:00Z&quot;,
+ &quot;data&quot;:{&quot;charge_id&quot;:&quot;ch_01&quot;,&quot;reference&quot;:&quot;019b5170-0a00-7000-8000-000000000001&quot;,&quot;amount_cents&quot;:1500}}
 </code></pre>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Resposta</th>
+<th>Quando</th>
+<th>O provedor</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>204</td>
+<td>Gravado, ou já conhecido</td>
+<td>Encerra</td>
+</tr>
+<tr>
+<td>400</td>
+<td>Mais de 5 minutos de diferença no horário, cabeçalho ausente, corpo ilegível ou acima de 16 KiB</td>
+<td>Tenta de novo, com novo horário e nova assinatura</td>
+</tr>
+<tr>
+<td>401</td>
+<td>Nenhuma assinatura válida</td>
+<td>Tenta de novo</td>
+</tr>
+<tr>
+<td>5xx ou 10 s sem resposta</td>
+<td>Defeito ou core fora</td>
+<td>Tenta de novo</td>
+</tr>
+</tbody></table>
+</div>
+<ul>
+<li><strong>Repetição:</strong> 5 s, 10 s, 20 s, dobrando até 10 minutos, por 24 horas. O <code>webhook-id</code> não muda. Depois disso resta a consulta feita pelo core.</li>
+<li><strong>Destino.</strong> <code>destino</code> é um identificador fixo do FlowBank no provedor, combinado na instalação. Ele não vai na mensagem, mas entra na assinatura: um aviso assinado para outro destino não serve aqui.</li>
+<li><strong>Por que Ed25519, e não um segredo comum (HMAC).</strong> Com HMAC, quem confere também consegue assinar. Com chave pública, invadir o core não permite forjar um pagamento, e a mensagem guardada serve de prova.</li>
+<li><strong>Troca de chave.</strong> O cabeçalho aceita várias assinaturas e o core aceita duas chaves públicas, então a troca não perde avisos.</li>
+<li><strong>Guardar antes de responder.</strong> O corpo entra em <code>webhook_inbox</code> com os bytes exatos. O processamento confere a assinatura outra vez, sem o prazo, e conta a tentativa antes de começar, pelo mesmo motivo dos eventos: até 8, depois <code>dead</code>.</li>
+</ul>
+<h2 id="chamadas-internas-por-http">Chamadas internas por HTTP</h2>
+<p>Só há uma API interna, a do <a href="contracts/provider.openapi.yaml.html">provedor</a>, com TLS mútuo. O provedor identifica o chamador pelo certificado: <code>core-worker</code> cria e consulta, <code>audit</code> só consulta.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Chamada</th>
+<th>Prazo</th>
+<th>Se falhar</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Criar cobrança</td>
+<td>5 s</td>
+<td>Pedido fica <code>requested</code>; tenta em 2 s, dobrando até 5 minutos. A referência torna a repetição segura</td>
+</tr>
+<tr>
+<td>Consultar cobrança</td>
+<td>5 s</td>
+<td>Próxima consulta no intervalo normal</td>
+</tr>
+<tr>
+<td>Listar pagas</td>
+<td>10 s</td>
+<td>Conferência fica &quot;não executada&quot; e conta como atraso</td>
+</tr>
+</tbody></table>
+</div>
+<p>Não há circuit breaker: as chamadas saem de um laço em segundo plano, sem usuário esperando, e o espaçamento já protege o provedor.</p>
 </main>
 </html>

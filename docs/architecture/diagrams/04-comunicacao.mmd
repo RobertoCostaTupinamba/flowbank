@@ -1,37 +1,32 @@
 flowchart TB
-  spa["`**Aplicação web**`"]
-  subgraph papi["`Processo api`"]
+  subgraph agora["`Enquanto a pessoa espera`"]
     direction LR
-    a1["`**httpapi**`"]
-    a2["`**payments**`"]
-    a3["`**ledger** e **outbox**`"]
+    web["`**Navegador**`"] -->|"`transfere`"| api["`**core-api**`"] -->|"`uma transação`"| db[("`**PostgreSQL
+do core**`")]
   end
-  db[("`**PostgreSQL**
-dados e eventos pendentes`")]
-  subgraph pw["`Processo worker`"]
-    direction LR
-    w1["`**outbox**`"]
-    w2["`**notifications**`"]
+  subgraph depois["`Depois, sem ninguém esperando⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`"]
+    worker["`**core-worker**`"]
+    bus{{"`**NATS JetStream**`"}}
+    prov["`**provider**`"]
+    risk["`**risk**`"]
+    audit["`**audit**`"]
   end
-  spa -->|"`REST, o usuário
-espera a resposta`"| papi
-  spa -.->|"`pergunta por avisos
-a cada 15 s`"| papi
-  a1 -->|"`função Go`"| a2
-  a2 -->|"`função Go, mesma
-transação do banco`"| a3
-  papi -->|"`SQL`"| db
-  db -.->|"`evento, até 1 s depois`"| pw
-  w1 -->|"`função Go, mesma
-transação do banco`"| w2
-  pw -->|"`SQL`"| db
+  db -.->|"`eventos gravados`"| worker
+  worker -.->|"`publica em ordem`"| bus
+  bus -.-> risk & audit
+  bus -.->|"`avisos, alertas e provas`"| worker
+  worker <-.->|"`cobrança por HTTPS,
+webhook assinado`"| prov
+  audit -.->|"`compara cobranças`"| prov
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class spa sistema
-  class a1,a2,a3,w1,w2 parte
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class web pessoa
+  class api,worker,risk,audit sistema
   class db dados
-  style papi fill:#f7fafd,stroke:#1168bd
-  style pw fill:#f7fafd,stroke:#1168bd
+  class bus,prov apoio
+  style agora fill:#f7fafd,stroke:#1168bd,stroke-width:3px
+  style depois fill:#ffffff,stroke:#6c757d,stroke-dasharray:6 4

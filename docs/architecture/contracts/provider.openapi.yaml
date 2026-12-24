@@ -1,0 +1,204 @@
+openapi: 3.0.3
+info:
+  title: Provedor fictício, API interna
+  version: 1.0.0
+  description: |
+    HTTPS com certificado de cliente nas duas pontas. Não é publicada fora da rede do Docker.
+    `core-worker` cria e consulta cobranças; `audit` só consulta. Webhooks: ../contratos-eventos.md#webhooks-do-provedor
+servers:
+  - url: https://provider:8443/v1
+security:
+  - clientCertificate: []
+tags:
+  - name: charges
+paths:
+  /charges:
+    post:
+      operationId: createCharge
+      summary: Cria a cobrança; repetir com a mesma referência devolve a existente
+      tags:
+        - charges
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reference
+                - amount_cents
+              properties:
+                reference:
+                  type: string
+                  format: uuid
+                amount_cents:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 1000000
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedCharge'
+        4XX:
+          description: Pedido recusado
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          description: >-
+            invalid_request (400), forbidden (403, certificado sem permissão), not_found (404), reference_conflict (409, mesma referência com outro valor),
+            internal_error (500)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    get:
+      operationId: listCharges
+      summary: Cobranças pagas a partir de um instante, da mais antiga para a mais nova
+      tags:
+        - charges
+      parameters:
+        - name: settled_from
+          in: query
+          schema:
+            type: string
+            format: date-time
+          required: true
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - next_cursor
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Charge'
+                  next_cursor:
+                    $ref: '#/components/schemas/NextCursor'
+        4XX:
+          description: Pedido recusado
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          description: >-
+            invalid_request (400), forbidden (403, certificado sem permissão), not_found (404), reference_conflict (409, mesma referência com outro valor),
+            internal_error (500)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /charges/by-reference/{reference}:
+    get:
+      operationId: getChargeByReference
+      summary: Situação de uma cobrança
+      tags:
+        - charges
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Charge'
+        4XX:
+          description: Pedido recusado
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          description: >-
+            invalid_request (400), forbidden (403, certificado sem permissão), not_found (404), reference_conflict (409, mesma referência com outro valor),
+            internal_error (500)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  securitySchemes:
+    clientCertificate:
+      type: http
+      scheme: mutual
+      description: TLS mútuo com a autoridade certificadora interna
+  schemas:
+    Charge:
+      type: object
+      required:
+        - id
+        - reference
+        - amount_cents
+        - status
+        - settled_at
+      properties:
+        id:
+          type: string
+        reference:
+          type: string
+          format: uuid
+          description: Id do depósito no core
+        amount_cents:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          type: string
+          enum:
+            - pending
+            - paid
+            - declined
+            - expired
+            - returned
+        settled_at:
+          type: string
+          format: date-time
+          nullable: true
+    CreatedCharge:
+      allOf:
+        - $ref: '#/components/schemas/Charge'
+        - type: object
+          required:
+            - payment_url
+          properties:
+            payment_url:
+              type: string
+              description: Página onde a pessoa escolhe a conta fictícia e paga
+    NextCursor:
+      type: string
+      nullable: true
+    Problem:
+      type: object
+      required:
+        - title
+        - status
+        - code
+      properties:
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string

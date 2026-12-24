@@ -2,77 +2,102 @@
 
 **Situação: proposta, aguardando a aprovação do dono.** Nada foi implementado.
 
-O FlowBank simula transferências de dinheiro entre pessoas. A proposta é **um sistema único, dividido em módulos, com dois processos e um PostgreSQL**. O dinheiro se move em uma só transação do banco, então uma operação acontece por inteiro ou não acontece. O aviso a quem recebeu é feito depois, por um processo separado que pode falhar sem afetar nenhum saldo.
+O FlowBank simula transferências de dinheiro entre pessoas, com administradores, provedor de pagamentos, auditoria e detecção de suspeitas. Serve também para praticar sistemas distribuídos e para ser atacado, depois de pronto, por um avaliador independente.
+
+A proposta é **um núcleo financeiro que não se divide, o `core`, cercado por três serviços pequenos**: `provider`, de onde o dinheiro entra; `audit`, que vigia o núcleo de fora; e `risk`, que aponta operações suspeitas. O dinheiro se move em uma só transação de um só banco. Se os outros três pararem, transferências continuam.
+
+## O que mudou
+
+| Assunto | Primeira proposta | Agora | Por quê |
+|---|---|---|---|
+| Estrutura | Um sistema, dois processos, um banco | `core` em três processos, mais `provider`, `audit` e `risk` | Praticar sistemas distribuídos virou objetivo; auditoria independente exige outro serviço |
+| Eventos | Lidos direto do banco | NATS JetStream | Um leitor virou três |
+| Depósito | Botão que criava saldo | Cobrança paga no provedor fictício e confirmada por webhook assinado | Origem controlada |
+| Estorno | Quem recebeu devolvia | Quem enviou pede; um ou dois administradores aprovam | Pedido e aprovação |
+| Pessoas | Só clientes | Clientes e administradores, em aplicações separadas, com segundo fator | Pedido no adendo |
+| Limites e bloqueio | Não havia | Limite diário por pessoa e bloqueio de carteira, garantidos no banco | Pedido no adendo |
+| Adulteração pelo dono do banco | Limite aceito | Detectada pela auditoria | Diário fora do alcance do `core` |
+| Segurança | Lista curta de riscos | Modelo de ameaças com teste para cada controle | Requisito de primeira classe |
+| Containers | 2, mais a observabilidade | 9, mais a observabilidade; cerca de 0,5 GB esperados | O custo do que está acima |
+
+**O que não mudou:** centavos inteiros, partidas dobradas, travas em ordem fixa, chave de idempotência na própria transação, histórico que não se altera e resultado imediato da transferência.
 
 ## Para decidir
 
-1. Leia a comparação em [alternativas](alternativas.md): por que não microsserviços, e o que mudaria essa escolha.
-2. Responda às [três perguntas que mudam a arquitetura](suposicoes-riscos-perguntas.md#perguntas-que-mudam-a-arquitetura).
-3. Veja os diagramas abaixo. Os números 2, 5 e 7 mostram o essencial.
+1. Leia [alternativas](alternativas.md): quatro opções, do sistema único a nove serviços, e por que ficar no meio.
+2. Responda às [três perguntas](suposicoes-riscos-perguntas.md#perguntas-que-só-o-dono-pode-responder). Sem resposta, vale o padrão indicado.
+3. Veja os diagramas 2, 5, 12, 13 e 15, que mostram o essencial.
 
 ## Documentos
 
 | Documento | Responde |
 |---|---|
 | [Alternativas](alternativas.md) | Quais opções havia e por que esta |
-| [Avaliação dos padrões](avaliacao-dos-padroes.md) | O que foi adotado, adiado ou recusado da lista pedida |
-| [Regras financeiras](regras-financeiras.md) | O que garante cada regra, idempotência, estorno, quedas e reconciliação |
-| [Modelo de dados](modelo-de-dados.md) | Tabelas, permissões e o [DDL](data/schema.sql) |
-| [Contratos da API](contratos-api.md) | Rotas, erros, validação, quem vê o quê e o [OpenAPI](contracts/openapi.yaml) |
-| [Contratos dos eventos](contratos-eventos.md) | Eventos, entrega e tentativas |
-| [Segurança](seguranca.md) | Sessão, ameaças e limites aceitos |
-| [Operação](operacao.md) | Containers, configuração, métricas e alertas |
+| [Serviços](servicos.md) | O que cada um faz, quem fala com quem e o que acontece se for invadido |
+| [Avaliação dos padrões](avaliacao-dos-padroes.md) | O que foi adotado ou recusado da lista pedida |
+| [Regras financeiras](regras-financeiras.md) | Regras, limites, bloqueio, depósito, estorno, quedas e reconciliação |
+| [Segurança](seguranca.md) | Contas, administradores, segundo fator e sessão |
+| [Modelo de ameaças](modelo-de-ameacas.md) | Quem ataca, o que segura e o que ficou de fora |
+| [Auditoria e risco](auditoria-e-risco.md) | Como a adulteração aparece e o que é suspeito |
+| [Modelo de dados](modelo-de-dados.md) | Tabelas e permissões. Esquemas: [core](data/core.sql), [audit](data/audit.sql), [provider](data/provider.sql), [risk](data/risk.sql) |
+| [Contratos da API](contratos-api.md) | Rotas e erros. OpenAPI: [cliente](contracts/app.openapi.yaml), [administrador](contracts/admin.openapi.yaml), [provedor](contracts/provider.openapi.yaml) |
+| [Eventos e webhooks](contratos-eventos.md) | Eventos, broker, webhooks e chamadas internas. [Formato dos eventos](contracts/events.schema.json) |
+| [Operação](operacao.md) | Containers, memória, portas, métricas e o que fazer quando algo falha |
 | [Tecnologias](tecnologias.md) | Versões, alternativas descartadas e fontes |
-| [Etapas](etapas.md) | Divisão do trabalho em paralelo |
+| [Etapas](etapas.md) | Ordem, trabalho em paralelo, versão de referência e o que o avaliador recebe |
 | [Suposições, riscos e perguntas](suposicoes-riscos-perguntas.md) | O que ainda depende do dono |
-| [Decisões (ADRs)](adr/README.md) | As 11 decisões, uma por página |
+| [Decisões (ADRs)](adr/README.md) | As 20 decisões, com as substituídas marcadas |
 | [Evidências](evidencias.md) | O que foi testado e o que não foi |
 
 ## Diagramas
 
-Clique em um diagrama para abri-lo em tamanho cheio. Nos diagramas 1 a 4 e 9, as cores têm o mesmo significado: azul-escuro é pessoa ou navegador, azul é parte do FlowBank que executa, azul-claro é módulo interno, amarelo é dado guardado e cinza é apoio. Neles, linha cheia é chamada que espera resposta e tracejada é comunicação que não segura o usuário. Os demais trazem a própria explicação.
+Clique em um diagrama para abri-lo em tamanho cheio. Nos diagramas 1 a 4 e 9 a 11, azul-escuro é pessoa ou navegador, azul é parte do FlowBank que executa, azul-claro é divisão interna, amarelo é dado guardado e cinza é apoio ou o provedor, que faz papel de terceiro. Os demais trazem a própria explicação.
+
+Nos de sequência (5, 6, 13, 15 e 16), leia de cima para baixo: cada coluna é um participante, "alt" separa caminhos alternativos e "COMMIT" é o momento em que tudo passa a valer.
 
 ### 1. Contexto
 
 ![Contexto](diagrams/01-contexto.svg)
 
-**O que observar.** O FlowBank não depende de nenhum sistema externo: não há banco real, e-mail ou serviço pago. Existem dois papéis humanos. O usuário entra pelo navegador; o operador não tem tela própria, usa painéis e o terminal.
+**O que observar.** São três papéis humanos. Cliente e administrador usam aplicações diferentes. O operador é quem tem acesso ao terminal desta máquina, e só ele cria administradores. O provedor é construído por nós, mas tratado como outra empresa.
 
-### 2. Containers
+### 2. Serviços e bancos
 
-![Containers](diagrams/02-containers.svg)
+![Serviços e bancos](diagrams/02-containers.svg)
 
-"Container", aqui, é cada parte que roda ou guarda dados, no vocabulário C4. "OTLP" é o protocolo que envia métricas e traces.
+Linha cheia é chamada que espera resposta; tracejada não segura ninguém.
 
-**O que observar.** `api` e `worker` não conversam entre si: os dois só falam com o PostgreSQL. Por isso o `worker` pode parar sem impedir transferências. A observabilidade fica fora do FlowBank, que funciona sem ela.
+**O que observar.** Só o `core` toca no dinheiro. `risk` recebe eventos e não alcança banco nenhum além do seu. `audit` lê o banco do `core`, mas não consegue escrever nele, e o `core` não alcança o banco da auditoria.
 
-### 3. Componentes internos
+### 3. Componentes internos do core
 
 ![Componentes internos](diagrams/03-componentes.svg)
 
-**O que observar.** Só `ledger` mexe em saldo, e só `payments` pede isso a ele. Cada módulo escreve só nas próprias tabelas; a linha única até o PostgreSQL vale por todos. `reporting` apenas lê. `reconciliation` não depende de nenhum outro módulo, de propósito: ela confere o trabalho dos demais por um caminho próprio.
+As setas mostram o uso principal. `identity` e `reporting` também servem ao `core-admin`, e os pedidos de depósito e de estorno entram pelo `core-api`.
 
-### 4. Comunicação entre os processos
+**O que observar.** Três módulos movem dinheiro, cada um a partir de um processo diferente, e todos passam pelo `ledger`. O banco confere isso: o processo do cliente não consegue criar depósito nem estorno, mesmo com defeito. `reconciliation` não usa nenhum outro módulo, para conferir por um caminho próprio.
 
-![Comunicação entre os processos](diagrams/04-comunicacao.svg)
+### 4. Comunicação entre os serviços
 
-**O que observar.** Dentro de um processo, os módulos se chamam por função, sem rede que possa falhar no meio. A única passagem entre processos é um evento guardado no banco. Isso substitui a "comunicação entre serviços" pedida, porque a proposta não tem microsserviços. A versão com eles está em [alternativas](alternativas.md#c-microsserviços).
+![Comunicação entre os serviços](diagrams/04-comunicacao.svg)
+
+**O que observar.** Uma transferência depende só do quadro de cima. Tudo no de baixo pode parar: a pessoa recebe a resposta do mesmo jeito, e o que ficou pendente segue quando voltar.
 
 ### 5. Sequência de uma transferência
 
 ![Sequência de uma transferência](diagrams/05-sequencia-transferencia.svg)
 
-Leia de cima para baixo. As colunas são todas da mesma cor. O quadro azul é uma transação do banco; "alt" separa caminhos alternativos; COMMIT é o momento em que tudo passa a valer.
+O fundo azul é uma transação do banco: ou vale inteira, ou não vale.
 
-**O que observar.** Tudo dentro do quadro azul vale junto ou não vale. Ana recebe a resposta no passo 14, antes de o aviso de Bia existir. Transferência sem saldo também fica registrada.
+**O que observar.** Saldo, bloqueio e limite são lidos já travados, então ninguém os altera entre a conferência e a gravação. O valor de R$ 1.200,00 passa de R$ 1.000,00 no dia e exige um código recente. O aviso a Bia vem depois e não atrasa Ana.
 
-### 6. Falhas, novas tentativas e estorno
+### 6. Falhas e novas tentativas
 
-![Falhas, novas tentativas e estorno](diagrams/06-sequencia-falhas.svg)
+![Falhas e novas tentativas](diagrams/06-sequencia-falhas.svg)
 
-São três cenários independentes. A cor de fundo só os separa: azul é o A, amarelo é o B e verde é o C. "alt" separa caminhos alternativos e "loop" é repetição.
+São três cenários independentes; a cor de fundo só os separa. "loop" é repetição. O estorno está nos diagramas 14 e 15.
 
-**O que observar.** Em A, repetir é seguro porque a chave K identifica o pedido. Em B, o aviso falha ou derruba o worker oito vezes, e nenhum saldo muda. A tentativa é contada antes da entrega, para que nem uma queda a apague. Em C, o estorno nunca deixa saldo negativo e não altera a transferência original.
+**O que observar.** Em A, repetir é seguro porque a chave K identifica o pedido. Em B, o broker parado não impede transferências. Em C, o depósito não depende de o aviso chegar: o `core` pergunta.
 
 ### 7. Estados de uma transação
 
@@ -80,7 +105,7 @@ São três cenários independentes. A cor de fundo só os separa: azul é o A, a
 
 Azul: gravado no banco. Amarelo: deduzido a partir de outra transação. Cinza: não fica gravado.
 
-**O que observar.** Não existe estado "pendente" guardado, então nenhuma transação fica presa no meio depois de uma queda. "Estornada" vale só para transferências, e a linha original continua como concluída.
+**O que observar.** Não existe transação "pendente" guardada, então nenhuma fica presa no meio depois de uma queda. Pedidos de depósito e de estorno, que esperam alguém, têm [estados próprios](regras-financeiras.md#estados).
 
 ### 8. Entidade-relacionamento do banco
 
@@ -90,32 +115,77 @@ Azul: gravado no banco. Amarelo: deduzido a partir de outra transação. Cinza: 
 
 | Tabela | Em português |
 |---|---|
-| `users` | As pessoas cadastradas |
-| `sessions` | Quem está com a sessão aberta |
-| `accounts` | As carteiras, com o saldo |
+| `users` | As pessoas, clientes ou administradores |
+| `accounts` | As carteiras, com saldo e bloqueio |
+| `daily_usage` | Quanto cada pessoa já movimentou no dia |
+| `deposits` | Pedidos de depósito |
 | `transactions` | Cada depósito, transferência e estorno |
 | `ledger_entries` | O que saiu e o que entrou em cada carteira |
-| `outbox_events` | Avisos que ainda precisam ser entregues |
-| `notifications` | Avisos que a pessoa vê |
-| `reconciliation_runs` | Cada conferência automática dos saldos |
-| `reconciliation_findings` | As diferenças que a conferência encontrou |
+| `reversal_requests`, `reversal_approvals` | Pedidos de estorno e quem aprovou |
+| `admin_actions` | Cada ato de administrador, com motivo |
 
-As cores não têm significado. PK é a chave que identifica a linha, FK aponta para outra tabela e UK não se repete. Nas ligações, o traço duplo significa "exatamente um", o círculo significa "pode não haver" e o pé de galinha significa "vários". Colunas secundárias foram omitidas; o [DDL](data/schema.sql) tem todas.
+As cores não têm significado. PK é a chave que identifica a linha, FK aponta para outra tabela e UK não se repete. Nas ligações, o traço duplo significa "exatamente um", o círculo significa "pode não haver" e o pé de galinha significa "vários". Sessões, segundo fator, eventos, avisos e colunas secundárias foram omitidos; o [esquema](data/core.sql) tem tudo.
 
-**O que observar.** `ledger_entries` é o coração: cada transação concluída tem dois lançamentos, e os saldos vêm deles. As tabelas de reconciliação não se ligam às demais, para continuarem úteis mesmo quando algo estiver errado.
+**O que observar.** `ledger_entries` é o coração: cada transação concluída tem dois lançamentos, e os saldos vêm deles. Este é só o banco do `core`; os dos outros três serviços são separados.
 
 ### 9. Infraestrutura
 
 ![Infraestrutura](diagrams/09-infraestrutura.svg)
 
-"Papel" é o usuário com que se entra no banco.
+"Papel" é o usuário com que se entra no banco, e "volume" é onde os dados ficam. "TLS mútuo" e "NKey" são formas de um serviço provar quem é. Ficaram de fora, para não poluir: os três containers que preparam os bancos e o broker e saem, a consulta do `audit` ao provedor e o envio de métricas.
 
-**O que observar.** Tudo roda na sua máquina, e as portas só aceitam conexões dela mesma. A do banco nem é publicada. O processo que cria tabelas usa um papel diferente do que atende usuários; este não consegue alterar saldos nem histórico. Só o volume `pgdata` guarda dados que importam.
+**O que observar.** Só quatro portas são publicadas, todas na faixa 18000 e apenas para esta máquina. Bancos e broker não publicam nenhuma, então não disputam portas com os containers que você já tem. Cada processo entra no banco com um papel diferente.
 
 ### 10. Fluxo de eventos
 
 ![Fluxo de eventos](diagrams/10-fluxo-eventos.svg)
 
-Azul é o que o FlowBank executa, amarelo é o evento guardado, cinza são etapas da entrega e vermelho é o evento que parou e precisa de uma pessoa.
+Vermelho é a mensagem que parou e precisa de uma pessoa.
 
-**O que observar.** O evento nasce junto com o dinheiro, por isso não se perde. Entregar o mesmo evento duas vezes não cria dois avisos. O que falha oito vezes, ou derruba o worker oito vezes, sai da fila, avisa o operador e pode ser reprocessado.
+**O que observar.** O evento nasce junto com o fato, por isso não se perde. A contagem é feita na entrega, então até uma mensagem que derruba o processo chega ao fim, em vez de travar as outras. A auditoria é a exceção: lê em ordem e nunca descarta.
+
+### 11. A alternativa com um serviço por assunto
+
+![Alternativa com um serviço por assunto](diagrams/11-alternativa-microsservicos.svg)
+
+**O que observar.** É a opção recusada. Depósitos e estornos passam a depender da rede para mover dinheiro, e o `ledger` continua concentrando saldo, limite e bloqueio, porque separá-los abriria brechas. O motivo completo está em [alternativas](alternativas.md#d-microsserviços-por-domínio).
+
+### 12. Fronteiras de confiança
+
+![Fronteiras de confiança](diagrams/12-fronteiras-de-confianca.svg)
+
+Contorno vermelho tracejado é uma fronteira: quem está dentro confere tudo que chega, mesmo de outra parte nossa. Caixas vermelhas estão fora do nosso controle. Os números seguem a tabela do [modelo de ameaças](modelo-de-ameacas.md#fronteiras-de-confiança).
+
+**O que observar.** Entrar no FlowBank não basta. O banco confere de novo cada processo, o broker confere cada serviço, e a auditoria não acredita no `core`.
+
+### 13. Depósito pelo provedor
+
+![Depósito pelo provedor](diagrams/13-sequencia-deposito.svg)
+
+"Webhook" é o aviso que o provedor envia ao `core` pela rede.
+
+**O que observar.** Só vale o que Ana pediu, no valor que pediu, uma única vez. O aviso é guardado antes de ser respondido, e o crédito acontece em seguida. Um valor diferente nunca é creditado, nem por administrador.
+
+### 14. Estados de um pedido de estorno
+
+![Estados de um pedido de estorno](diagrams/14-estados-estorno.svg)
+
+Amarelo: em aberto. Azul: o dinheiro voltou. Cinza: encerrado sem movimento.
+
+**O que observar.** Não existe "aprovado, mas ainda não estornado": aprovar e devolver são a mesma operação. Negar é definitivo.
+
+### 15. Sequência de um estorno
+
+![Sequência de um estorno](diagrams/15-sequencia-estorno.svg)
+
+O fundo azul é uma transação do banco.
+
+**O que observar.** Acima de R$ 1.000,00 são necessárias duas pessoas, e o banco recusa a segunda aprovação da mesma. Se Bia já gastou o dinheiro, nada muda e o pedido continua aberto. A transferência original permanece como estava.
+
+### 16. Login com segundo fator
+
+![Login com segundo fator](diagrams/16-login-dois-fatores.svg)
+
+Mostra quem tem o segundo fator ligado: todo administrador e o cliente que quiser. Para os demais clientes, a sessão fica completa depois da senha.
+
+**O que observar.** A tentativa é contada antes de a senha ser conferida, para que muitos palpites ao mesmo tempo não passem. Cada código vale uma vez. Ações sensíveis pedem um código novo mesmo com a sessão aberta.

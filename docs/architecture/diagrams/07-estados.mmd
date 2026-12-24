@@ -6,11 +6,11 @@ stateDiagram-v2
   state "Estornada" as est
   state "Nada gravado" as nada
   [*] --> proc: pedido válido
-  proc --> ok: tem saldo e fez COMMIT
-  proc --> rej: sem saldo e fez COMMIT
+  proc --> ok: passou em tudo e fez COMMIT
+  proc --> rej: sem saldo, bloqueada ou acima do limite
   proc --> nada: queda ou erro antes do COMMIT
   nada --> proc: repetir com a mesma chave
-  ok --> est: estorno concluído em até 90 dias
+  ok --> est: pedido de estorno aprovado
   classDef gravado fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef deduzido fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef efemero fill:#e9ecef,stroke:#6c757d,color:#212529

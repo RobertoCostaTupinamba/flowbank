@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Serviços e confiança entre eles · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html">Índice</a><a href="alternativas.html">Alternativas</a><a href="servicos.html" aria-current="page">Serviços</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="modelo-de-ameacas.html">Ameaças</a><a href="auditoria-e-risco.html">Auditoria e risco</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="serviços-e-confiança-entre-eles">Serviços e confiança entre eles</h1>
+<p>Um <strong>serviço</strong> tem dados próprios e pode ser publicado sozinho. Um <strong>processo</strong> é um programa em execução. O <code>core</code> é um serviço com três processos, da mesma imagem, cada um com um papel diferente no banco.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Serviço</th>
+<th>Processo</th>
+<th>Faz</th>
+<th>Fala com</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core</code></td>
+<td><code>core-api</code></td>
+<td>Atende o cliente: cadastro, carteiras, transferências, pedidos</td>
+<td>Banco do core</td>
+</tr>
+<tr>
+<td><code>core</code></td>
+<td><code>core-admin</code></td>
+<td>Atende o administrador: bloqueios, limites, estornos, alertas</td>
+<td>Banco do core</td>
+</tr>
+<tr>
+<td><code>core</code></td>
+<td><code>core-worker</code></td>
+<td>Depósitos com o provedor, publicação e leitura de eventos, vencimentos, reconciliação</td>
+<td>Banco do core, broker, provedor</td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td><code>provider</code></td>
+<td>Contas fictícias, cobranças, página de pagamento, webhooks</td>
+<td>Seu arquivo SQLite, <code>core-worker</code></td>
+</tr>
+<tr>
+<td><code>audit</code></td>
+<td><code>audit</code></td>
+<td>Diário, provas, conferência independente</td>
+<td>Seu banco, broker, visões de leitura do core, provedor</td>
+</tr>
+<tr>
+<td><code>risk</code></td>
+<td><code>risk</code></td>
+<td>Regras de suspeita</td>
+<td>Seu arquivo SQLite, broker</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>core-admin</code> é separado do <code>core-api</code> por <strong>requisito</strong> de segurança, não por prática: a página do cliente e a do administrador não dividem processo, endereço, cookie nem permissão de banco.</p>
+<h2 id="quem-conversa-com-quem">Quem conversa com quem</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>De → para</th>
+<th>Meio</th>
+<th>Como prova quem é</th>
+<th>Se o destino não responder</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Navegador → <code>core-api</code>, <code>core-admin</code></td>
+<td>HTTP em 127.0.0.1</td>
+<td>Cookie de sessão</td>
+<td>Tela oferece repetir com a mesma chave</td>
+</tr>
+<tr>
+<td>Navegador → <code>provider</code></td>
+<td>HTTP em 127.0.0.1</td>
+<td>Endereço da cobrança com token de 256 bits, como um boleto</td>
+<td>A pessoa tenta depois</td>
+</tr>
+<tr>
+<td>Processos do <code>core</code> → PostgreSQL</td>
+<td>TLS</td>
+<td>Papel e senha próprios de cada processo</td>
+<td>503; nada é gravado pela metade</td>
+</tr>
+<tr>
+<td><code>core-worker</code> → <code>provider</code></td>
+<td>HTTPS com TLS mútuo</td>
+<td>Certificado de cliente <code>core-worker</code></td>
+<td>Depósito fica <code>requested</code> e é tentado de novo</td>
+</tr>
+<tr>
+<td><code>provider</code> → <code>core-worker</code></td>
+<td>Webhook em HTTPS</td>
+<td>Assinatura Ed25519 da mensagem</td>
+<td>Repete por 24 h; o core também consulta</td>
+</tr>
+<tr>
+<td><code>core-worker</code> → NATS</td>
+<td>TLS</td>
+<td>Chave NKey do serviço</td>
+<td>Eventos esperam na tabela <code>outbox_events</code></td>
+</tr>
+<tr>
+<td><code>audit</code>, <code>risk</code> → NATS</td>
+<td>TLS</td>
+<td>Chave NKey do serviço</td>
+<td>Reconectam e continuam de onde pararam</td>
+</tr>
+<tr>
+<td><code>audit</code> → PostgreSQL do core</td>
+<td>TLS</td>
+<td>Papel <code>core_auditor</code>, só leitura, só quatro visões</td>
+<td>Conferência atrasa e gera alerta</td>
+</tr>
+<tr>
+<td><code>audit</code> → <code>provider</code></td>
+<td>HTTPS com TLS mútuo</td>
+<td>Certificado de cliente <code>audit</code>, só consulta</td>
+<td>Conferência de depósitos atrasa</td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>Por que mecanismos diferentes.</strong> Entre processos que controlamos, basta provar a identidade da conexão. No webhook é preciso provar a <strong>mensagem</strong>: ela é guardada, processada depois e conferida de novo, quando a conexão já não existe.</p>
+<p><strong>Certificados.</strong> Uma autoridade certificadora local, criada por <code>make secrets</code>, emite um certificado por servidor e um por cliente. Cada cliente confia só nela. Não se usa a rede como prova: estar na rede do Docker não dá acesso a nada.</p>
+<p><strong>Conexão sem TLS.</strong> Só entre o navegador e 127.0.0.1. Está nas <a href="modelo-de-ameacas.html#o-que-ficou-de-fora-da-asvs">exclusões</a>.</p>
+<h2 id="redes-do-docker">Redes do Docker</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Rede</th>
+<th>Quem participa</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core-db</code></td>
+<td>Processos do core, <code>audit</code>, <code>postgres-core</code></td>
+</tr>
+<tr>
+<td><code>audit-db</code></td>
+<td><code>audit</code>, <code>postgres-audit</code></td>
+</tr>
+<tr>
+<td><code>bus</code></td>
+<td><code>core-worker</code>, <code>audit</code>, <code>risk</code>, <code>nats</code></td>
+</tr>
+<tr>
+<td><code>partner</code></td>
+<td><code>core-worker</code>, <code>audit</code>, <code>provider</code></td>
+</tr>
+</tbody></table>
+</div>
+<p><code>risk</code> não alcança nenhum banco nem o provedor. <code>provider</code> não alcança broker nem bancos. <code>core-api</code> e <code>core-admin</code> não alcançam broker nem provedor. Só <code>core-api</code>, <code>core-admin</code> e a página do <code>provider</code> publicam porta, em 127.0.0.1.</p>
+<h2 id="o-que-cada-um-alcança-se-for-invadido">O que cada um alcança se for invadido</h2>
+<p>Supõe que o atacante controla o processo inteiro, com suas credenciais.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Invadido</th>
+<th>Consegue</th>
+<th>Não consegue</th>
+<th>Quem percebe</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core-api</code></td>
+<td>Agir como qualquer cliente: transferir até o limite diário de cada um, pedir depósitos e estornos, trocar senhas de clientes, ler seus dados</td>
+<td>Criar depósito ou estorno, desbloquear, subir limite, mudar saldo, ver ou alterar contas e sessões de administrador, gravar sem gerar evento</td>
+<td><code>risk</code>, pelos padrões; o próprio cliente, pelo extrato</td>
+</tr>
+<tr>
+<td><code>core-admin</code></td>
+<td>Fingir ser dois administradores e aprovar estornos <strong>pedidos por clientes</strong>, bloquear, desbloquear e mudar limites; ler dados de clientes</td>
+<td>Transferir, depositar, inventar pedido de estorno, trocar senha ou segundo fator de cliente sem deixar ato registrado</td>
+<td><code>audit</code>, que guarda cada ato; <code>risk</code>, pela quantidade</td>
+</tr>
+<tr>
+<td><code>core-worker</code></td>
+<td>Creditar depósito <strong>já pedido</strong> por um cliente e não pago; atrasar tudo; publicar eventos falsos</td>
+<td>Inventar pedido de depósito, mudar o valor dele, transferir, estornar</td>
+<td><code>audit</code>, que compara com o provedor e com o banco</td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td>Dizer que foi pago o que não foi</td>
+<td>Creditar algo que ninguém pediu, outro valor, ou acima de R$ 10.000,00 por pessoa por dia</td>
+<td>Ninguém por dados: ele é a origem do dinheiro. O teto limita o dano</td>
+</tr>
+<tr>
+<td><code>audit</code></td>
+<td>Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante</td>
+<td>Alterar o core; reescrever o passado sem contradizer as provas guardadas no core</td>
+<td><code>core</code>, que tem as provas; alerta de atraso</td>
+</tr>
+<tr>
+<td><code>risk</code></td>
+<td>Ler os eventos, sem nomes, e-mails nem textos; criar alertas falsos ou calar</td>
+<td>Bloquear, mover dinheiro, publicar evento do core, apagar eventos</td>
+<td>Administradores, ao tratar os alertas</td>
+</tr>
+<tr>
+<td>NATS</td>
+<td>Atrasar, apagar ou forjar eventos</td>
+<td>Alterar qualquer saldo</td>
+<td><code>audit</code>, por lacuna ou por diferença com o banco</td>
+</tr>
+</tbody></table>
+</div>
+<p>Os limites desta tabela são impostos pelo banco e pelo broker, não pelo código de cada serviço, e foram <a href="evidencias.html">testados</a>.</p>
+<h2 id="segredos">Segredos</h2>
+<p>Arquivos em <code>secrets/</code>, fora do git, criados por <code>make secrets</code> com valores aleatórios novos em cada máquina. O Compose monta cada um em <code>/run/secrets/</code> <strong>só no container que precisa</strong>. Nenhum segredo vai em variável de ambiente, imagem ou log.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Segredo</th>
+<th>Quem recebe</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Senha de cada papel do banco</td>
+<td>O processo daquele papel; <code>core_owner</code> e <code>audit_owner</code>, só os containers de migração</td>
+</tr>
+<tr>
+<td><code>mfa_key</code>, cifra dos segredos de dois fatores</td>
+<td><code>core-api</code>, <code>core-admin</code></td>
+</tr>
+<tr>
+<td>Chave privada de webhook</td>
+<td><code>provider</code>. O <code>core-worker</code> tem só a pública</td>
+</tr>
+<tr>
+<td>Chave privada das provas</td>
+<td><code>audit</code>. A pública fica na página de operação</td>
+</tr>
+<tr>
+<td>Chaves NKey</td>
+<td>Cada serviço, a sua. O NATS tem só as públicas</td>
+</tr>
+<tr>
+<td>Certificados de cliente</td>
+<td><code>core-worker</code> e <code>audit</code></td>
+</tr>
+<tr>
+<td>Chave da autoridade certificadora</td>
+<td>Ninguém: fica em <code>secrets/ca/</code>, não é montada</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>make check</code> procura segredos em arquivos versionados. A troca de cada segredo está em <a href="operacao.html#trocar-um-segredo">operação</a>.</p>
+</main>
+</html>

@@ -1,0 +1,29 @@
+sequenceDiagram
+  autonumber
+  actor Ana as Ana, enviou
+  participant API as core-api
+  participant DB as Banco do core
+  participant ADM as core-admin
+  actor C as Administrador 1
+  actor D as Administrador 2
+  Note over Ana,D: Estorno de R$ 1.200,00 que Ana enviou a Bia
+  Ana->>API: Pede o estorno, com motivo
+  API->>DB: Grava o pedido: exige 2 aprovações
+  API-->>Ana: 201, pendente. Bia é avisada
+  C->>ADM: Vê os dois lados e aprova, com código
+  ADM->>DB: Grava a aprovação
+  ADM-->>C: Falta outra pessoa
+  C-xADM: Tenta aprovar de novo: recusado
+  D->>ADM: Aprova, com código
+  rect rgb(232, 242, 252)
+    Note over ADM,DB: Uma única transação do banco
+    ADM->>DB: Trava o pedido, depois as carteiras
+    alt Bia tem saldo
+      ADM->>DB: Aprova, tira de Bia, devolve a Ana
+      Note right of DB: A transferência original não muda
+    else Bia já gastou
+      ADM->>DB: Desfaz tudo, inclusive a aprovação
+    end
+  end
+  ADM-->>D: Estornado, ou sem saldo e ainda pendente
+  API-->>Ana: Aviso de estorno, também a Bia

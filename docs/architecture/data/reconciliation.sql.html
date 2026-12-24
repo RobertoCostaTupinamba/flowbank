@@ -8,17 +8,18 @@ nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;dis
 main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
 .table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
 code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
-figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
-<nav aria-label="Documentos"><a href="../index.html">Índice</a><a href="../alternativas.html">Alternativas</a><a href="../avaliacao-dos-padroes.html">Padrões</a><a href="../regras-financeiras.html">Regras financeiras</a><a href="../modelo-de-dados.html">Dados</a><a href="../contratos-api.html">API</a><a href="../contratos-eventos.html">Eventos</a><a href="../seguranca.html">Segurança</a><a href="../operacao.html">Operação</a><a href="../tecnologias.html">Tecnologias</a><a href="../etapas.html">Etapas</a><a href="../suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="../adr/README.html">ADRs</a><a href="../evidencias.html">Evidências</a></nav>
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="../index.html">Índice</a><a href="../alternativas.html">Alternativas</a><a href="../servicos.html">Serviços</a><a href="../avaliacao-dos-padroes.html">Padrões</a><a href="../regras-financeiras.html">Regras financeiras</a><a href="../modelo-de-dados.html">Dados</a><a href="../contratos-api.html">API</a><a href="../contratos-eventos.html">Eventos</a><a href="../seguranca.html">Segurança</a><a href="../modelo-de-ameacas.html">Ameaças</a><a href="../auditoria-e-risco.html">Auditoria e risco</a><a href="../operacao.html">Operação</a><a href="../tecnologias.html">Tecnologias</a><a href="../etapas.html">Etapas</a><a href="../suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="../adr/README.html">ADRs</a><a href="../evidencias.html">Evidências</a></nav>
 <main>
 <h1>reconciliation.sql</h1>
 <p><a href="reconciliation.sql" download>Baixar o arquivo</a></p>
-<pre><code>-- Reconciliação: cada linha devolvida é uma divergência. Resultado vazio = tudo confere.
+<pre><code>-- Reconciliação interna do core: cada linha devolvida é uma divergência. Resultado vazio = tudo confere.
 -- Executar em BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY, para que todas as
 -- verificações vejam o mesmo instante e transferências em andamento não gerem falso alarme.
+-- Entre serviços, quem confere é o audit: veja auditoria-e-risco.md.
 
 -- 1. Saldo guardado na conta = soma dos seus lançamentos.
-SELECT 'balance_matches_entries' AS check_name, a.id AS account_id, NULL::uuid AS transaction_id,
+SELECT 'balance_matches_entries' AS check_name, a.id AS subject_id,
        coalesce(sum(e.amount_cents), 0)::bigint AS expected, a.balance_cents AS actual
   FROM accounts a LEFT JOIN ledger_entries e ON e.account_id = a.id
  GROUP BY a.id
@@ -26,13 +27,13 @@ HAVING coalesce(sum(e.amount_cents), 0) &lt;&gt; a.balance_cents
 
 UNION ALL
 -- 2. Saldo impresso em cada linha do extrato = soma acumulada até ela.
-SELECT 'running_balance', account_id, transaction_id, running::bigint, balance_after_cents
+SELECT 'running_balance', transaction_id, running::bigint, balance_after_cents
   FROM (SELECT *, sum(amount_cents) OVER (PARTITION BY account_id ORDER BY id) AS running FROM ledger_entries) r
  WHERE running &lt;&gt; balance_after_cents
 
 UNION ALL
 -- 3. Transação concluída tem o débito na origem e o crédito no destino; rejeitada não tem nada.
-SELECT 'transaction_entries', NULL, t.id,
+SELECT 'transaction_entries', t.id,
        CASE t.status WHEN 'completed' THEN 2 ELSE 0 END,
        count(e.id) FILTER (WHERE (e.account_id = t.source_account_id      AND e.amount_cents = -t.amount_cents)
                               OR (e.account_id = t.destination_account_id AND e.amount_cents =  t.amount_cents))
@@ -43,16 +44,37 @@ HAVING count(e.id) &lt;&gt; CASE t.status WHEN 'completed' THEN 2 ELSE 0 END
                                              OR (e.account_id = t.destination_account_id AND e.amount_cents =  t.amount_cents))
 
 UNION ALL
--- 4. A soma de todas as contas, incluindo a de depósitos simulados, é zero.
-SELECT 'ledger_sums_to_zero', NULL, NULL, 0, sum(balance_cents)::bigint
+-- 4. A soma de todas as contas, incluindo a contrapartida do provedor, é zero.
+SELECT 'ledger_sums_to_zero', NULL, 0, sum(balance_cents)::bigint
   FROM accounts HAVING sum(balance_cents) &lt;&gt; 0
 
 UNION ALL
--- 5. Toda transferência ou estorno concluído gerou seu evento.
-SELECT 'missing_event', NULL, t.id, 1, 0
+-- 5. Toda transação gerou seu evento.
+SELECT 'missing_event', t.id, 1, 0
   FROM transactions t
- WHERE t.status = 'completed' AND t.type IN ('transfer', 'reversal')
-   AND NOT EXISTS (SELECT 1 FROM outbox_events o WHERE o.transaction_id = t.id AND o.type = t.type || '.completed.v1');
+ WHERE NOT EXISTS (SELECT 1 FROM outbox_events o WHERE o.type = 'core.transaction.recorded.v1' AND o.data-&gt;&gt;'id' = t.id::text)
+
+UNION ALL
+-- 6. Depósito creditado tem a sua transação. O inverso é garantido no COMMIT.
+SELECT 'credited_deposit', d.id, 1, 0
+  FROM deposits d
+ WHERE d.status = 'credited' AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.deposit_id = d.id)
+
+UNION ALL
+-- 7. Estorno aprovado tem a sua transação. O inverso é garantido no COMMIT.
+SELECT 'approved_reversal', r.id, 1, 0
+  FROM reversal_requests r
+ WHERE r.status = 'approved' AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.reverses_transaction_id = r.transaction_id)
+
+UNION ALL
+-- 8. Uso diário guardado = soma das transferências do dia para outras pessoas.
+SELECT 'daily_usage', u.user_id, coalesce(s.total, 0)::bigint, u.used_cents
+  FROM daily_usage u LEFT JOIN (
+    SELECT src.user_id, (t.created_at AT TIME ZONE 'America/Sao_Paulo')::date AS day, sum(t.amount_cents) AS total
+      FROM transactions t JOIN accounts src ON src.id = t.source_account_id JOIN accounts dst ON dst.id = t.destination_account_id
+     WHERE t.type = 'transfer' AND t.status = 'completed' AND src.user_id &lt;&gt; dst.user_id
+     GROUP BY 1, 2) s USING (user_id, day)
+ WHERE u.kind = 'transfer' AND u.used_cents &lt;&gt; coalesce(s.total, 0);
 </code></pre>
 </main>
 </html>

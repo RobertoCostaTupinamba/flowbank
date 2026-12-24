@@ -2,79 +2,109 @@
 
 ## Containers
 
-| Serviço | Imagem | Porta em 127.0.0.1 | Observação |
+| Container | Imagem | Endereço em 127.0.0.1 | Memória: esperada · limite |
 |---|---|---|---|
-| `postgres` | `postgres:18.7` | não publicada | Volume em `/var/lib/postgresql`: o caminho mudou na versão 18 |
-| `migrate` | `flowbank` | | Roda `flowbank migrate` e sai. `api` e `worker` esperam que termine bem |
-| `api` | `flowbank` | `FLOWBANK_PORT`, 8080 | Também serve os arquivos da aplicação web |
-| `worker` | `flowbank` | | Eventos e reconciliação |
-| `observability` | `grafana/otel-lgtm:0.44.0` | `GRAFANA_PORT`, 3000 | Só com `--profile observability` |
+| `postgres-core` | `postgres:18.7` | não publicado | 150 MB · 512 MB |
+| `postgres-audit` | `postgres:18.7` | não publicado | 60 MB · 256 MB |
+| `nats` | `nats:2.15.4` | não publicado | 30 MB · 128 MB |
+| `core-api` | `flowbank` | `APP_PORT`, 18080 | 60 MB · 256 MB |
+| `core-admin` | `flowbank` | `ADMIN_PORT`, 18081 | 40 MB · 256 MB |
+| `core-worker` | `flowbank` | não publicado | 40 MB · 128 MB |
+| `provider` | `flowbank` | `PROVIDER_PORT`, 18090, só a página de pagamento | 30 MB · 128 MB |
+| `audit` | `flowbank` | não publicado | 30 MB · 256 MB |
+| `risk` | `flowbank` | não publicado | 30 MB · 128 MB |
+| **Total sempre ligado** | | | **cerca de 0,5 GB · 2 GB** |
+| `observability`, opcional | `grafana/otel-lgtm:0.44.0` | `GRAFANA_PORT`, 18300 | 1 GB · 1,5 GB |
+| `core-migrate`, `audit-migrate`, `nats-setup` | `flowbank` | | Rodam uma vez e saem |
 
-`api` e `worker` usam `restart: unless-stopped`: o processo que cair volta sozinho.
+**A memória é uma estimativa.** Medi PostgreSQL e NATS fora do Docker; os processos em Go são suposição, a confirmar na etapa 0. Com tudo ligado, o pior caso é 3,5 GB dos cerca de 8 GB do Docker, que é dividido com outros containers do dono. O Compose aplica os limites, para que o FlowBank nunca tome a memória deles.
 
-A porta do banco não é publicada, para não disputar com outro PostgreSQL da máquina nem expor o que ninguém precisa. O acesso é `docker compose exec postgres psql -U flowbank_app flowbank`. Quem quiser um cliente gráfico, ou rodar a `api` fora do Docker, publica a porta em um `compose.override.yaml`, que fica fora do git. As outras duas portas são configuráveis no `.env`.
+**Convivência com o que já roda na máquina.** O projeto do Compose se chama `flowbank`, com redes e volumes próprios. Nenhum banco ou broker publica porta, então as portas padrão de PostgreSQL, NATS, RabbitMQ, Redis e MongoDB não são disputadas. As quatro portas publicadas ficam na faixa 18000 e são configuráveis no `.env`. O FlowBank não usa, não para e não consulta containers de fora do projeto.
 
-A imagem `flowbank` contém um binário com os comandos `api`, `worker`, `migrate`, `reconcile` e `outbox replay`, mais os arquivos da aplicação web.
+**Uma imagem.** `flowbank` tem um binário por serviço (`core`, `provider`, `audit`, `risk`) em alvos separados do mesmo `Dockerfile`: a imagem de cada serviço não contém o código dos outros. Roda sem root, com sistema de arquivos só de leitura e sem capacidades do Linux. Todos usam `restart: unless-stopped`.
 
-Durante o desenvolvimento, o Vite roda fora do Docker em 5173 e repassa `/v1` para `FLOWBANK_PORT`.
+**Volumes:** `core-data`, `audit-data`, `nats-data`, `provider-data`, `risk-data`.
+
+**Acesso.** `http://flowbank.localhost:18080`, `http://admin.localhost:18081` e `http://provider.localhost:18090`. Nomes terminados em `.localhost` apontam para a própria máquina sem configuração. Para um banco: `docker compose exec postgres-core psql -U core_auditor flowbank`.
+
+Durante o desenvolvimento, o Vite roda fora do Docker em 5173 e 5174 e repassa `/v1`.
+
+## Primeira instalação
+
+1. `make secrets` cria `secrets/` com valores novos. Recusa-se a rodar se a pasta já existir.
+2. `docker compose up -d`
+3. `docker compose run --rm core-migrate admin create`, duas vezes, para dois administradores.
+
+`make demo` acrescenta clientes fictícios, com senhas aleatórias mostradas no terminal.
 
 ## Configuração
 
+Segredos são arquivos, descritos em [serviços](servicos.md#segredos). O resto vem do ambiente:
+
 | Variável | Padrão | Uso |
 |---|---|---|
-| `DATABASE_URL` | obrigatória | Papel `flowbank_app`; em `migrate`, `flowbank_owner` |
-| `HTTP_ADDR` | `:8080` | `api` |
-| `WEB_DIR` | `/web` | Arquivos da aplicação web |
+| `APP_PORT`, `ADMIN_PORT`, `PROVIDER_PORT`, `GRAFANA_PORT` | 18080, 18081, 18090, 18300 | Portas publicadas |
 | `COOKIE_SECURE` | `true` | `false` no Compose local |
-| `LOGIN_LIMIT_PER_MINUTE`, `IP_LIMIT_PER_MINUTE` | `5`, `30` | [Limites de tentativas](seguranca.md#limite-de-tentativas) |
-| `OUTBOX_RETRY_BASE` | `1s` | `worker`. Os testes usam poucos milissegundos |
-| `RECONCILE_INTERVAL` | `5m` | `worker` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | vazia | Vazia desliga só o envio. O `trace_id` continua sendo gerado, porque a transação o guarda |
+| `RETRY_BASE` | `2s` | Espera inicial de eventos e webhooks. Os testes usam milissegundos |
+| `RECONCILE_INTERVAL`, `AUDIT_COMPARE_INTERVAL` | `5m` | Conferências |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | vazia | Vazia desliga só o envio; o `trace_id` continua sendo gerado |
 
-`FLOWBANK_PORT` e `GRAFANA_PORT` são lidas pelo Compose, não pelo programa.
+Regras de negócio (limites, prazos, valores que pedem código ou segunda pessoa) **não** são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do `risk`.
 
-Conexões por processo: 20 na `api`, 5 no `worker`. Quem não consegue uma em 2 s recebe 503. `/readyz` usa uma conexão própria, com limite de 1 s, para que uma carteira disputada não faça a `api` parecer fora do ar. Os [limites de tempo](regras-financeiras.md#limites-de-tempo) são fixados pelo programa ao abrir cada conexão.
+Conexões por processo: 20 no `core-api`, 10 no `core-admin`, 8 no `core-worker`, 5 no `audit`. Quem não consegue uma em 2 s recebe 503. `/readyz` usa uma conexão própria, com limite de 1 s. Os [limites de tempo](regras-financeiras.md#limites-de-tempo) são fixados pelo programa ao abrir cada conexão.
 
-**Papel do banco.** Antes de atender, `api` e `worker` conferem `current_user`. Se não for `flowbank_app`, registram o motivo e terminam com erro. `flowbank_app` não é superusuário nem membro de `flowbank_owner`.
+**Papel do banco.** Antes de atender, cada processo confere `current_user`. Se não for o seu, registra o motivo e termina com erro.
 
 ## O que se observa
 
-- **Traces:** cada requisição HTTP e cada consulta SQL. O `trace_id` fica na transação, no erro devolvido e no log. O `traceparent` do evento liga a entrega do aviso à transferência que o gerou.
-- **Logs:** JSON na saída padrão, com `trace_id`. Lidos com `docker compose logs`. Não vão para o Loki.
-- **Métricas:** enviadas por OTLP.
+- **Traces:** cada requisição HTTP, consulta SQL, publicação e consumo. O `trace_id` fica na transação, no evento, no erro devolvido e no log, e atravessa os serviços: um só trace vai da transferência ao aviso, à auditoria e ao alerta.
+- **Logs:** JSON na saída padrão, com `trace_id`. Nunca levam e-mail, senha, código, token, cookie, corpo nem segredo.
+- **Métricas:** enviadas por OTLP. Nenhum rótulo leva id de pessoa, carteira ou transação.
 
-| Métrica | Alerta |
-|---|---|
-| `flowbank_transactions_total{type,status}` | |
-| Duração HTTP por rota, do `otelhttp` | |
-| `flowbank_outbox_pending_age_seconds`, idade do pendente mais antigo | Acima de 60 s por 2 min |
-| `flowbank_outbox_dead` | Acima de 0 |
-| `flowbank_reconciliation_findings` | Acima de 0 |
-| `flowbank_reconciliation_last_success_timestamp_seconds` | Mais de 15 min atrás |
+| Métrica | Emitida por | Alerta |
+|---|---|---|
+| Transações por tipo e resultado; duração HTTP por rota | `core-api`, `core-admin` | |
+| Idade do evento não publicado mais antigo | `core-admin` | Acima de 60 s por 2 min |
+| Mensagens mortas, webhooks mortos | `core-admin` | Acima de 0 |
+| Divergências e última reconciliação interna | `core-admin` | Acima de 0; mais de 15 min atrás |
+| Depósitos em análise; depósitos sem resposta do provedor há mais de 2 h | `core-admin` | Acima de 0 |
+| Webhooks com assinatura recusada | `core-worker` | Acima de 0 em 5 min |
+| Idade da última prova recebida da auditoria | `core-admin` | Acima de 5 min |
+| Divergências, lacunas e última conferência da auditoria | `audit` | Acima de 0; mais de 15 min atrás |
+| Alertas de risco abertos há mais de 24 h | `core-admin` | Acima de 0 |
 
-**Quem emite as quatro últimas é a `api`**, lendo o banco a cada coleta. Se fosse o `worker`, elas sumiriam justamente quando ele parasse. Os alertas usam `max`, porque duas `api` leem os mesmos números, e **disparam também na ausência de dados**. O QA testa os dois casos: parar o `worker` e parar a `api`.
-
-Os alertas aparecem no Grafana. Não há envio por e-mail ou mensagem, porque exigiria serviço externo.
-
-Nenhum rótulo de métrica leva id de usuário, carteira ou transação: criaria uma série por usuário.
+O estado do `core-worker` é medido pelo `core-admin`, lendo o banco: se o próprio emitisse, a métrica sumiria quando ele parasse. Pela mesma razão, o core vigia a auditoria e a auditoria vigia o core. Todos os alertas **disparam também na ausência de dados**. Aparecem no Grafana; não há envio externo.
 
 ## Quando algo dá errado
 
 | Sintoma | O que fazer |
 |---|---|
-| Evento morto | Ler `last_error`, corrigir a causa, `flowbank outbox replay <id>` |
-| Divergência na reconciliação | Ler `reconciliation_findings` e achar a causa pelo `trace_id`. Saldo derivado errado: procedimento abaixo. Lançamento errado: parar e levar ao dono |
-| Avisos atrasados | Conferir se o `worker` está de pé ou reiniciando em laço. Evento que derruba o processo fica morto sozinho após 8 quedas |
-| `api` ou `worker` não inicia | Ler o log. O motivo comum é `DATABASE_URL` com papel diferente de `flowbank_app` |
+| Mensagem morta | Ler `last_error`, corrigir a causa, `flowbank <serviço> replay <id>` |
+| Divergência interna | Ler `reconciliation_findings` e achar a causa pelo `trace_id`. Saldo derivado errado: procedimento abaixo |
+| Divergência da auditoria | **Tratar como invasão até prova em contrário.** Parar o `core-api`, guardar cópia dos dois bancos e rodar `audit show <id>`. A decisão é do dono |
+| Lacuna no diário | `flowbank core republish --from <seq>`. Se continuar, o evento foi apagado no core |
+| Depósito em análise | Comparar com `provider charge show <referência>`; encerrar na tela; devolver com `provider charge return <referência>` |
+| Avisos e depósitos atrasados | Conferir se `core-worker` e `nats` estão de pé ou reiniciando em laço |
+| Um processo não inicia | Ler o log. Os motivos comuns são segredo ausente e papel de banco errado |
 | Muitos 503 | Conferir `/readyz` e as travas em `pg_stat_activity` |
+
+### Trocar um segredo
+
+| Segredo | Como, sem perder dados |
+|---|---|
+| Senha de papel do banco | `ALTER ROLE`, trocar o arquivo, reiniciar o processo |
+| Chave de webhook | Gerar o par novo; incluir a pública no core; o provedor assina com as duas; retirar a antiga |
+| Chave das provas | Gerar o par novo e guardar a pública antiga: ela confere as provas antigas |
+| Chave NKey, certificado | Emitir o novo, incluir no servidor, trocar no cliente, retirar o antigo |
+| `mfa_key` | `flowbank core rotate-mfa-key`, no terminal, decifra e cifra de novo em uma transação |
 
 ### Corrigir um saldo derivado
 
 Serve quando os lançamentos estão certos e só o saldo guardado, na conta ou nas linhas do extrato, está errado. **Não muda o valor de nenhum lançamento.** Não existe comando no programa de propósito: precisa de uma pessoa que já achou a causa.
 
-1. Parar os processos: `docker compose stop api worker`.
-2. Guardar uma cópia: `docker compose exec postgres pg_dump -U flowbank_owner flowbank > antes.sql`.
-3. Abrir `docker compose exec postgres psql -U flowbank_owner flowbank` e executar:
+1. Parar os processos: `docker compose stop core-api core-admin core-worker`.
+2. Guardar uma cópia: `docker compose exec postgres-core pg_dump -U core_owner flowbank > antes.sql`.
+3. Abrir `docker compose exec postgres-core psql -U core_owner flowbank` e executar:
 
 ```sql
 BEGIN;
@@ -91,8 +121,10 @@ UPDATE accounts a SET balance_cents = r.total
 COMMIT;
 ```
 
-4. Iniciar com `docker compose start api worker` e rodar `docker compose exec worker flowbank reconcile`. O código de saída tem de ser 0; se for 2, a conferência inicial do worker ainda está rodando: repetir.
+4. Iniciar com `docker compose start core-api core-admin core-worker` e rodar `docker compose exec core-worker flowbank core reconcile` e `docker compose exec audit flowbank audit compare`. Os dois têm de sair com 0; se um sair com 2, outra conferência estava rodando: repetir.
 
-Se o passo 3 falhar com `wallet_not_negative`, a pessoa já gastou dinheiro que não existia. Nada foi alterado (executar `ROLLBACK`). A partir daí é decisão do dono, assim como qualquer lançamento errado.
+Se o passo 3 falhar com `wallet_not_negative`, a pessoa já gastou dinheiro que não existia. Nada foi alterado (executar `ROLLBACK`). A partir daí é decisão do dono.
 
-`docker compose down` preserva os dados. `docker compose down -v` apaga o volume e **todo** o histórico. Não há backup nesta versão.
+## Apagar tudo
+
+`docker compose down` preserva os dados. `docker compose down -v` apaga os volumes e **todo** o histórico, inclusive a auditoria. Não há backup nesta versão.

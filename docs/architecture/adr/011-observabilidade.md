@@ -1,12 +1,12 @@
 # ADR 011: OpenTelemetry com um container de observabilidade
 
-**Situação:** proposta, aguarda o dono
+**Situação:** proposta, aguarda o dono. **Revista com o adendo:** um trace passa a atravessar os serviços, e quem mede o atraso de um processo é sempre outro.
 
 **Contexto.** O pedido cita OpenTelemetry, Grafana e Prometheus. O ambiente é uma máquina de desenvolvimento.
 
 **Decisão.** A aplicação envia traces e métricas por OTLP. `grafana/otel-lgtm` reúne coletor, Prometheus, Tempo e Grafana em um container opcional. Logs ficam na saída padrão, com `trace_id`.
 
-As métricas de atraso, eventos mortos e reconciliação saem da `api`, que as lê do banco, e os alertas disparam também sem dados: assim a parada do `worker` aparece.
+As métricas de atraso, mensagens mortas e reconciliação saem do `core-admin`, que as lê do banco. O core vigia a auditoria, e a auditoria vigia o core. Os alertas disparam também sem dados.
 
 **Alternativas.** Um container para cada ferramenta: quatro configurações para o mesmo resultado local. Só logs: não ligaria a transferência ao aviso que ela gerou.
 

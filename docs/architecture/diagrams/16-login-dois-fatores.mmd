@@ -1,0 +1,31 @@
+sequenceDiagram
+  autonumber
+  actor P as Pessoa
+  participant W as Navegador
+  participant A as core-api ou core-admin
+  participant DB as Banco do core
+  P->>W: E-mail e senha
+  W->>A: Entrar
+  A->>DB: Conta a tentativa antes de conferir
+  alt Tentativas demais
+    A-->>W: 429, espere, mesmo com a senha certa
+  else Senha ou e-mail errado
+    A-->>W: 401, sempre a mesma mensagem
+  else Senha certa
+    A->>DB: Cria sessão incompleta
+    A-->>W: Falta o código
+    P->>W: 6 dígitos do aplicativo
+    W->>A: Código
+    A->>DB: Este código já foi usado?
+    alt Errado, vencido ou já usado
+      A-->>W: 401, no máximo 5 erros em 5 minutos
+    else Certo
+      A->>DB: Marca como usado, troca o token
+      A-->>W: Sessão completa, cookie novo
+    end
+  end
+  Note over P,DB: Mais tarde, em uma ação sensível
+  W->>A: Aprovar estorno ou passar de R$ 1.000,00
+  A-->>W: 403, código digitado há mais de 5 minutos
+  P->>W: Novo código do aplicativo
+  W->>A: Código e, em seguida, a mesma ação

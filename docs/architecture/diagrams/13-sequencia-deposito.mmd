@@ -1,0 +1,31 @@
+sequenceDiagram
+  autonumber
+  actor Ana
+  participant API as core-api
+  participant DB as Banco do core
+  participant W as core-worker
+  participant P as provider
+  Ana->>API: Quero depositar R$ 50,00
+  API->>DB: Grava o pedido, até R$ 10.000,00 por dia
+  API-->>Ana: 202, aguarde o endereço
+  W->>P: Cria cobrança com o id do pedido
+  P-->>W: Endereço de pagamento
+  W->>DB: Aguardando pagamento
+  Ana->>P: Abre a página e paga com uma conta fictícia
+  Note over W,P: Mesma transação do provedor:<br/>debita a conta e grava o aviso
+  P->>W: Webhook assinado: paga, R$ 50,00
+  alt Assinatura errada ou mais de 5 minutos
+    W-->>P: Recusado, nada é gravado
+  else Confere
+    W->>DB: Guarda o aviso, repetido não entra
+    W-->>P: 204 recebido
+    alt Valor igual ao pedido
+      rect rgb(232, 242, 252)
+        Note over W,DB: Mesma transação do core
+        W->>DB: Credita R$ 50,00 e conclui o pedido
+      end
+    else Valor diferente
+      W->>DB: Em análise, sem crédito, com alerta
+    end
+  end
+  Ana->>API: Vê o saldo novo e o aviso

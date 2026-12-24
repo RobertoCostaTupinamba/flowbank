@@ -1,38 +1,50 @@
 flowchart TB
-  user["`**Usuário**`"]
-  subgraph sys["`FlowBank`"]
-    spa["`**Aplicação web**
-React, TypeScript, Tailwind
-roda no navegador`"]
-    api["`**api**
-Go, processo HTTP
-API REST e arquivos da aplicação web`"]
-    worker["`**worker**
-Go, mesma imagem da api
-entrega eventos e reconcilia`"]
-    db[("`**PostgreSQL 18**
-ledger, usuários, sessões,
-outbox e notificações`")]
+  cli["`**Cliente**`"]
+  adm["`**Administrador**`"]
+  subgraph core["`core: o núcleo financeiro⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`"]
+    api["`**core-api**
+atende o cliente`"]
+    admin["`**core-admin**
+atende o administrador`"]
+    worker["`**core-worker**
+depósitos, eventos,
+reconciliação`"]
+    db[("`**PostgreSQL do core**
+dinheiro, pessoas,
+pedidos e eventos`")]
   end
-  obs["`**Observabilidade**
-Coletor OpenTelemetry, Prometheus,
-Tempo e Grafana em um container`"]
-  user -->|"`usa`"| spa
-  spa -->|"`JSON por HTTP,
-cookie de sessão`"| api
-  api -->|"`SQL, uma transação
-por operação`"| db
-  worker -->|"`SQL, busca eventos
-pendentes a cada 1 s`"| db
-  api -.->|"`OTLP`"| obs
-  worker -.->|"`OTLP`"| obs
+  prov["`**provider**
+provedor fictício,
+arquivo SQLite próprio`"]
+  bus{{"`**NATS JetStream**
+eventos`"}}
+  risk["`**risk**
+regras de suspeita,
+arquivo SQLite próprio`"]
+  audit["`**audit**
+diário e conferência`"]
+  adb[("`**PostgreSQL da auditoria**`")]
+  cli -->|"`REST`"| api
+  adm -->|"`REST`"| admin
+  api -->|"`SQL`"| db
+  admin -->|"`SQL`"| db
+  worker -->|"`SQL`"| db
+  worker -->|"`pede cobrança`"| prov
+  prov -.->|"`webhook assinado`"| worker
+  worker -.->|"`publica eventos`"| bus
+  bus -.->|"`eventos`"| risk
+  bus -.->|"`eventos`"| audit
+  audit -->|"`só leitura,
+quatro visões`"| db
+  audit --> adb
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class user pessoa
-  class spa,api,worker sistema
-  class db dados
-  class obs apoio
-  style sys fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class cli,adm pessoa
+  class api,admin,worker,risk,audit sistema
+  class db,adb dados
+  class bus,prov apoio
+  style core fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4

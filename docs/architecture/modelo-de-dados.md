@@ -1,43 +1,62 @@
 # Modelo de dados
 
-O DDL completo, comentado e já executado em PostgreSQL 18.7 está em [data/schema.sql](data/schema.sql). As consultas de conferência estão em [data/reconciliation.sql](data/reconciliation.sql). O diagrama é o [número 8 do índice](index.md#8-entidade-relacionamento-do-banco).
+Cada serviço tem o seu banco, e nenhum escreve no de outro. Os quatro esquemas estão completos, comentados e foram executados.
 
-## Tabelas e quem escreve em cada uma
-
-| Tabela | Guarda | Único módulo que escreve |
+| Serviço | Banco | Esquema |
 |---|---|---|
-| `users`, `sessions` | Pessoas e sessões abertas | `identity` |
-| `accounts` | Carteiras e a conta do sistema, com saldo | `ledger` |
-| `ledger_entries` | Lançamentos: o histórico que define os saldos | `ledger` |
-| `transactions` | Depósitos, transferências e estornos | `payments` |
-| `outbox_events` | Eventos a entregar | `outbox` |
-| `notifications` | Avisos ao usuário | `notifications` |
-| `reconciliation_runs`, `reconciliation_findings` | Resultado das conferências | `reconciliation` |
+| `core` | PostgreSQL 18.7, `postgres-core` | [core.sql](data/core.sql) · [reconciliation.sql](data/reconciliation.sql) |
+| `audit` | PostgreSQL 18.7, `postgres-audit` | [audit.sql](data/audit.sql) |
+| `provider` | SQLite, um arquivo | [provider.sql](data/provider.sql) |
+| `risk` | SQLite, um arquivo que pode ser apagado e refeito | [risk.sql](data/risk.sql) |
 
-Cada módulo escreve só nas suas tabelas. Ler tabelas de outro módulo por `JOIN` é permitido: é a vantagem de ter um banco só, e o preço é que mudar uma coluna exige procurar quem a lê.
+O diagrama do core é o [número 8 do índice](index.md#8-entidade-relacionamento-do-banco).
+
+**Por que SQLite em dois.** São pequenos, com um só processo escrevendo. Um PostgreSQL para cada custaria dois containers a mais sem dar garantia nova. A auditoria fica em PostgreSQL porque ali importa separar quem grava de quem é dono das tabelas.
+
+## Tabelas do core e quem escreve em cada uma
+
+| Tabela | Guarda | Módulo |
+|---|---|---|
+| `users`, `sessions`, `second_factors`, `recovery_codes`, `auth_counters` | Pessoas, sessões, segundo fator e tentativas | `identity` |
+| `accounts`, `ledger_entries`, `daily_usage` | Carteiras, lançamentos e uso diário | `ledger` |
+| `transactions` | Todo movimento de dinheiro, concluído ou rejeitado | `ledger` |
+| `deposits`, `webhook_inbox` | Pedidos de depósito e avisos do provedor | `deposits` |
+| `reversal_requests`, `reversal_approvals` | Pedidos de estorno e aprovações | `reversals` |
+| `admin_actions`, `risk_alerts` | Atos de administradores e alertas | `administration` |
+| `outbox_events`, `dead_messages` | Eventos a publicar e mensagens que falharam | `messaging` |
+| `notifications` | Avisos ao cliente | `notifications` |
+| `reconciliation_runs`, `reconciliation_findings`, `audit_checkpoints` | Conferências e provas da auditoria | `reconciliation` |
+
+Cada módulo escreve só nas suas tabelas. Ler tabelas de outro por `JOIN` é permitido dentro do core.
+
+## Papéis do banco do core
+
+| Papel | Quem usa | Pode | Movimento que pode criar |
+|---|---|---|---|
+| `core_owner` | Migração e comandos de administrador no terminal | Tudo; é o dono | |
+| `core_api` | `core-api` | Cadastros, sessões e pedidos de clientes. Não enxerga administradores | Transferência |
+| `core_admin` | `core-admin` | Atos e aprovações. Não vê o segundo fator de clientes | Estorno aprovado |
+| `core_worker` | `core-worker` | Situação de depósitos, eventos, avisos, conferências | Depósito de um pedido |
+| `core_auditor` | `audit` | Ler quatro visões, sem nome, e-mail nem texto livre | |
+
+Nenhum papel da aplicação altera saldo, transação, lançamento ou uso diário, desliga gatilho, escolhe `id` ou data de transação, nem grava evento direto.
 
 ## Escolhas que não são óbvias
 
-- **O saldo é guardado, não calculado a cada consulta.** O gatilho `apply_entry` o atualiza junto com o lançamento e preenche `balance_after_cents`. Assim nenhum caminho de código consegue mudar um sem o outro.
-- **A ordem do extrato é o `id` do lançamento.** Ele é gerado com a conta travada, então segue a ordem real dentro de cada conta. O relógio não serve para isso: duas operações podem começar em uma ordem e terminar em outra.
-- **`transactions.id` é UUID v7**, gerado pelo PostgreSQL 18. Ele cresce com o tempo, o que permite paginar o histórico por `id`.
-- **A chave de idempotência está em `transactions`.** Não há tabela separada para limpar nem resposta copiada para guardar.
-- **O evento guarda situação e tentativas na própria linha.** `status = 'dead'` é a fila de mortos.
-- **A autoria é conferida pelo banco.** `check_transaction` recusa uma transação cujo `initiated_by` não seja o dono da carteira que paga (no depósito, da que recebe), e `trace_id` é obrigatório.
-- **Não há coluna de moeda, tabela de auditoria nem exclusão lógica.** Nada no pedido as usa; `transactions` já registra quem, quando e o quê.
-
-## Papéis do banco
-
-| Papel | Quem usa | Pode |
-|---|---|---|
-| `flowbank_owner` | `migrate` | É o dono do banco `flowbank`: cria e altera tabelas |
-| `flowbank_app` | `api` e `worker` | O mínimo, coluna a coluna. Não altera saldo, transação nem lançamento, e ao inserir uma transação não escolhe `id` nem `created_at` |
-
-Os dois são criados pelo script de inicialização do container do PostgreSQL, antes da primeira migração. `api` e `worker` conferem o papel ao iniciar e param se não for `flowbank_app`. Senhas vêm do arquivo `.env`, fora do git.
+- **O saldo é guardado, não calculado a cada consulta.** O gatilho `apply_entry` o atualiza junto com o lançamento e preenche `balance_after_cents`.
+- **A ordem do extrato é o `id` do lançamento**, gerado com a conta travada. O relógio não serve: duas operações podem começar em uma ordem e terminar em outra.
+- **`transactions.id` é UUID v7.** Cresce com o tempo e permite paginar o histórico por `id`.
+- **O tipo de movimento é preso ao papel.** `check_transaction` compara `session_user`, quem conectou, com o tipo. Um processo invadido continua só com o seu.
+- **O evento nasce por gatilho.** O Go não grava eventos de negócio. Só acessos usam uma função, `record_security_event`, que carimba o processo de origem.
+- **O ato de administrador é o próprio registro.** Inserir em `admin_actions` bloqueia a carteira; não há permissão para bloquear sem inserir. Os três atos que aliviam uma proteção só têm efeito quando `decided_by` é outra pessoa.
+- **`daily_usage` é uma linha por pessoa e dia**, e é ela que enfileira transferências da mesma pessoa.
+- **`seq` do evento é numerado na publicação, não na gravação.** Numerar ao gravar faria todas as operações do sistema passarem uma por vez, ou deixaria lacunas em transações desfeitas.
+- **As visões de `audit_export` são um contrato versionado.** O auditor lê o banco, e não uma rota do core, porque uma aplicação comprometida poderia mentir na resposta.
+- **Não há coluna de moeda nem exclusão lógica.** Nada no pedido as usa.
 
 ## Migrações
 
-- Arquivos `NNNN_nome.up.sql` em `migrations/`, aplicados por `flowbank migrate` com a biblioteca golang-migrate.
-- A primeira é o `schema.sql` deste diretório, sem mudanças.
+- Arquivos `NNNN_nome.up.sql` por serviço, aplicados por `flowbank <serviço> migrate` com golang-migrate. No SQLite, o próprio serviço aplica ao iniciar.
+- A primeira de cada serviço é o arquivo deste diretório, sem mudanças.
 - Só avançam. Desfazer é escrever outra migração.
-- Cada worker que precisar de migração pede ao Tech Lead, para não haver dois arquivos com o mesmo número.
+- Quem precisar de migração pede ao Tech Lead, para não haver dois arquivos com o mesmo número.

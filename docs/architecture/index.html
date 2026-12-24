@@ -8,17 +8,85 @@ nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;dis
 main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
 .table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
 code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
-figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
-<nav aria-label="Documentos"><a href="index.html" aria-current="page">Índice</a><a href="alternativas.html">Alternativas</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="index.html" aria-current="page">Índice</a><a href="alternativas.html">Alternativas</a><a href="servicos.html">Serviços</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="modelo-de-ameacas.html">Ameaças</a><a href="auditoria-e-risco.html">Auditoria e risco</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
 <main>
 <h1 id="arquitetura-do-flowbank">Arquitetura do FlowBank</h1>
 <p><strong>Situação: proposta, aguardando a aprovação do dono.</strong> Nada foi implementado.</p>
-<p>O FlowBank simula transferências de dinheiro entre pessoas. A proposta é <strong>um sistema único, dividido em módulos, com dois processos e um PostgreSQL</strong>. O dinheiro se move em uma só transação do banco, então uma operação acontece por inteiro ou não acontece. O aviso a quem recebeu é feito depois, por um processo separado que pode falhar sem afetar nenhum saldo.</p>
+<p>O FlowBank simula transferências de dinheiro entre pessoas, com administradores, provedor de pagamentos, auditoria e detecção de suspeitas. Serve também para praticar sistemas distribuídos e para ser atacado, depois de pronto, por um avaliador independente.</p>
+<p>A proposta é <strong>um núcleo financeiro que não se divide, o <code>core</code>, cercado por três serviços pequenos</strong>: <code>provider</code>, de onde o dinheiro entra; <code>audit</code>, que vigia o núcleo de fora; e <code>risk</code>, que aponta operações suspeitas. O dinheiro se move em uma só transação de um só banco. Se os outros três pararem, transferências continuam.</p>
+<h2 id="o-que-mudou">O que mudou</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Assunto</th>
+<th>Primeira proposta</th>
+<th>Agora</th>
+<th>Por quê</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Estrutura</td>
+<td>Um sistema, dois processos, um banco</td>
+<td><code>core</code> em três processos, mais <code>provider</code>, <code>audit</code> e <code>risk</code></td>
+<td>Praticar sistemas distribuídos virou objetivo; auditoria independente exige outro serviço</td>
+</tr>
+<tr>
+<td>Eventos</td>
+<td>Lidos direto do banco</td>
+<td>NATS JetStream</td>
+<td>Um leitor virou três</td>
+</tr>
+<tr>
+<td>Depósito</td>
+<td>Botão que criava saldo</td>
+<td>Cobrança paga no provedor fictício e confirmada por webhook assinado</td>
+<td>Origem controlada</td>
+</tr>
+<tr>
+<td>Estorno</td>
+<td>Quem recebeu devolvia</td>
+<td>Quem enviou pede; um ou dois administradores aprovam</td>
+<td>Pedido e aprovação</td>
+</tr>
+<tr>
+<td>Pessoas</td>
+<td>Só clientes</td>
+<td>Clientes e administradores, em aplicações separadas, com segundo fator</td>
+<td>Pedido no adendo</td>
+</tr>
+<tr>
+<td>Limites e bloqueio</td>
+<td>Não havia</td>
+<td>Limite diário por pessoa e bloqueio de carteira, garantidos no banco</td>
+<td>Pedido no adendo</td>
+</tr>
+<tr>
+<td>Adulteração pelo dono do banco</td>
+<td>Limite aceito</td>
+<td>Detectada pela auditoria</td>
+<td>Diário fora do alcance do <code>core</code></td>
+</tr>
+<tr>
+<td>Segurança</td>
+<td>Lista curta de riscos</td>
+<td>Modelo de ameaças com teste para cada controle</td>
+<td>Requisito de primeira classe</td>
+</tr>
+<tr>
+<td>Containers</td>
+<td>2, mais a observabilidade</td>
+<td>9, mais a observabilidade; cerca de 0,5 GB esperados</td>
+<td>O custo do que está acima</td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>O que não mudou:</strong> centavos inteiros, partidas dobradas, travas em ordem fixa, chave de idempotência na própria transação, histórico que não se altera e resultado imediato da transferência.</p>
 <h2 id="para-decidir">Para decidir</h2>
 <ol>
-<li>Leia a comparação em <a href="alternativas.html">alternativas</a>: por que não microsserviços, e o que mudaria essa escolha.</li>
-<li>Responda às <a href="suposicoes-riscos-perguntas.html#perguntas-que-mudam-a-arquitetura">três perguntas que mudam a arquitetura</a>.</li>
-<li>Veja os diagramas abaixo. Os números 2, 5 e 7 mostram o essencial.</li>
+<li>Leia <a href="alternativas.html">alternativas</a>: quatro opções, do sistema único a nove serviços, e por que ficar no meio.</li>
+<li>Responda às <a href="suposicoes-riscos-perguntas.html#perguntas-que-só-o-dono-pode-responder">três perguntas</a>. Sem resposta, vale o padrão indicado.</li>
+<li>Veja os diagramas 2, 5, 12, 13 e 15, que mostram o essencial.</li>
 </ol>
 <h2 id="documentos">Documentos</h2>
 <div class="table"><table>
@@ -33,32 +101,44 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Quais opções havia e por que esta</td>
 </tr>
 <tr>
+<td><a href="servicos.html">Serviços</a></td>
+<td>O que cada um faz, quem fala com quem e o que acontece se for invadido</td>
+</tr>
+<tr>
 <td><a href="avaliacao-dos-padroes.html">Avaliação dos padrões</a></td>
-<td>O que foi adotado, adiado ou recusado da lista pedida</td>
+<td>O que foi adotado ou recusado da lista pedida</td>
 </tr>
 <tr>
 <td><a href="regras-financeiras.html">Regras financeiras</a></td>
-<td>O que garante cada regra, idempotência, estorno, quedas e reconciliação</td>
-</tr>
-<tr>
-<td><a href="modelo-de-dados.html">Modelo de dados</a></td>
-<td>Tabelas, permissões e o <a href="data/schema.sql.html">DDL</a></td>
-</tr>
-<tr>
-<td><a href="contratos-api.html">Contratos da API</a></td>
-<td>Rotas, erros, validação, quem vê o quê e o <a href="contracts/openapi.yaml.html">OpenAPI</a></td>
-</tr>
-<tr>
-<td><a href="contratos-eventos.html">Contratos dos eventos</a></td>
-<td>Eventos, entrega e tentativas</td>
+<td>Regras, limites, bloqueio, depósito, estorno, quedas e reconciliação</td>
 </tr>
 <tr>
 <td><a href="seguranca.html">Segurança</a></td>
-<td>Sessão, ameaças e limites aceitos</td>
+<td>Contas, administradores, segundo fator e sessão</td>
+</tr>
+<tr>
+<td><a href="modelo-de-ameacas.html">Modelo de ameaças</a></td>
+<td>Quem ataca, o que segura e o que ficou de fora</td>
+</tr>
+<tr>
+<td><a href="auditoria-e-risco.html">Auditoria e risco</a></td>
+<td>Como a adulteração aparece e o que é suspeito</td>
+</tr>
+<tr>
+<td><a href="modelo-de-dados.html">Modelo de dados</a></td>
+<td>Tabelas e permissões. Esquemas: <a href="data/core.sql.html">core</a>, <a href="data/audit.sql.html">audit</a>, <a href="data/provider.sql.html">provider</a>, <a href="data/risk.sql.html">risk</a></td>
+</tr>
+<tr>
+<td><a href="contratos-api.html">Contratos da API</a></td>
+<td>Rotas e erros. OpenAPI: <a href="contracts/app.openapi.yaml.html">cliente</a>, <a href="contracts/admin.openapi.yaml.html">administrador</a>, <a href="contracts/provider.openapi.yaml.html">provedor</a></td>
+</tr>
+<tr>
+<td><a href="contratos-eventos.html">Eventos e webhooks</a></td>
+<td>Eventos, broker, webhooks e chamadas internas. <a href="contracts/events.schema.json.html">Formato dos eventos</a></td>
 </tr>
 <tr>
 <td><a href="operacao.html">Operação</a></td>
-<td>Containers, configuração, métricas e alertas</td>
+<td>Containers, memória, portas, métricas e o que fazer quando algo falha</td>
 </tr>
 <tr>
 <td><a href="tecnologias.html">Tecnologias</a></td>
@@ -66,7 +146,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><a href="etapas.html">Etapas</a></td>
-<td>Divisão do trabalho em paralelo</td>
+<td>Ordem, trabalho em paralelo, versão de referência e o que o avaliador recebe</td>
 </tr>
 <tr>
 <td><a href="suposicoes-riscos-perguntas.html">Suposições, riscos e perguntas</a></td>
@@ -74,7 +154,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><a href="adr/README.html">Decisões (ADRs)</a></td>
-<td>As 11 decisões, uma por página</td>
+<td>As 20 decisões, com as substituídas marcadas</td>
 </tr>
 <tr>
 <td><a href="evidencias.html">Evidências</a></td>
@@ -83,257 +163,281 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tbody></table>
 </div>
 <h2 id="diagramas">Diagramas</h2>
-<p>Clique em um diagrama para abri-lo em tamanho cheio. As cores se repetem: azul-escuro é pessoa ou navegador, azul é parte do FlowBank que executa, azul-claro é módulo interno, amarelo é dado guardado e cinza é apoio. Linha cheia é chamada que espera resposta; tracejada é comunicação que não segura o usuário.</p>
+<p>Clique em um diagrama para abri-lo em tamanho cheio. Nos diagramas 1 a 4 e 9 a 11, azul-escuro é pessoa ou navegador, azul é parte do FlowBank que executa, azul-claro é divisão interna, amarelo é dado guardado e cinza é apoio ou o provedor, que faz papel de terceiro. Os demais trazem a própria explicação.</p>
+<p>Nos de sequência (5, 6, 13, 15 e 16), leia de cima para baixo: cada coluna é um participante, &quot;alt&quot; separa caminhos alternativos e &quot;COMMIT&quot; é o momento em que tudo passa a valer.</p>
 <h3 id="1-contexto">1. Contexto</h3>
-<figure><a href="diagrams/01-contexto.svg"><img src="diagrams/01-contexto.svg" alt="Contexto" width="622"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
-  user[&quot;`**Usuário**
+<figure><a href="diagrams/01-contexto.svg"><img src="diagrams/01-contexto.svg" alt="Contexto" width="779"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+  cli[&quot;`**Cliente**
 Tem carteiras, deposita,
-transfere e consulta`&quot;]
+transfere e pede estorno`&quot;]
+  adm[&quot;`**Administrador**
+Bloqueia, ajusta limites
+e decide estornos`&quot;]
   op[&quot;`**Operador**
-Acompanha a saúde do sistema
-e a reconciliação`&quot;]
+Cria administradores e cuida
+do sistema pelo terminal`&quot;]
   fb[&quot;`**FlowBank**
-Transações simuladas com
-contabilidade de partidas dobradas`&quot;]
+Transações simuladas, auditoria
+e detecção de suspeitas`&quot;]
+  prov[&quot;`**Provedor de pagamentos fictício**
+Faz o papel de outra empresa:
+único lugar de onde vem dinheiro`&quot;]
   obs[&quot;`**Observabilidade**
 Grafana, Prometheus, Tempo`&quot;]
-  user --&gt;|&quot;`usa pelo navegador`&quot;| fb
-  fb --&gt;|&quot;`envia métricas e traces`&quot;| obs
-  op --&gt;|&quot;`consulta painéis e alertas`&quot;| obs
-  op --&gt;|&quot;`roda comandos no terminal`&quot;| fb
+  cli --&gt;|&quot;`usa pelo navegador`&quot;| fb
+  adm --&gt;|&quot;`usa outra aplicação,
+em outro endereço`&quot;| fb
+  op --&gt;|&quot;`comandos`&quot;| fb
+  op --&gt;|&quot;`painéis e alertas`&quot;| obs
+  cli --&gt;|&quot;`paga o depósito`&quot;| prov
+  fb --&gt;|&quot;`pede cobrança`&quot;| prov
+  prov -.-&gt;|&quot;`avisa que foi paga,
+com assinatura`&quot;| fb
+  fb -.-&gt;|&quot;`métricas e traces`&quot;| obs
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class user,op pessoa
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class cli,adm,op pessoa
   class fb sistema
-  class obs apoio
+  class prov,obs apoio
 </code></pre></details></figure>
-<p><strong>O que observar.</strong> O FlowBank não depende de nenhum sistema externo: não há banco real, e-mail ou serviço pago. Existem dois papéis humanos. O usuário entra pelo navegador; o operador não tem tela própria, usa painéis e o terminal.</p>
-<h3 id="2-containers">2. Containers</h3>
-<figure><a href="diagrams/02-containers.svg"><img src="diagrams/02-containers.svg" alt="Containers" width="684"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
-  user[&quot;`**Usuário**`&quot;]
-  subgraph sys[&quot;`FlowBank`&quot;]
-    spa[&quot;`**Aplicação web**
-React, TypeScript, Tailwind
-roda no navegador`&quot;]
-    api[&quot;`**api**
-Go, processo HTTP
-API REST e arquivos da aplicação web`&quot;]
-    worker[&quot;`**worker**
-Go, mesma imagem da api
-entrega eventos e reconcilia`&quot;]
-    db[(&quot;`**PostgreSQL 18**
-ledger, usuários, sessões,
-outbox e notificações`&quot;)]
+<p><strong>O que observar.</strong> São três papéis humanos. Cliente e administrador usam aplicações diferentes. O operador é quem tem acesso ao terminal desta máquina, e só ele cria administradores. O provedor é construído por nós, mas tratado como outra empresa.</p>
+<h3 id="2-serviços-e-bancos">2. Serviços e bancos</h3>
+<figure><a href="diagrams/02-containers.svg"><img src="diagrams/02-containers.svg" alt="Serviços e bancos" width="848"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+  cli[&quot;`**Cliente**`&quot;]
+  adm[&quot;`**Administrador**`&quot;]
+  subgraph core[&quot;`core: o núcleo financeiro⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`&quot;]
+    api[&quot;`**core-api**
+atende o cliente`&quot;]
+    admin[&quot;`**core-admin**
+atende o administrador`&quot;]
+    worker[&quot;`**core-worker**
+depósitos, eventos,
+reconciliação`&quot;]
+    db[(&quot;`**PostgreSQL do core**
+dinheiro, pessoas,
+pedidos e eventos`&quot;)]
   end
-  obs[&quot;`**Observabilidade**
-Coletor OpenTelemetry, Prometheus,
-Tempo e Grafana em um container`&quot;]
-  user --&gt;|&quot;`usa`&quot;| spa
-  spa --&gt;|&quot;`JSON por HTTP,
-cookie de sessão`&quot;| api
-  api --&gt;|&quot;`SQL, uma transação
-por operação`&quot;| db
-  worker --&gt;|&quot;`SQL, busca eventos
-pendentes a cada 1 s`&quot;| db
-  api -.-&gt;|&quot;`OTLP`&quot;| obs
-  worker -.-&gt;|&quot;`OTLP`&quot;| obs
+  prov[&quot;`**provider**
+provedor fictício,
+arquivo SQLite próprio`&quot;]
+  bus{{&quot;`**NATS JetStream**
+eventos`&quot;}}
+  risk[&quot;`**risk**
+regras de suspeita,
+arquivo SQLite próprio`&quot;]
+  audit[&quot;`**audit**
+diário e conferência`&quot;]
+  adb[(&quot;`**PostgreSQL da auditoria**`&quot;)]
+  cli --&gt;|&quot;`REST`&quot;| api
+  adm --&gt;|&quot;`REST`&quot;| admin
+  api --&gt;|&quot;`SQL`&quot;| db
+  admin --&gt;|&quot;`SQL`&quot;| db
+  worker --&gt;|&quot;`SQL`&quot;| db
+  worker --&gt;|&quot;`pede cobrança`&quot;| prov
+  prov -.-&gt;|&quot;`webhook assinado`&quot;| worker
+  worker -.-&gt;|&quot;`publica eventos`&quot;| bus
+  bus -.-&gt;|&quot;`eventos`&quot;| risk
+  bus -.-&gt;|&quot;`eventos`&quot;| audit
+  audit --&gt;|&quot;`só leitura,
+quatro visões`&quot;| db
+  audit --&gt; adb
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class user pessoa
-  class spa,api,worker sistema
-  class db dados
-  class obs apoio
-  style sys fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class cli,adm pessoa
+  class api,admin,worker,risk,audit sistema
+  class db,adb dados
+  class bus,prov apoio
+  style core fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4
 </code></pre></details></figure>
-<p>&quot;Container&quot;, aqui, é cada parte que roda ou guarda dados, no vocabulário C4. &quot;OTLP&quot; é o protocolo que envia métricas e traces.</p>
-<p><strong>O que observar.</strong> <code>api</code> e <code>worker</code> não conversam entre si: os dois só falam com o PostgreSQL. Por isso o <code>worker</code> pode parar sem impedir transferências. A observabilidade fica fora do FlowBank, que funciona sem ela.</p>
-<h3 id="3-componentes-internos">3. Componentes internos</h3>
-<figure><a href="diagrams/03-componentes.svg"><img src="diagrams/03-componentes.svg" alt="Componentes internos" width="1117"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
-  subgraph entrada[&quot;`Entrada`&quot;]
-    http[&quot;`**httpapi**
-rotas geradas do OpenAPI,
-sessão, erros`&quot;]
-    loop[&quot;`**laços do worker**
-a cada 1 s e a cada 5 min`&quot;]
+<p>Linha cheia é chamada que espera resposta; tracejada não segura ninguém.</p>
+<p><strong>O que observar.</strong> Só o <code>core</code> toca no dinheiro. <code>risk</code> recebe eventos e não alcança banco nenhum além do seu. <code>audit</code> lê o banco do <code>core</code>, mas não consegue escrever nele, e o <code>core</code> não alcança o banco da auditoria.</p>
+<h3 id="3-componentes-internos-do-core">3. Componentes internos do core</h3>
+<figure><a href="diagrams/03-componentes.svg"><img src="diagrams/03-componentes.svg" alt="Componentes internos" width="1975"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+  subgraph procs[&quot;`Processos do core`&quot;]
+    direction LR
+    api[&quot;`**core-api**
+papel core_api`&quot;]
+    admin[&quot;`**core-admin**
+papel core_admin`&quot;]
+    worker[&quot;`**core-worker**
+papel core_worker`&quot;]
   end
-  subgraph dominio[&quot;`Módulos`&quot;]
+  subgraph mods[&quot;`Módulos`&quot;]
+    direction TB
     identity[&quot;`**identity**
-cadastro, login, sessão`&quot;]
+senha, segundo fator, sessão`&quot;]
     payments[&quot;`**payments**
-depósito, transferência,
-estorno, idempotência`&quot;]
+transferência, limite,
+idempotência`&quot;]
     reporting[&quot;`**reporting**
-histórico, extrato,
-dashboard (só leitura)`&quot;]
-    ledger[&quot;`**ledger**
-carteiras, bloqueio
-e lançamentos`&quot;]
-    outbox[&quot;`**outbox**
-grava e entrega eventos,
-tentativas, fila de mortos`&quot;]
+histórico, extrato, dashboard`&quot;]
+    administration[&quot;`**administration**
+bloqueio, limites,
+segunda pessoa, alertas`&quot;]
+    reversals[&quot;`**reversals**
+pedido e aprovação`&quot;]
+    deposits[&quot;`**deposits**
+cobrança e webhook`&quot;]
+    messaging[&quot;`**messaging**
+publica e lê eventos`&quot;]
     notifications[&quot;`**notifications**
-cria e lista avisos`&quot;]
+avisos ao cliente`&quot;]
     recon[&quot;`**reconciliation**
-confere saldos,
-só registra e alerta`&quot;]
+confere saldos`&quot;]
+    ledger[&quot;`**ledger**
+contas, travas e lançamentos`&quot;]
   end
-  db[(&quot;`**PostgreSQL**`&quot;)]
-  http --&gt; identity &amp; payments &amp; reporting &amp; ledger &amp; notifications
-  loop --&gt; outbox &amp; recon
-  payments --&gt;|&quot;`trava e lança`&quot;| ledger
-  payments --&gt;|&quot;`anexa evento`&quot;| outbox
-  payments --&gt;|&quot;`monta a resposta`&quot;| reporting
-  outbox --&gt;|&quot;`entrega`&quot;| notifications
-  identity &amp; ledger &amp; reporting &amp; outbox &amp; notifications &amp; recon --&gt; db
+  db[(&quot;`**PostgreSQL do core**
+gatilhos conferem as regras`&quot;)]
+  api --&gt; identity &amp; payments &amp; reporting
+  admin --&gt; administration &amp; reversals
+  worker --&gt; deposits &amp; messaging &amp; recon
+  payments --&gt; ledger
+  reversals --&gt; ledger
+  deposits --&gt; ledger
+  messaging --&gt; notifications
+  mods --&gt;|&quot;`SQL; cada módulo escreve
+só nas próprias tabelas`&quot;| db
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class http,loop apoio
-  class identity,payments,reporting,ledger,outbox,notifications,recon parte
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class api,admin,worker sistema
+  class identity,payments,reporting,administration,reversals,deposits,messaging,notifications,recon,ledger parte
   class db dados
-  style entrada fill:#ffffff,stroke:#adb5bd
-  style dominio fill:#f7fafd,stroke:#1168bd
+  style procs fill:#ffffff,stroke:#adb5bd
+  style mods fill:#f7fafd,stroke:#1168bd
 </code></pre></details></figure>
-<p><strong>O que observar.</strong> Só <code>ledger</code> mexe em saldo, e só <code>payments</code> pede isso a ele. <code>reporting</code> apenas lê. <code>reconciliation</code> não depende de nenhum outro módulo, de propósito: ela confere o trabalho dos demais por um caminho próprio.</p>
-<h3 id="4-comunicação-entre-os-processos">4. Comunicação entre os processos</h3>
-<figure><a href="diagrams/04-comunicacao.svg"><img src="diagrams/04-comunicacao.svg" alt="Comunicação entre os processos" width="865"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
-  spa[&quot;`**Aplicação web**`&quot;]
-  subgraph papi[&quot;`Processo api`&quot;]
+<p>As setas mostram o uso principal. <code>identity</code> e <code>reporting</code> também servem ao <code>core-admin</code>, e os pedidos de depósito e de estorno entram pelo <code>core-api</code>.</p>
+<p><strong>O que observar.</strong> Três módulos movem dinheiro, cada um a partir de um processo diferente, e todos passam pelo <code>ledger</code>. O banco confere isso: o processo do cliente não consegue criar depósito nem estorno, mesmo com defeito. <code>reconciliation</code> não usa nenhum outro módulo, para conferir por um caminho próprio.</p>
+<h3 id="4-comunicação-entre-os-serviços">4. Comunicação entre os serviços</h3>
+<figure><a href="diagrams/04-comunicacao.svg"><img src="diagrams/04-comunicacao.svg" alt="Comunicação entre os serviços" width="569"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+  subgraph agora[&quot;`Enquanto a pessoa espera`&quot;]
     direction LR
-    a1[&quot;`**httpapi**`&quot;]
-    a2[&quot;`**payments**`&quot;]
-    a3[&quot;`**ledger** e **outbox**`&quot;]
+    web[&quot;`**Navegador**`&quot;] --&gt;|&quot;`transfere`&quot;| api[&quot;`**core-api**`&quot;] --&gt;|&quot;`uma transação`&quot;| db[(&quot;`**PostgreSQL
+do core**`&quot;)]
   end
-  db[(&quot;`**PostgreSQL**
-dados e eventos pendentes`&quot;)]
-  subgraph pw[&quot;`Processo worker`&quot;]
-    direction LR
-    w1[&quot;`**outbox**`&quot;]
-    w2[&quot;`**notifications**`&quot;]
+  subgraph depois[&quot;`Depois, sem ninguém esperando⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`&quot;]
+    worker[&quot;`**core-worker**`&quot;]
+    bus{{&quot;`**NATS JetStream**`&quot;}}
+    prov[&quot;`**provider**`&quot;]
+    risk[&quot;`**risk**`&quot;]
+    audit[&quot;`**audit**`&quot;]
   end
-  spa --&gt;|&quot;`REST, o usuário
-espera a resposta`&quot;| papi
-  spa -.-&gt;|&quot;`pergunta por avisos
-a cada 15 s`&quot;| papi
-  a1 --&gt;|&quot;`função Go`&quot;| a2
-  a2 --&gt;|&quot;`função Go, mesma
-transação do banco`&quot;| a3
-  papi --&gt;|&quot;`SQL`&quot;| db
-  db -.-&gt;|&quot;`evento, até 1 s depois`&quot;| pw
-  w1 --&gt;|&quot;`função Go, mesma
-transação do banco`&quot;| w2
-  pw --&gt;|&quot;`SQL`&quot;| db
+  db -.-&gt;|&quot;`eventos gravados`&quot;| worker
+  worker -.-&gt;|&quot;`publica em ordem`&quot;| bus
+  bus -.-&gt; risk &amp; audit
+  bus -.-&gt;|&quot;`avisos, alertas e provas`&quot;| worker
+  worker &lt;-.-&gt;|&quot;`cobrança por HTTPS,
+webhook assinado`&quot;| prov
+  audit -.-&gt;|&quot;`compara cobranças`&quot;| prov
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class spa sistema
-  class a1,a2,a3,w1,w2 parte
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class web pessoa
+  class api,worker,risk,audit sistema
   class db dados
-  style papi fill:#f7fafd,stroke:#1168bd
-  style pw fill:#f7fafd,stroke:#1168bd
+  class bus,prov apoio
+  style agora fill:#f7fafd,stroke:#1168bd,stroke-width:3px
+  style depois fill:#ffffff,stroke:#6c757d,stroke-dasharray:6 4
 </code></pre></details></figure>
-<p><strong>O que observar.</strong> Dentro de um processo, os módulos se chamam por função, sem rede que possa falhar no meio. A única passagem entre processos é um evento guardado no banco. Isso substitui a &quot;comunicação entre serviços&quot; pedida, porque a proposta não tem microsserviços. A versão com eles está em <a href="alternativas.html#c-microsserviços">alternativas</a>.</p>
+<p><strong>O que observar.</strong> Uma transferência depende só do quadro de cima. Tudo no de baixo pode parar: a pessoa recebe a resposta do mesmo jeito, e o que ficou pendente segue quando voltar.</p>
 <h3 id="5-sequência-de-uma-transferência">5. Sequência de uma transferência</h3>
-<figure><a href="diagrams/05-sequencia-transferencia.svg"><img src="diagrams/05-sequencia-transferencia.svg" alt="Sequência de uma transferência" width="1441"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
+<figure><a href="diagrams/05-sequencia-transferencia.svg"><img src="diagrams/05-sequencia-transferencia.svg" alt="Sequência de uma transferência" width="1439"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
   autonumber
   actor Ana
   participant Web as Aplicação web
-  participant API as api
-  participant DB as PostgreSQL
-  participant W as worker
+  participant API as core-api
+  participant DB as Banco do core
+  participant W as core-worker
   actor Bia
-  Ana-&gt;&gt;Web: Envia R$ 15,00 a Bia
+  Ana-&gt;&gt;Web: Envia R$ 1.200,00 a Bia
   Web-&gt;&gt;API: POST /v1/transfers, com chave
   Note over API: Confere sessão, origem e formato
   rect rgb(232, 242, 252)
     Note over API,DB: Uma única transação do banco
-    API-&gt;&gt;DB: Trava a chave de idempotência
-    API-&gt;&gt;DB: Procura transação com essa chave
-    DB--&gt;&gt;API: Nenhuma
+    API-&gt;&gt;DB: Trava a chave e procura repetição
     API-&gt;&gt;DB: Trava as carteiras, em ordem de id
-    DB--&gt;&gt;API: Saldos atuais
-    alt Tem saldo
-      API-&gt;&gt;DB: Grava transação concluída
-      API-&gt;&gt;DB: Lança -1500 em Ana e +1500 em Bia
-      Note right of DB: O gatilho atualiza os saldos
-      API-&gt;&gt;DB: Grava evento no outbox
-    else Não tem saldo
-      API-&gt;&gt;DB: Grava transação rejeitada
+    DB--&gt;&gt;API: Saldo e bloqueio atuais
+    API-&gt;&gt;DB: Trava o limite de hoje de Ana
+    DB--&gt;&gt;API: Já usado e limite
+    alt Passa de R$ 1.000,00 no dia e não há código recente
+      API-&gt;&gt;DB: Desfaz tudo
+      API--&gt;&gt;Web: 403, peça o código e repita
+    else Sem saldo, bloqueada ou acima do limite
+      API-&gt;&gt;DB: Grava transação rejeitada, COMMIT
+      API--&gt;&gt;Web: 422 com o motivo
+    else Tudo certo
+      API-&gt;&gt;DB: Grava transação e dois lançamentos
+      Note right of DB: Gatilhos: saldos, limite, evento
+      API-&gt;&gt;DB: COMMIT
+      Note right of DB: Confere tudo de novo
+      API--&gt;&gt;Web: 201 concluída
     end
-    API-&gt;&gt;DB: COMMIT
-    Note right of DB: Confere que débito + crédito = 0
   end
-  API--&gt;&gt;Web: 201 concluída ou 422 sem saldo
   Web--&gt;&gt;Ana: Mostra o resultado
-  W-&gt;&gt;DB: Busca evento pendente
-  W-&gt;&gt;DB: Cria aviso, marca entregue
-  Bia-&gt;&gt;Web: Vê &quot;Você recebeu R$ 15,00&quot;
+  W-&gt;&gt;DB: Publica o evento e cria o aviso
+  Bia-&gt;&gt;Web: Vê &quot;Você recebeu R$ 1.200,00&quot;
 </code></pre></details></figure>
-<p>Leia de cima para baixo. O quadro azul é uma transação do banco; &quot;alt&quot; separa caminhos alternativos; COMMIT é o momento em que tudo passa a valer.</p>
-<p><strong>O que observar.</strong> Tudo dentro do quadro azul vale junto ou não vale. Ana recebe a resposta no passo 13, antes de o aviso de Bia existir. Transferência sem saldo também fica registrada.</p>
-<h3 id="6-falhas-novas-tentativas-e-estorno">6. Falhas, novas tentativas e estorno</h3>
-<figure><a href="diagrams/06-sequencia-falhas.svg"><img src="diagrams/06-sequencia-falhas.svg" alt="Falhas, novas tentativas e estorno" width="1431"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
+<p>O fundo azul é uma transação do banco: ou vale inteira, ou não vale.</p>
+<p><strong>O que observar.</strong> Saldo, bloqueio e limite são lidos já travados, então ninguém os altera entre a conferência e a gravação. O valor de R$ 1.200,00 passa de R$ 1.000,00 no dia e exige um código recente. O aviso a Bia vem depois e não atrasa Ana.</p>
+<h3 id="6-falhas-e-novas-tentativas">6. Falhas e novas tentativas</h3>
+<figure><a href="diagrams/06-sequencia-falhas.svg"><img src="diagrams/06-sequencia-falhas.svg" alt="Falhas e novas tentativas" width="1406"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
   participant Web as Aplicação web
-  participant API as api
-  participant DB as PostgreSQL
-  participant W as worker
+  participant API as core-api
+  participant DB as Banco do core
+  participant W as core-worker
+  participant X as NATS ou provedor
   rect rgb(232, 242, 252)
-    Note over Web,W: A. A resposta se perde e o cliente repete
+    Note over Web,X: A. A resposta se perde e o cliente repete
     Web-&gt;&gt;API: Transferir, chave K
     API-&gt;&gt;DB: COMMIT feito
     API--xWeb: Conexão cai antes da resposta
-    Note over Web: Não sabe se concluiu
     Web-&gt;&gt;API: Transferir de novo, mesma chave K
     API-&gt;&gt;DB: Procura a chave K
     DB--&gt;&gt;API: Transação já concluída
-    API--&gt;&gt;Web: 201, a mesma transação, sem novo débito
+    API--&gt;&gt;Web: 201, a mesma, sem novo débito
   end
   rect rgb(255, 244, 214)
-    Note over Web,W: B. O aviso falha, o dinheiro não é afetado
-    W-&gt;&gt;DB: Busca evento pendente
-    Note over W: Erro ao criar o aviso
-    W-&gt;&gt;DB: Desfaz o aviso, anota tentativa 1, espera 1 s
-    loop Tentativas 2 a 7, espera dobra
-      W-&gt;&gt;DB: Tenta outra vez
+    Note over Web,X: B. O broker cai, mas o dinheiro não para
+    Web-&gt;&gt;API: Transferir
+    API-&gt;&gt;DB: Transação e evento, COMMIT
+    API--&gt;&gt;Web: 201
+    loop Até o broker voltar
+      W-xX: Tenta publicar
     end
-    alt Uma tentativa funciona
-      W-&gt;&gt;DB: Aviso criado e evento entregue
-    else Oitava falha
-      W-&gt;&gt;DB: Marca como morto e dispara alerta
-      Note over W: Operador corrige e manda reprocessar
-    end
+    W-&gt;&gt;X: Publica tudo, na ordem
+    X-&gt;&gt;W: Entrega ao leitor de avisos
+    W-&gt;&gt;DB: Cria o aviso, uma vez por evento
   end
-  rect rgb(229, 245, 233)
-    Note over Web,W: C. Quem recebeu estorna a transferência
-    Web-&gt;&gt;API: Estornar transação T, chave nova
-    API-&gt;&gt;DB: Trava as duas carteiras
-    API-&gt;&gt;DB: T já foi estornada?
-    alt Já estornada
-      API--&gt;&gt;Web: 409, nada muda
-    else Recebedor já gastou o valor
-      API-&gt;&gt;DB: Grava estorno rejeitado
-      API--&gt;&gt;Web: 422 saldo insuficiente, pode tentar depois
-    else Tem saldo
-      API-&gt;&gt;DB: Nova transação com lançamentos opostos
-      Note right of DB: T não é alterada
-      API--&gt;&gt;Web: 201 estorno concluído
-    end
+  rect rgb(225, 243, 228)
+    Note over Web,X: C. O aviso do provedor nunca chega
+    Web-&gt;&gt;API: Quero depositar R$ 50,00
+    API-&gt;&gt;DB: Grava o pedido
+    W-&gt;&gt;X: Cria a cobrança
+    X--xW: Webhook perdido
+    W-&gt;&gt;X: Consulta a cobrança, 2 minutos depois
+    X--&gt;&gt;W: Paga, R$ 50,00
+    W-&gt;&gt;DB: Credita uma única vez
   end
 </code></pre></details></figure>
-<p>São três cenários independentes, um por cor. &quot;alt&quot; separa caminhos alternativos e &quot;loop&quot; é repetição.</p>
-<p><strong>O que observar.</strong> Em A, repetir é seguro porque a chave K identifica o pedido. Em B, o aviso falha oito vezes e nenhum saldo muda. Em C, o estorno nunca deixa saldo negativo e não altera a transferência original.</p>
+<p>São três cenários independentes; a cor de fundo só os separa. &quot;loop&quot; é repetição. O estorno está nos diagramas 14 e 15.</p>
+<p><strong>O que observar.</strong> Em A, repetir é seguro porque a chave K identifica o pedido. Em B, o broker parado não impede transferências. Em C, o depósito não depende de o aviso chegar: o <code>core</code> pergunta.</p>
 <h3 id="7-estados-de-uma-transação">7. Estados de uma transação</h3>
-<figure><a href="diagrams/07-estados.svg"><img src="diagrams/07-estados.svg" alt="Estados de uma transação" width="842"></a><details><summary>Ver o código Mermaid</summary><pre><code>stateDiagram-v2
+<figure><a href="diagrams/07-estados.svg"><img src="diagrams/07-estados.svg" alt="Estados de uma transação" width="837"></a><details><summary>Ver o código Mermaid</summary><pre><code>stateDiagram-v2
   direction TB
   state &quot;Processando&quot; as proc
   state &quot;Concluída&quot; as ok
@@ -341,11 +445,11 @@ transação do banco`&quot;| w2
   state &quot;Estornada&quot; as est
   state &quot;Nada gravado&quot; as nada
   [*] --&gt; proc: pedido válido
-  proc --&gt; ok: tem saldo e fez COMMIT
-  proc --&gt; rej: sem saldo e fez COMMIT
+  proc --&gt; ok: passou em tudo e fez COMMIT
+  proc --&gt; rej: sem saldo, bloqueada ou acima do limite
   proc --&gt; nada: queda ou erro antes do COMMIT
   nada --&gt; proc: repetir com a mesma chave
-  ok --&gt; est: estorno concluído em até 90 dias
+  ok --&gt; est: pedido de estorno aprovado
   classDef gravado fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef deduzido fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef efemero fill:#e9ecef,stroke:#6c757d,color:#212529
@@ -354,37 +458,46 @@ transação do banco`&quot;| w2
   class proc,nada efemero
 </code></pre></details></figure>
 <p>Azul: gravado no banco. Amarelo: deduzido a partir de outra transação. Cinza: não fica gravado.</p>
-<p><strong>O que observar.</strong> Não existe estado &quot;pendente&quot; guardado, então nenhuma transação fica presa no meio depois de uma queda. &quot;Estornada&quot; vale só para transferências, e a linha original continua como concluída.</p>
+<p><strong>O que observar.</strong> Não existe transação &quot;pendente&quot; guardada, então nenhuma fica presa no meio depois de uma queda. Pedidos de depósito e de estorno, que esperam alguém, têm <a href="regras-financeiras.html#estados">estados próprios</a>.</p>
 <h3 id="8-entidade-relacionamento-do-banco">8. Entidade-relacionamento do banco</h3>
-<figure><a href="diagrams/08-entidade-relacionamento.svg"><img src="diagrams/08-entidade-relacionamento.svg" alt="Entidade-relacionamento" width="1716"></a><details><summary>Ver o código Mermaid</summary><pre><code>erDiagram
-  users ||--o{ sessions : &quot;abre&quot;
+<figure><a href="diagrams/08-entidade-relacionamento.svg"><img src="diagrams/08-entidade-relacionamento.svg" alt="Entidade-relacionamento" width="1895"></a><details><summary>Ver o código Mermaid</summary><pre><code>erDiagram
   users ||--o{ accounts : &quot;possui&quot;
-  users ||--o{ transactions : &quot;inicia&quot;
-  users ||--o{ notifications : &quot;recebe&quot;
-  accounts ||--o{ ledger_entries : &quot;movimenta&quot;
+  users ||--o{ daily_usage : &quot;usa por dia&quot;
+  users ||--o{ deposits : &quot;pede&quot;
+  users ||--o{ admin_actions : &quot;pede e confirma&quot;
   accounts ||--o{ transactions : &quot;origem e destino&quot;
+  accounts ||--o{ ledger_entries : &quot;movimenta&quot;
+  deposits ||--o| transactions : &quot;é creditado por&quot;
   transactions ||--o{ ledger_entries : &quot;0 ou 2&quot;
-  transactions |o--o{ transactions : &quot;é estornada por&quot;
-  transactions ||--o| outbox_events : &quot;gera&quot;
-  transactions ||--o{ notifications : &quot;motiva&quot;
-  reconciliation_runs ||--o{ reconciliation_findings : &quot;encontra&quot;
+  transactions ||--o{ reversal_requests : &quot;tem pedido&quot;
+  transactions |o--o| transactions : &quot;é estornada por&quot;
+  reversal_requests ||--o{ reversal_approvals : &quot;recebe&quot;
   users {
     uuid id PK
+    text role &quot;customer ou admin&quot;
     text email UK
-    text display_name
     text password_hash
-  }
-  sessions {
-    bytea token_hash PK
-    uuid user_id FK
-    timestamptz expires_at
+    bigint daily_limit_cents
   }
   accounts {
     uuid id PK
-    text kind &quot;wallet ou simulated_funding&quot;
-    uuid user_id FK &quot;nulo na conta de depósitos&quot;
-    text name
+    text kind &quot;wallet ou provider_settlement&quot;
+    uuid user_id FK
     bigint balance_cents &quot;carteira nunca negativa&quot;
+    timestamptz frozen_at &quot;bloqueada desde&quot;
+  }
+  daily_usage {
+    uuid user_id PK
+    date day PK
+    text kind PK &quot;transfer ou deposit&quot;
+    bigint used_cents
+  }
+  deposits {
+    uuid id PK &quot;referência no provedor&quot;
+    uuid user_id FK
+    uuid wallet_id FK
+    bigint amount_cents
+    text status
   }
   transactions {
     uuid id PK
@@ -392,13 +505,12 @@ transação do banco`&quot;| w2
     text status &quot;completed, rejected&quot;
     uuid source_account_id FK
     uuid destination_account_id FK
-    bigint amount_cents &quot;1 a 100000000&quot;
+    bigint amount_cents
+    uuid deposit_id FK
     uuid reverses_transaction_id FK
-    uuid initiated_by FK, UK
+    uuid initiated_by FK
     uuid idempotency_key UK
-    bytea request_hash
     text trace_id
-    timestamptz created_at
   }
   ledger_entries {
     bigint id PK
@@ -407,117 +519,396 @@ transação do banco`&quot;| w2
     bigint amount_cents &quot;negativo sai, positivo entra&quot;
     bigint balance_after_cents
   }
-  outbox_events {
+  reversal_requests {
     uuid id PK
-    text type
     uuid transaction_id FK
-    jsonb data
-    text status &quot;pending, delivered, dead&quot;
-    int attempts
-    timestamptz next_attempt_at
+    uuid requested_by FK
+    text status
+    int required_approvals &quot;1 ou 2&quot;
   }
-  notifications {
+  reversal_approvals {
+    uuid request_id PK
+    uuid admin_id PK &quot;outra pessoa a cada linha&quot;
+  }
+  admin_actions {
     uuid id PK
-    uuid user_id FK, UK
-    uuid event_id UK
-    uuid transaction_id FK
-    text kind
-    timestamptz read_at
-  }
-  reconciliation_runs {
-    uuid id PK
-    timestamptz started_at
-    int finding_count
-  }
-  reconciliation_findings {
-    uuid run_id FK
-    text check_name
-    bigint expected
-    bigint actual
+    text kind &quot;bloqueio, limite...&quot;
+    uuid requested_by FK
+    uuid decided_by FK &quot;nunca a mesma pessoa&quot;
+    text reason
+    text status
   }
 </code></pre></details></figure>
-<p>PK é a chave que identifica a linha, FK aponta para outra tabela e UK não se repete. Nas ligações, o traço duplo significa &quot;exatamente um&quot;, o círculo significa &quot;pode não haver&quot; e o pé de galinha significa &quot;vários&quot;. Colunas secundárias foram omitidas; o <a href="data/schema.sql.html">DDL</a> tem todas.</p>
-<p><strong>O que observar.</strong> <code>ledger_entries</code> é o coração: cada transação concluída tem dois lançamentos, e os saldos vêm deles. As tabelas de reconciliação não se ligam às demais, para continuarem úteis mesmo quando algo estiver errado.</p>
+<p><strong>Este diagrama é para quem desenvolve. Se você é o dono, pode pulá-lo:</strong> a tabela abaixo dá o essencial.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Tabela</th>
+<th>Em português</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>users</code></td>
+<td>As pessoas, clientes ou administradores</td>
+</tr>
+<tr>
+<td><code>accounts</code></td>
+<td>As carteiras, com saldo e bloqueio</td>
+</tr>
+<tr>
+<td><code>daily_usage</code></td>
+<td>Quanto cada pessoa já movimentou no dia</td>
+</tr>
+<tr>
+<td><code>deposits</code></td>
+<td>Pedidos de depósito</td>
+</tr>
+<tr>
+<td><code>transactions</code></td>
+<td>Cada depósito, transferência e estorno</td>
+</tr>
+<tr>
+<td><code>ledger_entries</code></td>
+<td>O que saiu e o que entrou em cada carteira</td>
+</tr>
+<tr>
+<td><code>reversal_requests</code>, <code>reversal_approvals</code></td>
+<td>Pedidos de estorno e quem aprovou</td>
+</tr>
+<tr>
+<td><code>admin_actions</code></td>
+<td>Cada ato de administrador, com motivo</td>
+</tr>
+</tbody></table>
+</div>
+<p>As cores não têm significado. PK é a chave que identifica a linha, FK aponta para outra tabela e UK não se repete. Nas ligações, o traço duplo significa &quot;exatamente um&quot;, o círculo significa &quot;pode não haver&quot; e o pé de galinha significa &quot;vários&quot;. Sessões, segundo fator, eventos, avisos e colunas secundárias foram omitidos; o <a href="data/core.sql.html">esquema</a> tem tudo.</p>
+<p><strong>O que observar.</strong> <code>ledger_entries</code> é o coração: cada transação concluída tem dois lançamentos, e os saldos vêm deles. Este é só o banco do <code>core</code>; os dos outros três serviços são separados.</p>
 <h3 id="9-infraestrutura">9. Infraestrutura</h3>
-<figure><a href="diagrams/09-infraestrutura.svg"><img src="diagrams/09-infraestrutura.svg" alt="Infraestrutura" width="766"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
-  browser[&quot;`**Navegador**`&quot;]
-  subgraph host[&quot;`Docker Compose`&quot;]
-    subgraph app[&quot;`Imagem flowbank`&quot;]
-      direction LR
-      worker[&quot;`**worker**
-sem porta`&quot;]
-      api[&quot;`**api**
-porta 8080`&quot;]
-    end
-    migrate[&quot;`**migrate**
-imagem flowbank,
-roda uma vez e sai`&quot;]
-    lgtm[&quot;`**observability** (opcional)
-otel-lgtm 0.44.0
-porta 3000`&quot;]
-    pg[(&quot;`**postgres**
-postgres 18.7
-porta 5432`&quot;)]
-    vol[[&quot;`volume pgdata`&quot;]]
+<figure><a href="diagrams/09-infraestrutura.svg"><img src="diagrams/09-infraestrutura.svg" alt="Infraestrutura" width="1145"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+  browser[&quot;`**Navegador**
+na mesma máquina`&quot;]
+  subgraph host[&quot;`⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀Docker Compose, projeto flowbank`&quot;]
+    api[&quot;`**core-api**
+porta 18080
+papel core_api`&quot;]
+    admin[&quot;`**core-admin**
+porta 18081
+papel core_admin`&quot;]
+    prov[&quot;`**provider**
+porta 18090
+volume provider-data`&quot;]
+    worker[&quot;`**core-worker**
+sem porta
+papel core_worker`&quot;]
+    pg[(&quot;`**postgres-core**
+sem porta
+volume core-data`&quot;)]
+    nats{{&quot;`**nats**
+sem porta
+volume nats-data`&quot;}}
+    risk[&quot;`**risk**
+sem porta
+volume risk-data`&quot;]
+    audit[&quot;`**audit**
+sem porta
+papel core_auditor`&quot;]
+    apg[(&quot;`**postgres-audit**
+sem porta
+volume audit-data`&quot;)]
+    obs[&quot;`**observability** (opcional)
+porta 18300`&quot;]
   end
-  browser --&gt;|&quot;`painéis`&quot;| lgtm
-  browser --&gt;|&quot;`aplicação`&quot;| app
-  app -.-&gt;|&quot;`OTLP, porta 4318`&quot;| lgtm
-  app --&gt;|&quot;`papel flowbank_app`&quot;| pg
-  migrate --&gt;|&quot;`papel flowbank_owner`&quot;| pg
-  pg --- vol
-  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
-  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
-  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
-  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
-  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class browser pessoa
-  class api,worker,migrate sistema
-  class pg,vol dados
-  class lgtm apoio
-  style host fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4
-  style app fill:#ffffff,stroke:#1168bd
-</code></pre></details></figure>
-<p>&quot;Papel&quot; é o usuário com que se entra no banco.</p>
-<p><strong>O que observar.</strong> Tudo roda na sua máquina, e as portas só aceitam conexões dela mesma. O processo que cria tabelas usa um papel diferente do que atende usuários; este não consegue alterar saldos nem histórico. Só o volume <code>pgdata</code> guarda dados que importam.</p>
-<h3 id="10-fluxo-de-eventos">10. Fluxo de eventos</h3>
-<figure><a href="diagrams/10-fluxo-eventos.svg"><img src="diagrams/10-fluxo-eventos.svg" alt="Fluxo de eventos" width="845"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
-  t[&quot;`Transferência ou estorno
-concluído na api`&quot;]
-  subgraph tx1[&quot;`Mesma transação do banco`&quot;]
-    l[&quot;`Lançamentos no ledger`&quot;]
-    e[&quot;`Evento no outbox
-situação: pendente`&quot;]
-  end
-  p{&quot;`worker pega um evento
-e tenta entregar`&quot;}
-  n[&quot;`Na mesma transação do banco:
-cria a notificação, uma por evento
-e marca o evento como entregue`&quot;]
-  r[&quot;`Anota o erro e agenda
-1, 2, 4... 64 s`&quot;]
-  x[&quot;`Evento morto
-alerta no Grafana`&quot;]
-  o[&quot;`Operador corrige a causa e roda
-flowbank outbox replay`&quot;]
-  t --&gt; l &amp; e
-  e --&gt; p
-  p --&gt;|&quot;`funcionou`&quot;| n
-  p --&gt;|&quot;`falhou, tentativas 1 a 7`&quot;| r --&gt; p
-  p --&gt;|&quot;`falhou pela 8ª vez`&quot;| x --&gt; o --&gt; p
+  browser --&gt; api &amp; admin &amp; prov
+  browser --&gt; obs
+  api --&gt; pg
+  admin --&gt; pg
+  worker --&gt; pg
+  worker &lt;--&gt;|&quot;`TLS mútuo`&quot;| prov
+  worker --&gt;|&quot;`NKey`&quot;| nats
+  nats --&gt;|&quot;`NKey`&quot;| risk
+  nats --&gt;|&quot;`NKey`&quot;| audit
+  audit --&gt;|&quot;`só leitura`&quot;| pg
+  audit --&gt; apg
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
   classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
-  class t sistema
-  class l,n parte
+  class browser pessoa
+  class api,admin,worker,risk,audit sistema
+  class pg,apg dados
+  class nats,obs,prov apoio
+  style host fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4
+</code></pre></details></figure>
+<p>&quot;Papel&quot; é o usuário com que se entra no banco, e &quot;volume&quot; é onde os dados ficam. &quot;TLS mútuo&quot; e &quot;NKey&quot; são formas de um serviço provar quem é. Ficaram de fora, para não poluir: os três containers que preparam os bancos e o broker e saem, a consulta do <code>audit</code> ao provedor e o envio de métricas.</p>
+<p><strong>O que observar.</strong> Só quatro portas são publicadas, todas na faixa 18000 e apenas para esta máquina. Bancos e broker não publicam nenhuma, então não disputam portas com os containers que você já tem. Cada processo entra no banco com um papel diferente.</p>
+<h3 id="10-fluxo-de-eventos">10. Fluxo de eventos</h3>
+<figure><a href="diagrams/10-fluxo-eventos.svg"><img src="diagrams/10-fluxo-eventos.svg" alt="Fluxo de eventos" width="885"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+  subgraph tx1[&quot;`Mesma transação do banco`&quot;]
+    direction LR
+    l[&quot;`Movimento de dinheiro,
+pedido ou ato`&quot;] --&gt;|&quot;`gatilho`&quot;| e[&quot;`Evento gravado`&quot;]
+  end
+  pub[&quot;`**core-worker**
+um só por vez,
+numera sem lacunas e publica`&quot;]
+  bus{{&quot;`**NATS JetStream**
+guarda uma posição por leitor
+e conta cada entrega`&quot;}}
+  aud[&quot;`**audit**
+um por vez, em ordem,
+nunca descarta`&quot;]
+  risk[&quot;`**risk**
+aceita fora de ordem`&quot;]
+  not[&quot;`**avisos**
+no core-worker,
+aceita fora de ordem`&quot;]
+  r[&quot;`Espera 2, 4, 8... 128 s`&quot;]
+  x[&quot;`Mensagem morta
+alerta no Grafana`&quot;]
+  o[&quot;`Operador corrige a causa
+e manda reprocessar`&quot;]
+  tx1 --&gt; pub --&gt; bus
+  bus --&gt; aud &amp; risk &amp; not
+  risk &amp; not --&gt;|&quot;`falhou ou o processo caiu,
+até 8 vezes`&quot;| r --&gt; bus
+  risk &amp; not --&gt;|&quot;`9ª entrega`&quot;| x --&gt; o
+  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
+  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
+  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class pub,aud,risk,not sistema
+  class l parte
   class e dados
-  class p,r,o apoio
+  class bus,r,o apoio
   class x ruim
   style tx1 fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4
 </code></pre></details></figure>
-<p><strong>O que observar.</strong> O evento nasce junto com o dinheiro, por isso não se perde. Entregar o mesmo evento duas vezes não cria dois avisos. O que falha oito vezes sai da fila, avisa o operador e pode ser reprocessado.</p>
+<p>Vermelho é a mensagem que parou e precisa de uma pessoa.</p>
+<p><strong>O que observar.</strong> O evento nasce junto com o fato, por isso não se perde. A contagem é feita na entrega, então até uma mensagem que derruba o processo chega ao fim, em vez de travar as outras. A auditoria é a exceção: lê em ordem e nunca descarta.</p>
+<h3 id="11-a-alternativa-com-um-serviço-por-assunto">11. A alternativa com um serviço por assunto</h3>
+<figure><a href="diagrams/11-alternativa-microsservicos.svg"><img src="diagrams/11-alternativa-microsservicos.svg" alt="Alternativa com um serviço por assunto" width="827"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+  web[&quot;`**Aplicações web**`&quot;]
+  gw[&quot;`**gateway**`&quot;]
+  id[&quot;`**identidade**
+e banco`&quot;]
+  led[&quot;`**ledger**
+saldo, limite, bloqueio,
+transferências e banco`&quot;]
+  dep[&quot;`**depósitos**
+e banco`&quot;]
+  rev[&quot;`**estornos**
+e banco`&quot;]
+  prov[&quot;`**provedor**`&quot;]
+  bus{{&quot;`**NATS JetStream**`&quot;}}
+  not[&quot;`**avisos**
+e banco`&quot;]
+  risk[&quot;`**risco**
+e banco`&quot;]
+  aud[&quot;`**auditoria**
+e banco`&quot;]
+  web --&gt;|&quot;`REST`&quot;| gw
+  gw --&gt;|&quot;`gRPC`&quot;| id &amp; led &amp; dep &amp; rev
+  dep --&gt;|&quot;`credita`&quot;| led
+  rev --&gt;|&quot;`saga`&quot;| led
+  dep &lt;--&gt;|&quot;`HTTPS`&quot;| prov
+  id -.-&gt; bus
+  led -.-&gt; bus
+  rev -.-&gt; bus
+  dep -.-&gt; bus
+  bus -.-&gt; not &amp; risk &amp; aud
+  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
+  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
+  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class web,gw,id,led,dep,rev,not,risk,aud sistema
+  class bus,prov apoio
+</code></pre></details></figure>
+<p><strong>O que observar.</strong> É a opção recusada. Depósitos e estornos passam a depender da rede para mover dinheiro, e o <code>ledger</code> continua concentrando saldo, limite e bloqueio, porque separá-los abriria brechas. O motivo completo está em <a href="alternativas.html#d-microsserviços-por-domínio">alternativas</a>.</p>
+<h3 id="12-fronteiras-de-confiança">12. Fronteiras de confiança</h3>
+<figure><a href="diagrams/12-fronteiras-de-confianca.svg"><img src="diagrams/12-fronteiras-de-confianca.svg" alt="Fronteiras de confiança" width="864"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+  cli[&quot;`**Navegador do cliente**`&quot;]
+  adm[&quot;`**Navegador do administrador**`&quot;]
+  prov[&quot;`**provider**
+tratado como outra empresa`&quot;]
+  subgraph f0[&quot;`Dentro do FlowBank`&quot;]
+    api[&quot;`**core-api**`&quot;]
+    admin[&quot;`**core-admin**`&quot;]
+    worker[&quot;`**core-worker**`&quot;]
+    db[(&quot;`**Banco do core**
+confere papel,
+linha e regra`&quot;)]
+    bus{{&quot;`**NATS**
+confere chave
+e assunto`&quot;}}
+    risk[&quot;`**risk**
+não decide nada`&quot;]
+    audit[&quot;`**audit** e seu banco
+não confia no core`&quot;]
+  end
+  cli ==&gt;|&quot;`**1** sessão, origem,
+dono do recurso`&quot;| api
+  adm ==&gt;|&quot;`**2** o mesmo e
+segundo fator`&quot;| admin
+  prov ==&gt;|&quot;`**4** assinatura, prazo,
+pedido e valor`&quot;| worker
+  api --&gt;|&quot;`**3**`&quot;| db
+  admin --&gt;|&quot;`**3**`&quot;| db
+  worker --&gt;|&quot;`**3**`&quot;| db
+  worker --&gt;|&quot;`**5**`&quot;| bus
+  bus --&gt;|&quot;`**5**`&quot;| risk
+  bus --&gt;|&quot;`**5**`&quot;| audit
+  audit --&gt;|&quot;`**6** só leitura`&quot;| db
+  classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
+  classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
+  classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class cli,adm,prov ruim
+  class api,admin,worker,risk,audit sistema
+  class db dados
+  class bus apoio
+  style f0 fill:#f7fafd,stroke:#b02a37,stroke-width:3px,stroke-dasharray:8 5
+  style db stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4
+  style bus stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4
+  style audit stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4
+</code></pre></details></figure>
+<p>Contorno vermelho tracejado é uma fronteira: quem está dentro confere tudo que chega, mesmo de outra parte nossa. Caixas vermelhas estão fora do nosso controle. Os números seguem a tabela do <a href="modelo-de-ameacas.html#fronteiras-de-confiança">modelo de ameaças</a>.</p>
+<p><strong>O que observar.</strong> Entrar no FlowBank não basta. O banco confere de novo cada processo, o broker confere cada serviço, e a auditoria não acredita no <code>core</code>.</p>
+<h3 id="13-depósito-pelo-provedor">13. Depósito pelo provedor</h3>
+<figure><a href="diagrams/13-sequencia-deposito.svg"><img src="diagrams/13-sequencia-deposito.svg" alt="Depósito pelo provedor" width="1402"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
+  autonumber
+  actor Ana
+  participant API as core-api
+  participant DB as Banco do core
+  participant W as core-worker
+  participant P as provider
+  Ana-&gt;&gt;API: Quero depositar R$ 50,00
+  API-&gt;&gt;DB: Grava o pedido, até R$ 10.000,00 por dia
+  API--&gt;&gt;Ana: 202, aguarde o endereço
+  W-&gt;&gt;P: Cria cobrança com o id do pedido
+  P--&gt;&gt;W: Endereço de pagamento
+  W-&gt;&gt;DB: Aguardando pagamento
+  Ana-&gt;&gt;P: Abre a página e paga com uma conta fictícia
+  Note over W,P: Mesma transação do provedor:&lt;br/&gt;debita a conta e grava o aviso
+  P-&gt;&gt;W: Webhook assinado: paga, R$ 50,00
+  alt Assinatura errada ou mais de 5 minutos
+    W--&gt;&gt;P: Recusado, nada é gravado
+  else Confere
+    W-&gt;&gt;DB: Guarda o aviso, repetido não entra
+    W--&gt;&gt;P: 204 recebido
+    alt Valor igual ao pedido
+      rect rgb(232, 242, 252)
+        Note over W,DB: Mesma transação do core
+        W-&gt;&gt;DB: Credita R$ 50,00 e conclui o pedido
+      end
+    else Valor diferente
+      W-&gt;&gt;DB: Em análise, sem crédito, com alerta
+    end
+  end
+  Ana-&gt;&gt;API: Vê o saldo novo e o aviso
+</code></pre></details></figure>
+<p>&quot;Webhook&quot; é o aviso que o provedor envia ao <code>core</code> pela rede.</p>
+<p><strong>O que observar.</strong> Só vale o que Ana pediu, no valor que pediu, uma única vez. O aviso é guardado antes de ser respondido, e o crédito acontece em seguida. Um valor diferente nunca é creditado, nem por administrador.</p>
+<h3 id="14-estados-de-um-pedido-de-estorno">14. Estados de um pedido de estorno</h3>
+<figure><a href="diagrams/14-estados-estorno.svg"><img src="diagrams/14-estados-estorno.svg" alt="Estados de um pedido de estorno" width="643"></a><details><summary>Ver o código Mermaid</summary><pre><code>stateDiagram-v2
+  direction TB
+  state &quot;Pendente&quot; as pend
+  state &quot;Aprovado e estornado&quot; as apr
+  state &quot;Negado&quot; as neg
+  state &quot;Vencido&quot; as ven
+  [*] --&gt; pend: quem enviou pede, com motivo, em até 90 dias
+  note left of pend
+    Continua pendente se falta outra aprovação ou se quem recebeu está sem saldo
+  end note
+  pend --&gt; apr: última aprovação, com saldo
+  pend --&gt; neg: um administrador nega, com motivo
+  pend --&gt; ven: 7 dias sem decisão
+  ven --&gt; [*]: pode pedir de novo nos 90 dias
+  apr --&gt; [*]
+  neg --&gt; [*]
+  classDef aberto fill:#fff1cc,stroke:#b7791f,color:#3d2a00
+  classDef bom fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef fim fill:#e9ecef,stroke:#6c757d,color:#212529
+  class pend aberto
+  class apr bom
+  class neg,ven fim
+</code></pre></details></figure>
+<p>Amarelo: em aberto. Azul: o dinheiro voltou. Cinza: encerrado sem movimento.</p>
+<p><strong>O que observar.</strong> Não existe &quot;aprovado, mas ainda não estornado&quot;: aprovar e devolver são a mesma operação. Negar é definitivo.</p>
+<h3 id="15-sequência-de-um-estorno">15. Sequência de um estorno</h3>
+<figure><a href="diagrams/15-sequencia-estorno.svg"><img src="diagrams/15-sequencia-estorno.svg" alt="Sequência de um estorno" width="1618"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
+  autonumber
+  actor Ana as Ana, enviou
+  participant API as core-api
+  participant DB as Banco do core
+  participant ADM as core-admin
+  actor C as Administrador 1
+  actor D as Administrador 2
+  Note over Ana,D: Estorno de R$ 1.200,00 que Ana enviou a Bia
+  Ana-&gt;&gt;API: Pede o estorno, com motivo
+  API-&gt;&gt;DB: Grava o pedido: exige 2 aprovações
+  API--&gt;&gt;Ana: 201, pendente. Bia é avisada
+  C-&gt;&gt;ADM: Vê os dois lados e aprova, com código
+  ADM-&gt;&gt;DB: Grava a aprovação
+  ADM--&gt;&gt;C: Falta outra pessoa
+  C-xADM: Tenta aprovar de novo: recusado
+  D-&gt;&gt;ADM: Aprova, com código
+  rect rgb(232, 242, 252)
+    Note over ADM,DB: Uma única transação do banco
+    ADM-&gt;&gt;DB: Trava o pedido, depois as carteiras
+    alt Bia tem saldo
+      ADM-&gt;&gt;DB: Aprova, tira de Bia, devolve a Ana
+      Note right of DB: A transferência original não muda
+    else Bia já gastou
+      ADM-&gt;&gt;DB: Desfaz tudo, inclusive a aprovação
+    end
+  end
+  ADM--&gt;&gt;D: Estornado, ou sem saldo e ainda pendente
+  API--&gt;&gt;Ana: Aviso de estorno, também a Bia
+</code></pre></details></figure>
+<p>O fundo azul é uma transação do banco.</p>
+<p><strong>O que observar.</strong> Acima de R$ 1.000,00 são necessárias duas pessoas, e o banco recusa a segunda aprovação da mesma. Se Bia já gastou o dinheiro, nada muda e o pedido continua aberto. A transferência original permanece como estava.</p>
+<h3 id="16-login-com-segundo-fator">16. Login com segundo fator</h3>
+<figure><a href="diagrams/16-login-dois-fatores.svg"><img src="diagrams/16-login-dois-fatores.svg" alt="Login com segundo fator" width="1105"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
+  autonumber
+  actor P as Pessoa
+  participant W as Navegador
+  participant A as core-api ou core-admin
+  participant DB as Banco do core
+  P-&gt;&gt;W: E-mail e senha
+  W-&gt;&gt;A: Entrar
+  A-&gt;&gt;DB: Conta a tentativa antes de conferir
+  alt Tentativas demais
+    A--&gt;&gt;W: 429, espere, mesmo com a senha certa
+  else Senha ou e-mail errado
+    A--&gt;&gt;W: 401, sempre a mesma mensagem
+  else Senha certa
+    A-&gt;&gt;DB: Cria sessão incompleta
+    A--&gt;&gt;W: Falta o código
+    P-&gt;&gt;W: 6 dígitos do aplicativo
+    W-&gt;&gt;A: Código
+    A-&gt;&gt;DB: Este código já foi usado?
+    alt Errado, vencido ou já usado
+      A--&gt;&gt;W: 401, no máximo 5 erros em 5 minutos
+    else Certo
+      A-&gt;&gt;DB: Marca como usado, troca o token
+      A--&gt;&gt;W: Sessão completa, cookie novo
+    end
+  end
+  Note over P,DB: Mais tarde, em uma ação sensível
+  W-&gt;&gt;A: Aprovar estorno ou passar de R$ 1.000,00
+  A--&gt;&gt;W: 403, código digitado há mais de 5 minutos
+  P-&gt;&gt;W: Novo código do aplicativo
+  W-&gt;&gt;A: Código e, em seguida, a mesma ação
+</code></pre></details></figure>
+<p>Mostra quem tem o segundo fator ligado: todo administrador e o cliente que quiser. Para os demais clientes, a sessão fica completa depois da senha.</p>
+<p><strong>O que observar.</strong> A tentativa é contada antes de a senha ser conferida, para que muitos palpites ao mesmo tempo não passem. Cada código vale uma vez. Ações sensíveis pedem um código novo mesmo com a sessão aberta.</p>
 </main>
 </html>

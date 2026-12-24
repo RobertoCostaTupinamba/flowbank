@@ -1,48 +1,57 @@
 flowchart TB
-  subgraph entrada["`Entrada`"]
-    http["`**httpapi**
-rotas geradas do OpenAPI,
-sessão, erros`"]
-    loop["`**laços do worker**
-a cada 1 s e a cada 5 min`"]
+  subgraph procs["`Processos do core`"]
+    direction LR
+    api["`**core-api**
+papel core_api`"]
+    admin["`**core-admin**
+papel core_admin`"]
+    worker["`**core-worker**
+papel core_worker`"]
   end
-  subgraph dominio["`Módulos`"]
+  subgraph mods["`Módulos`"]
+    direction TB
     identity["`**identity**
-cadastro, login, sessão`"]
+senha, segundo fator, sessão`"]
     payments["`**payments**
-depósito, transferência,
-estorno, idempotência`"]
+transferência, limite,
+idempotência`"]
     reporting["`**reporting**
-histórico, extrato,
-dashboard (só leitura)`"]
-    ledger["`**ledger**
-carteiras, bloqueio
-e lançamentos`"]
-    outbox["`**outbox**
-grava e entrega eventos,
-tentativas, fila de mortos`"]
+histórico, extrato, dashboard`"]
+    administration["`**administration**
+bloqueio, limites,
+segunda pessoa, alertas`"]
+    reversals["`**reversals**
+pedido e aprovação`"]
+    deposits["`**deposits**
+cobrança e webhook`"]
+    messaging["`**messaging**
+publica e lê eventos`"]
     notifications["`**notifications**
-cria e lista avisos`"]
+avisos ao cliente`"]
     recon["`**reconciliation**
-confere saldos,
-só registra e alerta`"]
+confere saldos`"]
+    ledger["`**ledger**
+contas, travas e lançamentos`"]
   end
-  db[("`**PostgreSQL**`")]
-  http --> identity & payments & reporting & ledger & notifications
-  loop --> outbox & recon
-  payments -->|"`trava e lança`"| ledger
-  payments -->|"`anexa evento`"| outbox
-  payments -->|"`monta a resposta`"| reporting
-  outbox -->|"`entrega`"| notifications
-  dominio -->|"`SQL; cada módulo escreve
+  db[("`**PostgreSQL do core**
+gatilhos conferem as regras`")]
+  api --> identity & payments & reporting
+  admin --> administration & reversals
+  worker --> deposits & messaging & recon
+  payments --> ledger
+  reversals --> ledger
+  deposits --> ledger
+  messaging --> notifications
+  mods -->|"`SQL; cada módulo escreve
 só nas próprias tabelas`"| db
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class http,loop apoio
-  class identity,payments,reporting,ledger,outbox,notifications,recon parte
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class api,admin,worker sistema
+  class identity,payments,reporting,administration,reversals,deposits,messaging,notifications,recon,ledger parte
   class db dados
-  style entrada fill:#ffffff,stroke:#adb5bd
-  style dominio fill:#f7fafd,stroke:#1168bd
+  style procs fill:#ffffff,stroke:#adb5bd
+  style mods fill:#f7fafd,stroke:#1168bd

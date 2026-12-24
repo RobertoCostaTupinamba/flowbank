@@ -1,0 +1,13 @@
+# ADR 019: Limite diário e bloqueio garantidos no banco
+
+**Situação:** proposta, aguarda o dono
+
+**Motivo:** requisito
+
+**Contexto.** Transferências simultâneas de carteiras diferentes da mesma pessoa poderiam, cada uma, ver espaço no limite e juntas ultrapassá-lo. Um bloqueio pode chegar no meio de uma transferência.
+
+**Decisão.** O limite é por pessoa, em uma linha por dia que a transferência trava e soma na própria transação. O bloqueio é uma coluna da carteira, lida com ela travada. O banco recusa os dois casos mesmo que o Go esqueça de conferir. Só conta o que sai para outras pessoas. Baixar vale na hora; subir e desbloquear exigem duas pessoas.
+
+**Alternativas.** Somar as transferências do dia a cada pedido: sem trava, deixa passar; conferido, saíram R$ 7.500,00 de um limite de R$ 5.000,00. Limite por carteira: basta criar outra. Contador no Redis: outra fonte de verdade, fora da transação. Serviço de limites: o mesmo, com rede no meio.
+
+**Consequências.** As transferências de uma mesma pessoa passam uma por vez no fim da transação. Estorno não devolve limite, então quem enviou por engano pode ficar sem ele até a meia-noite. O dia é o de São Paulo, e o limite pode ser usado duas vezes em torno da meia-noite.

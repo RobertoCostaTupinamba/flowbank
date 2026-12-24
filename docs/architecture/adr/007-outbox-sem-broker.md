@@ -1,6 +1,6 @@
 # ADR 007: Outbox no PostgreSQL, sem broker
 
-**Situação:** proposta, aguarda o dono
+**Situação:** substituída pelo [ADR 013](013-nats-jetstream.md), porque havia um só leitor de eventos e agora há três, em serviços diferentes. O outbox continua; o que muda é o caminho depois dele. O texto abaixo é o original.
 
 **Contexto.** O aviso não pode atrasar nem impedir a transferência, e também não pode se perder.
 

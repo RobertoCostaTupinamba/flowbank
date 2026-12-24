@@ -1,24 +1,37 @@
 flowchart TB
-  user["`**Usuário**
+  cli["`**Cliente**
 Tem carteiras, deposita,
-transfere e consulta`"]
+transfere e pede estorno`"]
+  adm["`**Administrador**
+Bloqueia, ajusta limites
+e decide estornos`"]
   op["`**Operador**
-Acompanha a saúde do sistema
-e a reconciliação`"]
+Cria administradores e cuida
+do sistema pelo terminal`"]
   fb["`**FlowBank**
-Transações simuladas com
-contabilidade de partidas dobradas`"]
+Transações simuladas, auditoria
+e detecção de suspeitas`"]
+  prov["`**Provedor de pagamentos fictício**
+Faz o papel de outra empresa:
+único lugar de onde vem dinheiro`"]
   obs["`**Observabilidade**
 Grafana, Prometheus, Tempo`"]
-  user -->|"`usa pelo navegador`"| fb
-  fb -->|"`envia métricas e traces`"| obs
-  op -->|"`consulta painéis e alertas`"| obs
-  op -->|"`roda comandos no terminal`"| fb
+  cli -->|"`usa pelo navegador`"| fb
+  adm -->|"`usa outra aplicação,
+em outro endereço`"| fb
+  op -->|"`comandos`"| fb
+  op -->|"`painéis e alertas`"| obs
+  cli -->|"`paga o depósito`"| prov
+  fb -->|"`pede cobrança`"| prov
+  prov -.->|"`avisa que foi paga,
+com assinatura`"| fb
+  fb -.->|"`métricas e traces`"| obs
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540
   classDef dados fill:#fff1cc,stroke:#b7791f,color:#3d2a00
   classDef apoio fill:#e9ecef,stroke:#6c757d,color:#212529
-  class user,op pessoa
+  classDef ruim fill:#fbdcdc,stroke:#b02a37,color:#4a0f15
+  class cli,adm,op pessoa
   class fb sistema
-  class obs apoio
+  class prov,obs apoio
