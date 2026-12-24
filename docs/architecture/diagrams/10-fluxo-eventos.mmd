@@ -6,12 +6,13 @@ concluído na api`"]
     e["`Evento no outbox
 situação: pendente`"]
   end
-  p{"`worker pega um evento
+  p{"`worker reserva um evento,
+conta a tentativa
 e tenta entregar`"}
   n["`Na mesma transação do banco:
 cria a notificação, uma por evento
 e marca o evento como entregue`"]
-  r["`Anota o erro e agenda
+  r["`Espera a hora marcada:
 1, 2, 4... 64 s`"]
   x["`Evento morto
 alerta no Grafana`"]
@@ -20,8 +21,9 @@ flowbank outbox replay`"]
   t --> l & e
   e --> p
   p -->|"`funcionou`"| n
-  p -->|"`falhou, tentativas 1 a 7`"| r --> p
-  p -->|"`falhou pela 8ª vez`"| x --> o --> p
+  p -->|"`falhou ou o processo caiu,
+tentativas 1 a 7`"| r --> p
+  p -->|"`8ª falha ou queda`"| x --> o --> p
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540

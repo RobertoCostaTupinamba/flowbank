@@ -16,15 +16,15 @@ sequenceDiagram
   end
   rect rgb(255, 244, 214)
     Note over Web,W: B. O aviso falha, o dinheiro não é afetado
-    W->>DB: Busca evento pendente
-    Note over W: Erro ao criar o aviso
-    W->>DB: Desfaz o aviso, anota tentativa 1, espera 1 s
+    W->>DB: Reserva o evento e conta a tentativa 1
+    Note over W: Erro ao criar o aviso, ou o processo cai
+    Note over DB: O aviso é desfeito, a tentativa fica contada
     loop Tentativas 2 a 7, espera dobra
-      W->>DB: Tenta outra vez
+      W->>DB: Reserva, conta e tenta outra vez
     end
     alt Uma tentativa funciona
       W->>DB: Aviso criado e evento entregue
-    else Oitava falha
+    else Oitava falha ou queda
       W->>DB: Marca como morto e dispara alerta
       Note over W: Operador corrige e manda reprocessar
     end

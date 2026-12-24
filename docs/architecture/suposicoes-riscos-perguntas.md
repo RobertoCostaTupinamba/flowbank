@@ -24,6 +24,20 @@ Mudar qualquer uma destas é barato e não altera a estrutura.
 - Dias são contados em America/Sao_Paulo.
 - Interface só em português.
 - Não há área administrativa. O operador usa Grafana e terminal.
+- **O histórico não filtra por período, e o extrato não mostra saldo inicial e final.** O pedido não os menciona. O extrato aceita datas e mostra o saldo após cada linha. Se fizer falta, é um acréscimo pequeno.
+- Se a resposta da criação de uma carteira se perder, repetir pode criar duas. Carteiras não podem ser renomeadas nem excluídas nesta versão.
+- **Meta de carga:** a [proposta](etapas.md#meta-de-carga) depende da sua confirmação.
+
+### O que é rastreável
+
+| O quê | Onde fica | Quando está disponível |
+|---|---|---|
+| Depósito, transferência e estorno, concluídos ou rejeitados por saldo: quem, quando, valor, chave e `trace_id` | Banco | Sempre, e não pode ser alterado pela aplicação |
+| Data de criação de cada conta e carteira | Banco | Sempre |
+| Entradas, saídas, falhas de login e pedidos recusados antes de gravar | Log do container | Até o container ser removido, por exemplo com `docker compose down` |
+| Caminho da requisição passo a passo e métricas | Observabilidade | Só do período em que ela esteve ligada |
+
+Não há tabela de auditoria para acessos. Se você precisar provar quem entrou e quando, isso muda.
 
 ## Riscos
 
@@ -31,7 +45,8 @@ Mudar qualquer uma destas é barato e não altera a estrutura.
 |---|---|---|
 | Parte da regra vive em gatilhos do banco | Quem lê só o Go não vê a atualização do saldo | Comentário em `ledger.Post`, [ADR 003](adr/003-ledger.md) e testes que atacam o banco direto |
 | Todos os depósitos travam a mesma conta do sistema | Depósitos passam um por vez | Medidos cerca de 1000 por segundo em teste local, muito acima do uso. Se faltar, dividir a conta em várias |
-| Uma carteira muito movimentada | Suas operações formam fila; após 3 s, 503 | Repetir com a mesma chave é seguro |
+| Uma carteira muito movimentada | Suas operações formam fila e podem receber 503. Outros usuários podem esperar até 2 s por uma conexão | Repetir com a mesma chave é seguro. [Limites de tempo](regras-financeiras.md#limites-de-tempo) impedem que a espera se acumule |
+| O dono das tabelas pode alterar o histórico | Uma alteração coerente não é detectada | O sistema não usa esse papel para atender; [limites conhecidos](regras-financeiras.md#as-dez-regras-obrigatórias) |
 | Reconciliação lê o histórico inteiro | Fica mais lenta com o tempo | 0,6 s com 200 mil transações. Acima de alguns milhões, conferir por período |
 | Módulos compartilham o banco | Acoplamento silencioso por `JOIN` | Escrita só nas próprias tabelas; `JOIN` externo concentrado em `reporting` e `notifications` |
 | Bibliotecas presas ao TypeScript 5 | Versão antiga no frontend | Subir quando `openapi-typescript` aceitar. O contrato não muda |

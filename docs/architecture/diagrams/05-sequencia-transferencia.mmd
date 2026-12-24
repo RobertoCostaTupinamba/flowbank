@@ -8,7 +8,7 @@ sequenceDiagram
   actor Bia
   Ana->>Web: Envia R$ 15,00 a Bia
   Web->>API: POST /v1/transfers, com chave
-  Note over API: Confere sessão, origem e formato
+  Note over API: Confere sessão, site de origem e formato
   rect rgb(232, 242, 252)
     Note over API,DB: Uma única transação do banco
     API->>DB: Trava a chave de idempotência
@@ -29,6 +29,6 @@ sequenceDiagram
   end
   API-->>Web: 201 concluída ou 422 sem saldo
   Web-->>Ana: Mostra o resultado
-  W->>DB: Busca evento pendente
+  W->>DB: Reserva o evento, conta a tentativa
   W->>DB: Cria aviso, marca entregue
   Bia->>Web: Vê "Você recebeu R$ 15,00"

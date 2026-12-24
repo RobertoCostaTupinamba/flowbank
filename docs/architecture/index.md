@@ -30,7 +30,7 @@ O FlowBank simula transferências de dinheiro entre pessoas. A proposta é **um 
 
 ## Diagramas
 
-Clique em um diagrama para abri-lo em tamanho cheio. As cores se repetem: azul-escuro é pessoa ou navegador, azul é parte do FlowBank que executa, azul-claro é módulo interno, amarelo é dado guardado e cinza é apoio. Linha cheia é chamada que espera resposta; tracejada é comunicação que não segura o usuário.
+Clique em um diagrama para abri-lo em tamanho cheio. Nos diagramas 1 a 4 e 9, as cores têm o mesmo significado: azul-escuro é pessoa ou navegador, azul é parte do FlowBank que executa, azul-claro é módulo interno, amarelo é dado guardado e cinza é apoio. Neles, linha cheia é chamada que espera resposta e tracejada é comunicação que não segura o usuário. Os demais trazem a própria explicação.
 
 ### 1. Contexto
 
@@ -50,7 +50,7 @@ Clique em um diagrama para abri-lo em tamanho cheio. As cores se repetem: azul-e
 
 ![Componentes internos](diagrams/03-componentes.svg)
 
-**O que observar.** Só `ledger` mexe em saldo, e só `payments` pede isso a ele. `reporting` apenas lê. `reconciliation` não depende de nenhum outro módulo, de propósito: ela confere o trabalho dos demais por um caminho próprio.
+**O que observar.** Só `ledger` mexe em saldo, e só `payments` pede isso a ele. Cada módulo escreve só nas próprias tabelas; a linha única até o PostgreSQL vale por todos. `reporting` apenas lê. `reconciliation` não depende de nenhum outro módulo, de propósito: ela confere o trabalho dos demais por um caminho próprio.
 
 ### 4. Comunicação entre os processos
 
@@ -62,17 +62,17 @@ Clique em um diagrama para abri-lo em tamanho cheio. As cores se repetem: azul-e
 
 ![Sequência de uma transferência](diagrams/05-sequencia-transferencia.svg)
 
-Leia de cima para baixo. O quadro azul é uma transação do banco; "alt" separa caminhos alternativos; COMMIT é o momento em que tudo passa a valer.
+Leia de cima para baixo. As colunas são todas da mesma cor. O quadro azul é uma transação do banco; "alt" separa caminhos alternativos; COMMIT é o momento em que tudo passa a valer.
 
-**O que observar.** Tudo dentro do quadro azul vale junto ou não vale. Ana recebe a resposta no passo 13, antes de o aviso de Bia existir. Transferência sem saldo também fica registrada.
+**O que observar.** Tudo dentro do quadro azul vale junto ou não vale. Ana recebe a resposta no passo 14, antes de o aviso de Bia existir. Transferência sem saldo também fica registrada.
 
 ### 6. Falhas, novas tentativas e estorno
 
 ![Falhas, novas tentativas e estorno](diagrams/06-sequencia-falhas.svg)
 
-São três cenários independentes, um por cor. "alt" separa caminhos alternativos e "loop" é repetição.
+São três cenários independentes. A cor de fundo só os separa: azul é o A, amarelo é o B e verde é o C. "alt" separa caminhos alternativos e "loop" é repetição.
 
-**O que observar.** Em A, repetir é seguro porque a chave K identifica o pedido. Em B, o aviso falha oito vezes e nenhum saldo muda. Em C, o estorno nunca deixa saldo negativo e não altera a transferência original.
+**O que observar.** Em A, repetir é seguro porque a chave K identifica o pedido. Em B, o aviso falha ou derruba o worker oito vezes, e nenhum saldo muda. A tentativa é contada antes da entrega, para que nem uma queda a apague. Em C, o estorno nunca deixa saldo negativo e não altera a transferência original.
 
 ### 7. Estados de uma transação
 
@@ -86,7 +86,21 @@ Azul: gravado no banco. Amarelo: deduzido a partir de outra transação. Cinza: 
 
 ![Entidade-relacionamento](diagrams/08-entidade-relacionamento.svg)
 
-PK é a chave que identifica a linha, FK aponta para outra tabela e UK não se repete. Nas ligações, o traço duplo significa "exatamente um", o círculo significa "pode não haver" e o pé de galinha significa "vários". Colunas secundárias foram omitidas; o [DDL](data/schema.sql) tem todas.
+**Este diagrama é para quem desenvolve. Se você é o dono, pode pulá-lo:** a tabela abaixo dá o essencial.
+
+| Tabela | Em português |
+|---|---|
+| `users` | As pessoas cadastradas |
+| `sessions` | Quem está com a sessão aberta |
+| `accounts` | As carteiras, com o saldo |
+| `transactions` | Cada depósito, transferência e estorno |
+| `ledger_entries` | O que saiu e o que entrou em cada carteira |
+| `outbox_events` | Avisos que ainda precisam ser entregues |
+| `notifications` | Avisos que a pessoa vê |
+| `reconciliation_runs` | Cada conferência automática dos saldos |
+| `reconciliation_findings` | As diferenças que a conferência encontrou |
+
+As cores não têm significado. PK é a chave que identifica a linha, FK aponta para outra tabela e UK não se repete. Nas ligações, o traço duplo significa "exatamente um", o círculo significa "pode não haver" e o pé de galinha significa "vários". Colunas secundárias foram omitidas; o [DDL](data/schema.sql) tem todas.
 
 **O que observar.** `ledger_entries` é o coração: cada transação concluída tem dois lançamentos, e os saldos vêm deles. As tabelas de reconciliação não se ligam às demais, para continuarem úteis mesmo quando algo estiver errado.
 
@@ -96,10 +110,12 @@ PK é a chave que identifica a linha, FK aponta para outra tabela e UK não se r
 
 "Papel" é o usuário com que se entra no banco.
 
-**O que observar.** Tudo roda na sua máquina, e as portas só aceitam conexões dela mesma. O processo que cria tabelas usa um papel diferente do que atende usuários; este não consegue alterar saldos nem histórico. Só o volume `pgdata` guarda dados que importam.
+**O que observar.** Tudo roda na sua máquina, e as portas só aceitam conexões dela mesma. A do banco nem é publicada. O processo que cria tabelas usa um papel diferente do que atende usuários; este não consegue alterar saldos nem histórico. Só o volume `pgdata` guarda dados que importam.
 
 ### 10. Fluxo de eventos
 
 ![Fluxo de eventos](diagrams/10-fluxo-eventos.svg)
 
-**O que observar.** O evento nasce junto com o dinheiro, por isso não se perde. Entregar o mesmo evento duas vezes não cria dois avisos. O que falha oito vezes sai da fila, avisa o operador e pode ser reprocessado.
+Azul é o que o FlowBank executa, amarelo é o evento guardado, cinza são etapas da entrega e vermelho é o evento que parou e precisa de uma pessoa.
+
+**O que observar.** O evento nasce junto com o dinheiro, por isso não se perde. Entregar o mesmo evento duas vezes não cria dois avisos. O que falha oito vezes, ou derruba o worker oito vezes, sai da fila, avisa o operador e pode ser reprocessado.

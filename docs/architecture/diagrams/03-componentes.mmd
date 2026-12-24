@@ -34,7 +34,8 @@ só registra e alerta`"]
   payments -->|"`anexa evento`"| outbox
   payments -->|"`monta a resposta`"| reporting
   outbox -->|"`entrega`"| notifications
-  identity & ledger & reporting & outbox & notifications & recon --> db
+  dominio -->|"`SQL; cada módulo escreve
+só nas próprias tabelas`"| db
   classDef pessoa fill:#0b3d6b,stroke:#062742,color:#ffffff
   classDef sistema fill:#1168bd,stroke:#0b4884,color:#ffffff
   classDef parte fill:#cfe3f7,stroke:#1168bd,color:#0b2540

@@ -23,6 +23,7 @@ Cada módulo escreve só nas suas tabelas. Ler tabelas de outro módulo por `JOI
 - **`transactions.id` é UUID v7**, gerado pelo PostgreSQL 18. Ele cresce com o tempo, o que permite paginar o histórico por `id`.
 - **A chave de idempotência está em `transactions`.** Não há tabela separada para limpar nem resposta copiada para guardar.
 - **O evento guarda situação e tentativas na própria linha.** `status = 'dead'` é a fila de mortos.
+- **A autoria é conferida pelo banco.** `check_transaction` recusa uma transação cujo `initiated_by` não seja o dono da carteira que paga (no depósito, da que recebe), e `trace_id` é obrigatório.
 - **Não há coluna de moeda, tabela de auditoria nem exclusão lógica.** Nada no pedido as usa; `transactions` já registra quem, quando e o quê.
 
 ## Papéis do banco
@@ -30,9 +31,9 @@ Cada módulo escreve só nas suas tabelas. Ler tabelas de outro módulo por `JOI
 | Papel | Quem usa | Pode |
 |---|---|---|
 | `flowbank_owner` | `migrate` | É o dono do banco `flowbank`: cria e altera tabelas |
-| `flowbank_app` | `api` e `worker` | O mínimo, coluna a coluna. Não altera saldo, transação nem lançamento |
+| `flowbank_app` | `api` e `worker` | O mínimo, coluna a coluna. Não altera saldo, transação nem lançamento, e ao inserir uma transação não escolhe `id` nem `created_at` |
 
-Os dois são criados pelo script de inicialização do container do PostgreSQL, antes da primeira migração. Senhas vêm do arquivo `.env`, fora do git.
+Os dois são criados pelo script de inicialização do container do PostgreSQL, antes da primeira migração. `api` e `worker` conferem o papel ao iniciar e param se não for `flowbank_app`. Senhas vêm do arquivo `.env`, fora do git.
 
 ## Migrações
 

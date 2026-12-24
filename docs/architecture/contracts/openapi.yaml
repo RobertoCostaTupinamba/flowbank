@@ -232,6 +232,10 @@ paths:
         - name: status
           in: query
           schema: { $ref: '#/components/schemas/TransactionStatus' }
+        - name: idempotency_key
+          in: query
+          description: Devolve só a transação que o usuário da sessão pediu com esta chave, ou nenhuma
+          schema: { type: string, format: uuid }
         - { $ref: '#/components/parameters/Cursor' }
         - { $ref: '#/components/parameters/Limit' }
       responses:
@@ -411,7 +415,9 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     NotFound:
-      description: not_found, também quando o recurso existe e é de outra pessoa
+      description: |
+        not_found, também quando o recurso existe e é de outra pessoa.
+        Em depósito e transferência, `fields` diz qual carteira não serve.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -430,21 +436,23 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     RateLimited:
-      description: rate_limited
+      description: rate_limited; muitas falhas de login ou muitos cadastros no mesmo minuto
       headers:
         Retry-After: { schema: { type: integer } }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     Unavailable:
-      description: temporarily_unavailable; o resultado pode ser desconhecido, repita com a mesma chave
+      description: temporarily_unavailable; o resultado é desconhecido, repita com a mesma chave
       headers:
         Retry-After: { schema: { type: integer } }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     Error:
-      description: Demais erros, por exemplo invalid_request (400), cross_origin (403) e internal_error (500)
+      description: |
+        Demais erros: invalid_request (400, só JSON ilegível, UUID ou Idempotency-Key malformados),
+        cross_origin (403) e internal_error (500, resultado desconhecido).
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -629,7 +637,7 @@ components:
             - internal_error
         fields:
           type: object
-          description: Só em validation_failed; nome do campo e mensagem
+          description: Nome do campo e mensagem; em validation_failed e no not_found de depósito e transferência
           additionalProperties: { type: string }
         transaction_id:
           type: string

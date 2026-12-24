@@ -19,11 +19,11 @@ Versões consultadas em 24/12/2026 nos registros oficiais (go.dev, proxy.golang.
 |---|---|---|---|
 | `net/http` | Go | Gin, Echo, Chi | O roteador padrão já aceita método e parâmetros |
 | `oapi-codegen` + `runtime` | 2.9.0 · 1.10.0 | Tipos à mão | O compilador acusa quando o código diverge do contrato |
-| `pgx` | 5.13.0 | `database/sql`, GORM, sqlc | Precisamos de travas, savepoints e códigos de erro do PostgreSQL. ORM esconde isso. sqlc seria um segundo gerador para cerca de 30 consultas |
+| `pgx` | 5.13.0 | `database/sql`, GORM, sqlc | Precisamos de travas, parâmetros de sessão e códigos de erro do PostgreSQL. ORM esconde isso. sqlc seria um segundo gerador para cerca de 30 consultas |
 | `golang-migrate` | 4.20.1 | goose, Atlas | Já instalado na máquina, SQL puro |
 | `google/uuid` | 1.6.0 | | É o tipo que o `oapi-codegen` usa |
 | `x/crypto` (Argon2id) | 0.62.0 | bcrypt | Primeira opção da OWASP |
-| `x/time/rate` | 0.16.0 | Redis | Uma réplica, memória basta |
+| Contador próprio para o limite de tentativas | | `x/time/rate`, Redis | "5 falhas por minuto, zerando a cada minuto" é um mapa com trava. `x/time/rate` repõe aos poucos, outra regra. Uma réplica, memória basta |
 | Outbox próprio | | River 0.51.3, NATS 2.15.4 | River é bom, mas traz tabelas, líder e agendador para dois tipos de evento. NATS só se paga com consumidor externo |
 | `log/slog` | Go | zap, zerolog | Está na biblioteca padrão |
 

@@ -8,4 +8,4 @@
 
 **Alternativas.** Quem enviou estornar sozinho: permitiria pagar e tomar de volta. Quem enviou pedir e o outro aceitar: justo, mas acrescenta estado pendente, prazo e telas. Operador decidir: exige papéis de acesso e área administrativa. Deixar saldo negativo quando o valor foi gasto: contraria a regra de saldo.
 
-**Consequências.** Ninguém perde dinheiro contra a vontade. Quem enviou por engano depende da boa vontade do outro, como em uma transferência real já concluída.
+**Consequências.** O banco também confere que quem pede é quem recebeu; se a resposta à pergunta 2 for outra, essa conferência muda junto, por migração. Ninguém perde dinheiro contra a vontade. Quem enviou por engano depende da boa vontade do outro, como em uma transferência real já concluída.

@@ -39,7 +39,7 @@ erDiagram
     uuid initiated_by FK, UK
     uuid idempotency_key UK
     bytea request_hash
-    text trace_id
+    text trace_id "obrigatório"
     timestamptz created_at
   }
   ledger_entries {
@@ -55,7 +55,7 @@ erDiagram
     uuid transaction_id FK
     jsonb data
     text status "pending, delivered, dead"
-    int attempts
+    int attempts "contada antes de entregar"
     timestamptz next_attempt_at
   }
   notifications {

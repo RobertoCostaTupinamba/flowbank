@@ -58,7 +58,7 @@ CREATE TABLE transactions (
   initiated_by            uuid NOT NULL REFERENCES users,
   idempotency_key         uuid NOT NULL,
   request_hash            bytea NOT NULL CHECK (octet_length(request_hash) = 32),
-  trace_id                text,
+  trace_id                text NOT NULL CHECK (trace_id ~ '^[0-9a-f]{32}$'),
   created_at              timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT different_accounts CHECK (source_account_id <> destination_account_id),
   CONSTRAINT rejection_has_code CHECK ((status = 'rejected') = (rejection_code IS NOT NULL)),
@@ -101,8 +101,8 @@ DECLARE
   original transactions;
   total    int;
   matching int;
-  src_kind text;
-  dst_kind text;
+  src      accounts;
+  dst      accounts;
 BEGIN
   IF TG_TABLE_NAME = 'transactions' THEN
     t := NEW;
@@ -121,10 +121,15 @@ BEGIN
     RAISE EXCEPTION 'rejected transaction % has entries', t.id USING ERRCODE = 'integrity_constraint_violation';
   END IF;
 
-  SELECT kind INTO src_kind FROM accounts WHERE id = t.source_account_id;
-  SELECT kind INTO dst_kind FROM accounts WHERE id = t.destination_account_id;
-  IF dst_kind <> 'wallet' OR src_kind <> (CASE t.type WHEN 'deposit' THEN 'simulated_funding' ELSE 'wallet' END) THEN
+  SELECT * INTO src FROM accounts WHERE id = t.source_account_id;
+  SELECT * INTO dst FROM accounts WHERE id = t.destination_account_id;
+  IF dst.kind <> 'wallet' OR src.kind <> (CASE t.type WHEN 'deposit' THEN 'simulated_funding' ELSE 'wallet' END) THEN
     RAISE EXCEPTION 'transaction % uses the wrong kind of account', t.id USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+
+  -- Quem pede é o dono da carteira que paga; no depósito, o da carteira que recebe.
+  IF t.initiated_by <> (CASE t.type WHEN 'deposit' THEN dst.user_id ELSE src.user_id END) THEN
+    RAISE EXCEPTION 'transaction % was not initiated by the wallet owner', t.id USING ERRCODE = 'integrity_constraint_violation';
   END IF;
 
   IF t.type = 'reversal' THEN
@@ -162,7 +167,7 @@ CREATE TABLE outbox_events (
   traceparent     text,  -- contexto W3C, liga o trace do worker ao da requisição
   occurred_at     timestamptz NOT NULL DEFAULT clock_timestamp(),
   status          text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'dead')),
-  attempts        int NOT NULL DEFAULT 0,
+  attempts        int NOT NULL DEFAULT 0,  -- contada ao reservar o evento, antes de entregar
   next_attempt_at timestamptz NOT NULL DEFAULT now(),
   last_error      text,
   delivered_at    timestamptz,
@@ -207,7 +212,10 @@ CREATE INDEX reconciliation_findings_run ON reconciliation_findings (run_id);
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM flowbank_app;
 GRANT USAGE ON SCHEMA public TO flowbank_app;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO flowbank_app;
-GRANT INSERT ON users, transactions, notifications, reconciliation_runs, reconciliation_findings TO flowbank_app;
+GRANT INSERT ON users, notifications, reconciliation_runs, reconciliation_findings TO flowbank_app;
+-- Sem id nem created_at: a aplicação não escolhe a data de uma transação.
+GRANT INSERT (type, status, rejection_code, source_account_id, destination_account_id, amount_cents, description,
+              reverses_transaction_id, initiated_by, idempotency_key, request_hash, trace_id) ON transactions TO flowbank_app;
 GRANT INSERT, DELETE ON sessions TO flowbank_app;
 GRANT INSERT (user_id, name) ON accounts TO flowbank_app;
 -- SELECT ... FOR UPDATE exige UPDATE em ao menos uma coluna; name não afeta dinheiro.

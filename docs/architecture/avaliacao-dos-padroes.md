@@ -23,7 +23,7 @@ Cada item da seção Arquitetura dos [requisitos](../requirements.md), com a dec
 | Dead Letter Queue | **Adotado, sem fila à parte** | Situação `dead` na tabela de eventos, com alerta e comando para reprocessar |
 | Circuit breaker | **Recusado** | Não estava na lista, mas costuma vir junto. Não há serviço externo a proteger |
 | Reconciliação | **Adotado** | Confere o que os gatilhos garantem, por um caminho independente deles |
-| Auditoria e rastreabilidade | **Em parte** | O ledger imutável é a auditoria financeira. Login, saída e cadastro vão para o log estruturado. Recusada uma tabela de auditoria genérica |
+| Auditoria e rastreabilidade | **Em parte** | O ledger imutável é a auditoria financeira. Login, saída e cadastro vão para o log do container, que se perde com ele. Veja [o que é rastreável](suposicoes-riscos-perguntas.md#o-que-é-rastreável). Recusada uma tabela de auditoria genérica |
 | Autenticação e autorização | **Adotado, simples** | Sessão em cookie e filtro por dono em toda consulta. Recusados JWT, provedor externo e papéis de acesso. [ADR 009](adr/009-sessao-em-cookie.md) |
 | OpenTelemetry, Prometheus e Grafana | **Adotado, em um container opcional** | [ADR 011](adr/011-observabilidade.md) |
 | Cache (Redis) | **Recusado** | As leituras medidas levam milissegundos. Saldo em cache seria mais uma fonte de erro |
