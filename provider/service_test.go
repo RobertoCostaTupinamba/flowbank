@@ -661,12 +661,12 @@ func TestStaleQueue(t *testing.T) {
 	s.Restart(t)
 	s.ready(t)
 	began := time.Now()
-	got := s.wait(t, 1)
+	s.wait(t, 1)
 	if waited := time.Since(began); waited > 2*time.Second {
 		t.Errorf("the recent one waited %v", waited)
 	}
 	time.Sleep(time.Second)
-	if got = s.deliveries(); len(got) != 1 || got[0].id != "msg_recent" {
+	if got := s.deliveries(); len(got) != 1 || got[0].id != "msg_recent" {
 		t.Errorf("%d deliveries, first %q", len(got), got[0].id)
 	}
 	var untouched int
