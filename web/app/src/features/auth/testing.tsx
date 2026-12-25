@@ -23,12 +23,12 @@ export function setup() {
 export function open(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter(routes, { initialEntries: [path] })
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
-  return { client, router, user: userEvent.setup() }
+  return { client, router, unmount, user: userEvent.setup() }
 }
 
 // Resposta de erro no formato do contrato.
