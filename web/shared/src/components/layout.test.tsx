@@ -83,6 +83,26 @@ describe('menu só com teclado', () => {
   })
 })
 
+describe('histórico que só muda # ou ?', () => {
+  it.each(['/carteiras#conteudo', '/carteiras?pagina=2'])('de %s, o foco da lista fechada vai ao botão', async (entry) => {
+    const router = createMemoryRouter(
+      [{ element: <Layout name="FlowBank" links={links} />, children: [{ path: '*', element: <p>tela</p> }] }],
+      { initialEntries: ['/carteiras', entry] },
+    )
+    render(<RouterProvider router={router} />)
+    const user = userEvent.setup()
+    const button = screen.getByRole('button', { name: 'Menu' })
+    button.focus()
+    await user.keyboard(' ')
+    await user.tab()
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Carteiras' }))
+    await act(() => router.navigate(-1))
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button)
+  })
+})
+
 describe('título da aba', () => {
   it.each([
     [undefined, 'Visão geral · FlowBank'],

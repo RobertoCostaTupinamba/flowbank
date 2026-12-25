@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
 import { focusRing } from './Button'
 import { TitleSuffix } from './TitleSuffix'
@@ -31,6 +31,12 @@ export function Layout({
     setOpen(false)
   }
   const menuId = useId()
+  const list = useRef<HTMLUListElement>(null)
+  // A lista fecha e o caminho é o mesmo (link da própria tela, # ou ?): nada mais tira o foco de dentro
+  // dela. No computador ela não se esconde e o botão não existe, então o foco fica onde está.
+  useLayoutEffect(() => {
+    if (shownPath === pathname && list.current?.contains(document.activeElement)) menuButton.current?.focus()
+  }, [key, pathname])
   // Na troca de tela (não no carregamento), leva o foco ao conteúdo.
   useEffect(() => {
     // Se a tela nova já pôs o foco em um campo (autoFocus), ele fica lá.
@@ -70,17 +76,12 @@ export function Layout({
             </div>
             {links.length > 0 && (
               <nav aria-label="Principal">
-                <ul id={menuId} className={`mt-3 flex-col gap-1 sm:flex sm:flex-row sm:flex-wrap ${open ? 'flex' : 'hidden'}`}>
+                <ul ref={list} id={menuId} className={`mt-3 flex-col gap-1 sm:flex sm:flex-row sm:flex-wrap ${open ? 'flex' : 'hidden'}`}>
                   {links.map((link) => (
                     <li key={link.to}>
                       <NavLink
                         to={link.to}
                         end={link.to === '/'}
-                        // Na própria tela nada leva o foco embora, e o link some com o menu: volta ao botão.
-                        onClick={() => {
-                          if (link.to === pathname) menuButton.current?.focus()
-                          setOpen(false)
-                        }}
                         className={`flex min-h-11 items-center rounded-full px-3 font-medium hover:bg-brand-dark aria-[current=page]:bg-white aria-[current=page]:font-bold aria-[current=page]:text-brand-dark ${focusRing}`}
                       >
                         {link.label}

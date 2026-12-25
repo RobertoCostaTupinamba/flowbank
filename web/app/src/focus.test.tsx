@@ -55,13 +55,23 @@ it('atualiza as consultas de tela aos 15 s, no foco e na volta da aba, sem repet
   })
   expect(counts()).toEqual([3, 3, 1])
 
-  // Voltar pela aba dispara os dois eventos.
-  await step(() => {
+  // Voltar pela aba dispara os dois eventos, em tarefas distintas: a primeira resposta já chegou.
+  const visibility = vi.spyOn(document, 'visibilityState', 'get')
+  const show = (state: DocumentVisibilityState) => {
+    visibility.mockReturnValue(state)
     document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
-    window.dispatchEvent(new Event('focus'))
-  })
+  }
+  await step(() => show('hidden'))
+  await step(() => show('visible'))
+  await step(() => window.dispatchEvent(new Event('focus')))
   expect(counts()).toEqual([4, 4, 1])
 
+  // Saiu de novo sem ocultar a aba: o foco volta a atualizar.
+  await step(() => window.dispatchEvent(new Event('blur')))
+  await step(() => window.dispatchEvent(new Event('focus')))
+  expect(counts()).toEqual([5, 5, 1])
+
+  await step(() => window.dispatchEvent(new Event('offline')))
   await step(() => window.dispatchEvent(new Event('online')))
-  expect(calls.recipients).toBe(1)
+  expect(counts()).toEqual([6, 6, 1])
 })

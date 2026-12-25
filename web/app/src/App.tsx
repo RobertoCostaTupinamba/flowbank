@@ -9,11 +9,18 @@ import { routes } from './routes'
 export const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false } },
 })
-// O TanStack Query só ouve a aba; outra janela por cima não a oculta. Na volta da aba chegam os dois
-// eventos, e a consulta já em andamento é reaproveitada.
+// O TanStack Query só ouve a aba; outra janela por cima não a oculta. A volta da aba dispara os dois
+// eventos, com tempo para a primeira resposta chegar entre eles: só o primeiro conta, até sair de novo.
 focusManager.setEventListener((onFocus) => {
-  const listener = () => onFocus()
-  const events = ['focus', 'visibilitychange']
+  let returned = false
+  const listener = (event: Event) => {
+    if (event.type === 'blur' || document.visibilityState === 'hidden') returned = false
+    else if (!returned) {
+      returned = true
+      onFocus()
+    }
+  }
+  const events = ['focus', 'blur', 'visibilitychange']
   events.forEach((event) => window.addEventListener(event, listener))
   return () => events.forEach((event) => window.removeEventListener(event, listener))
 })
