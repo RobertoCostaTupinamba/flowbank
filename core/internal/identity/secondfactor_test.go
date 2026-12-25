@@ -347,6 +347,9 @@ func TestSecondFactor(t *testing.T) {
 		}
 		expires, err := time.Parse(time.RFC3339, a.body["expires_at"].(string)) //nolint:errcheck // outro tipo derruba o teste
 		must(t, err)
+		if expires.Location() != time.UTC {
+			t.Errorf("expires_at %v is not in UTC, like the other times of the contract", a.body["expires_at"])
+		}
 		if left := time.Until(expires); left < 9*time.Minute+50*time.Second || left > 10*time.Minute+5*time.Second {
 			t.Errorf("expires in %v, want 10 minutes", left)
 		}

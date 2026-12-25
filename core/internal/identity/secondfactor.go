@@ -221,6 +221,7 @@ func (a accounts) startSecondFactor(ctx context.Context, password string, typed 
 	} else {
 		err = save()
 	}
+	setup.ExpiresAt = setup.ExpiresAt.UTC()
 	return setup, err
 }
 

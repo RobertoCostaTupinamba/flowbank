@@ -127,8 +127,33 @@ func (w *world) waitForLocks(t *testing.T, n int) {
 	t.Fatalf("fewer than %d transactions are waiting", n)
 }
 
-// hold prende a linha da pessoa enquanto work roda e só a solta quando n transações esperam por alguma trava.
+// waitBehind espera n transações presas atrás da conexão holder, direto ou atrás de outra que espera por ela.
+func (w *world) waitBehind(t *testing.T, holder uint32, n int) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(3 * time.Millisecond) {
+		if w.behind(t, holder) >= n {
+			return
+		}
+	}
+	t.Errorf("fewer than %d transactions are waiting", n)
+}
+
+func (w *world) behind(t *testing.T, holder uint32) int {
+	t.Helper()
+	return one[int](t, w, `WITH RECURSIVE waiting AS (
+			SELECT pid FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid))
+			UNION SELECT a.pid FROM pg_stat_activity a JOIN waiting ON waiting.pid = ANY (pg_blocking_pids(a.pid)))
+		SELECT count(*) FROM waiting`, holder)
+}
+
+// hold prende a linha da pessoa enquanto work roda e só a solta quando n transações esperam por ela.
 func (w *world) hold(t *testing.T, who uuid.UUID, n int, work func()) {
+	t.Helper()
+	w.holdWhile(t, who, func(holder uint32) { w.waitBehind(t, holder, n) }, work)
+}
+
+// holdWhile prende a linha da pessoa até wait voltar, com work rodando. holder é a conexão que a prende.
+func (w *world) holdWhile(t *testing.T, who uuid.UUID, wait func(holder uint32), work func()) {
 	t.Helper()
 	tx, err := w.Owner.Begin(t.Context())
 	must(t, err)
@@ -138,15 +163,15 @@ func (w *world) hold(t *testing.T, who uuid.UUID, n int, work func()) {
 	go func() {
 		defer close(released)
 		defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
-		w.waitForLocks(t, n)
+		wait(tx.Conn().PgConn().PID())
 	}()
 	work()
 	<-released
 }
 
 // park segura quem for conferir a senha de email vindo de ip: ele já leu a senha gravada e para ao somar a tentativa.
-// A volta o solta.
-func (w *world) park(t *testing.T, audience, ip, email string) (release func()) {
+// waiting espera ele chegar lá, e release o solta.
+func (w *world) park(t *testing.T, audience, ip, email string) (waiting, release func()) {
 	t.Helper()
 	tx, err := w.Owner.Begin(t.Context())
 	must(t, err)
@@ -154,7 +179,7 @@ func (w *world) park(t *testing.T, audience, ip, email string) (release func()) 
 	must(t, err)
 	release = sync.OnceFunc(func() { _ = tx.Rollback(context.Background()) })
 	t.Cleanup(release)
-	return release
+	return func() { w.waitBehind(t, tx.Conn().PgConn().PID(), 1) }, release
 }
 
 // fullSession abre a sessão completa que só o código do aplicativo daria, com o código aceito há age.
@@ -275,6 +300,22 @@ func (a answer) want(t *testing.T, status int, code string) answer {
 func (b *browser) alive(t *testing.T) bool {
 	t.Helper()
 	return b.do(t, http.MethodGet, "/me", nil).status == http.StatusOK
+}
+
+// lanes devolve como rodar subtestes, 4 de cada vez, cada um com dois endereços só dele, e como esperar por todos.
+func lanes(t *testing.T) (run func(name string, test func(t *testing.T, here, away string)), wait func()) {
+	t.Helper()
+	var all sync.WaitGroup
+	free, n := make(chan struct{}, 4), 0
+	return func(name string, test func(t *testing.T, here, away string)) {
+		n++
+		here, away := fmt.Sprintf("10.12.1.%d", n), fmt.Sprintf("10.12.2.%d", n)
+		free <- struct{}{}
+		all.Go(func() {
+			defer func() { <-free }()
+			t.Run(name, func(t *testing.T) { test(t, here, away) })
+		})
+	}, all.Wait
 }
 
 // together faz n chamadas ao mesmo tempo.
