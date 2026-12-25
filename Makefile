@@ -8,7 +8,7 @@ secrets: ## cria secrets/ com valores novos; recusa se ela já existir
 	@test "$$(id -u)" -ne 0 || { echo "make secrets: rode com o seu usuário, não com o root; os containers usam o mesmo" >&2; exit 1; }
 	@test -z "$$(tail -c 1 .env 2>/dev/null)" || echo >> .env # sem a quebra de linha, a próxima se juntaria à última
 	@grep -qs '^FLOWBANK_UID=' .env || { printf 'FLOWBANK_UID=%s\n' "$$(id -u)" >> .env; echo "make secrets: FLOWBANK_UID gravado no .env"; }
-	@! grep -q '^FLOWBANK_UID=0*$$' .env || { echo "make secrets: FLOWBANK_UID no .env está vazio ou é 0; ponha $$(id -u)" >&2; exit 1; }
+	@! grep '^FLOWBANK_UID=' .env | grep -qvE '^FLOWBANK_UID=[1-9][0-9]*[[:space:]]*$$' || { echo "make secrets: FLOWBANK_UID no .env tem de ser só um número, sem aspas, e nunca 0; ponha $$(id -u)" >&2; exit 1; }
 	@go run ./deploy/secrets
 
 generate: ## refaz o código a partir dos contratos

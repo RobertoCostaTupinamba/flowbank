@@ -25,6 +25,16 @@ each() { docker inspect -f "$2" "$(id "$1")"; }
 status() { curl -s -o /dev/null --max-time 5 -w '%{http_code}' "$@" || true; }
 core_sql() { docker compose exec -T postgres-core psql -U postgres -Atq -v ON_ERROR_STOP=1 flowbank -c "$1"; }
 ((uid)) || fail "FLOWBANK_UID=0 no .env: os containers rodariam como root. Ponha o número do dono de secrets/, que id -u mostra"
+# Roda o comando com prazo, em segundos, e em um grupo de processos só dele: um Ctrl+C não o alcança, e o prazo encerra todos.
+within() {
+  local limit=$((SECONDS + $1)) pid; shift
+  set -m; "$@" & pid=$!; set +m
+  while kill -0 "$pid" 2>/dev/null; do
+    if ((SECONDS >= limit)); then kill -9 -- "-$pid"; wait "$pid" 2>/dev/null || true; return 124; fi
+    sleep 0.1
+  done
+  wait "$pid"
+}
 until_is() { # descrição, valor, segundos, comando...
   local what=$1 want=$2 limit=$((SECONDS + $3)) got; shift 3
   while got=$("$@" 2>/dev/null || true); [[ $got != "$want" ]]; do
@@ -83,8 +93,9 @@ files() {
 
 # Containers de fora em execução, com o horário de início.
 foreign() {
-  local c
-  for c in $(docker ps -q); do
+  local c all
+  all=$(docker ps -q) || return
+  for c in $all; do
     docker inspect -f '{{if ne (index .Config.Labels "com.docker.compose.project") "'"$project"'"}}{{.Name}} {{.State.StartedAt}}{{end}}' "$c" 2>/dev/null || true
   done | grep . | sort || true
 }
@@ -103,34 +114,51 @@ hour_ago=$(date -u -v-1H +%FT%T 2>/dev/null || date -u -d '1 hour ago' +%FT%T) #
 foreign > "$work/before"
 echo "  containers de fora em execução: $(grep -c . "$work/before" || true)"
 
+diagnose() { docker compose ps -a; docker compose logs --tail 15; }
+clean() {
+  docker stop -t 10 "$project-hoarder" "$project-intruder" || true # fecham as próprias conexões
+  docker rm -f "$project-intruder" "$project-outside" "$project-hoarder" || true
+  docker network rm "$project-outside" || true
+  docker compose down -v --rmi local --remove-orphans
+}
+leftovers() {
+  docker ps -a --filter "name=^/$project-" --format 'container {{.Names}}' || return
+  docker volume ls --filter "name=^${project}_" --format 'volume {{.Name}}' || return
+  docker network ls --filter "name=^$project[-_]" --format 'rede {{.Name}}' || return
+  docker images --filter "reference=$project-*" --format 'imagem {{.Repository}}'
+}
 finish() {
-  local code=$? name since
+  local code=$? name since patience=${SMOKE_PATIENCE:-120} new=0 # se o Docker travar, a limpeza desiste em vez de esperar
   trap - EXIT
   trap '' INT TERM
-  if ((code)); then
-    docker compose ps -a >&2 || true
-    docker compose logs --tail 15 >&2 || true
-  fi
+  if ((code)); then within $((patience / 6)) diagnose >&2 || true; fi
   step "Fim: apaga só o projeto $project"
-  set -m # em um grupo de processos só dela: o Compose cancelaria a limpeza em um segundo Ctrl+C, mesmo com o trap
-  {
-    docker rm -f "$project-intruder" "$project-outside" "$project-hoarder" || true
-    docker network rm "$project-outside" || true
-    docker compose down -v --rmi local --remove-orphans
-  } >/dev/null 2>&1 &
-  wait $! || { echo "FALHOU: não consegui apagar o projeto $project" >&2; code=1; }
-  set +m
-  foreign > "$work/after"
-  while read -r name since; do
-    if grep -qxF "$name $since" "$work/after"; then continue; fi
-    if [[ $since < $hour_ago ]]; then
-      echo "FALHOU: container de fora parou ou reiniciou durante a prova: $name $since" >&2; code=1
-    else
-      echo "  aviso: container de fora, criado há pouco, parou ou reiniciou durante a prova: $name $since"
-    fi
-  done < "$work/before"
+  within "$patience" clean >/dev/null 2>&1 || {
+    if (($? == 124)); then echo "FALHOU: a limpeza passou de $patience s, e o Docker pode estar travado" >&2; else echo "FALHOU: a limpeza deu erro" >&2; fi
+    code=1
+  }
+  if within $((patience / 6)) leftovers > "$work/left" 2>/dev/null; then
+    if [[ -s $work/left ]]; then echo "FALHOU: sobraram, e são desta prova:" >&2; sed 's/^/  /' "$work/left" >&2; code=1; fi
+  else
+    echo "FALHOU: não deu para conferir o que sobrou. Quando o Docker responder, procure por $project em docker ps -a, volume ls, network ls e images" >&2; code=1
+  fi
+  if within $((patience / 6)) foreign > "$work/after"; then
+    while read -r name since; do
+      if [[ ! $since < $hour_ago ]]; then new=$((new + 1)); fi
+      if grep -qxF "$name $since" "$work/after"; then continue; fi
+      if [[ $since < $hour_ago ]]; then
+        echo "FALHOU: container de fora parou ou reiniciou durante a prova: $name $since" >&2; code=1
+      else
+        echo "  aviso: container de fora, iniciado há pouco, parou ou reiniciou durante a prova: $name $since"
+      fi
+    done < "$work/before"
+    echo "  containers de fora conferidos: $(($(grep -c . "$work/before" || true) - new))"
+    if ((new)); then printf '\n  ATENÇÃO: %s containers de fora tinham menos de uma hora e NÃO contaram. Leia os avisos acima, se houver.\n\n' "$new"; fi
+  else
+    echo "FALHOU: não deu para conferir os containers de fora" >&2; code=1
+  fi
   rm -rf "$work"
-  if ((code)); then echo "make smoke: FALHOU" >&2; else echo "  ok  containers de fora de pé há mais de uma hora: mesmos horários de início"; echo "make smoke: tudo certo em ${SECONDS}s"; fi
+  if ((code)); then echo "make smoke: FALHOU" >&2; else echo "make smoke: tudo certo em ${SECONDS}s"; fi
   exit "$code"
 }
 trap finish EXIT
@@ -168,6 +196,8 @@ same "quatro redes internas e isoladas, e só publish com saída" "audit-db true
 docker network create "$project-outside" >/dev/null
 docker run -d --rm --name "$project-outside" --network "$project-outside" --user "$uid:$uid" --cap-drop ALL -p 127.0.0.1::18999 "$probe_image" \
   perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(LocalPort => 18999, Listen => 64) or die; while (1) { $s->accept }' >/dev/null
+# O nome do computador só existe no Docker Desktop. Fora dele, uma porta aberta só em 127.0.0.1 não é alcançada por container nenhum.
+desktop=$(docker info -f '{{.OperatingSystem}}' | grep 'Docker Desktop' || true)
 # Rede, endereço e porta de quem escuta, para tentar a partir de cada um.
 listens() { docker inspect -f '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{$v.IPAddress}}{{println}}{{end}}' "$1" | grep . | sed "s/^${project}_//; s/\$/ $2/"; }
 {
@@ -175,8 +205,8 @@ listens() { docker inspect -f '{{range $n, $v := .NetworkSettings.Networks}}{{$n
     listens "$(id "${pair%:*}")" "${pair#*:}"
   done
   for target in 18080 18081 18090; do listens "$(id gate)" $target | sed 's/^[^ ]*/gate/'; done
-  listens "$project-outside" 18999 | sed 's/^[^ ]*/fora/'
-  echo "fora host.docker.internal $(docker port "$project-outside" 18999 | sed 's/.*://')"
+  listens "$project-outside" 18999 | sed 's/^[^ ]*/alheio/'
+  if [[ -n $desktop ]]; then echo "computador host.docker.internal $(docker port "$project-outside" 18999 | sed 's/.*://')"; fi
 } > "$work/targets"
 # Dentro da rede e dos processos do container: quem é o processo 1 e que endereços respondem.
 cat > "$work/probe" <<'P'
@@ -195,7 +225,7 @@ wait
 for s in $services; do
   reach=$(sed 1d "$work/seen-$s" | LC_ALL=C sort -u | xargs)
   case $s in
-    gate) want="core-db fora gate partner saída" ;; # prova também que os alvos de fora respondem
+    gate) want="alheio ${desktop:+computador }core-db gate partner saída" ;; # prova também que cada alvo de fora responde
     *) want=$(field "$s" 1) ;;
   esac
   same "$s: usuário, capacidades, sem novos privilégios e redes que alcança" "$uid 0000000000000000 1 $want" "$(head -1 "$work/seen-$s")$reach"
@@ -235,9 +265,15 @@ count=$(patterns | grep -c .)
 ((count == 29)) || fail "$count segredos para procurar, e são 29"
 hide() { LC_ALL=C grep -acFf <(patterns | grep .) || true; }
 same "a busca por segredos encontra um que está lá" 1 "$(cat secrets/db_core_api | hide)"
-# shellcheck disable=SC2046
+# Cada saída do Docker passa por um arquivo: em um pipe, um comando que falha daria texto vazio, e nada seria encontrado nele.
+all=$(docker compose ps -aq)
+# shellcheck disable=SC2086
+docker inspect $all > "$work/described"
+# shellcheck disable=SC2086
+docker inspect -f '{{.Image}}' $all | sort -u > "$work/images"
+while read -r image; do docker history --no-trunc "$image" >> "$work/described"; done < "$work/images"
 same "nenhum dos $count segredos em docker inspect nem nos comandos que fizeram as imagens" 0 \
-  "$({ docker inspect $(docker compose ps -aq); for i in $(docker inspect -f '{{.Image}}' $(docker compose ps -aq) | sort -u); do docker history --no-trunc "$i"; done; } | hide)"
+  "$(hide < "$work/described")"
 for s in $services $once; do
   case $s in postgres-*) continue ;; esac # imagem oficial, fixada pelo resumo
   docker export -o "$work/export" "$(id "$s")" # sem o conteúdo do que é montado
@@ -245,13 +281,23 @@ for s in $services $once; do
     tar tf "$work/export" | grep -vE '/$|^(\.dockerenv|dev/console|etc/(hostname|hosts|mtab|resolv\.conf))$' |
       sed -E 's:^(web/assets/.*)-[A-Za-z0-9_-]{8}\.(js|css|svg)$:\1.\2:' | LC_ALL=C sort | xargs) $(hide < "$work/export")"
 done
-clean_log() { same "nenhum dos $count segredos no log $1" 0 "$(docker compose logs 2>&1 | hide)"; }
+clean_log() { # um por um, com docker logs: docker compose logs omite a última linha se ela não termina
+  local s
+  : > "$work/logs"
+  for s in $services $once; do
+    docker logs "$(id "$s")" > "$work/log" 2>&1 || fail "não consegui ler o log de $s"
+    [[ -s $work/log || $s == *-migrate ]] || fail "o log de $s está vazio" # as migrações só escrevem se falham
+    cat "$work/log" >> "$work/logs"
+  done
+  same "nenhum dos $count segredos no log $1" 0 "$(hide < "$work/logs")"
+}
 
+used() { docker stats --no-stream --format '{{.MemUsage}}' "$(id "$1")" | awk '{ n = $1 + 0; if ($1 ~ /GiB/) n *= 1024; if ($1 ~ /KiB/) n /= 1024; printf "%d", n + 0.5 }'; }
 memory() {
   local s used total=0
   printf '  %-15s %9s %9s %9s\n' "$1" medida esperada limite
   for s in $services; do
-    used=$(docker stats --no-stream --format '{{.MemUsage}}' "$(id "$s")" | awk '{ n = $1 + 0; if ($1 ~ /GiB/) n *= 1024; if ($1 ~ /KiB/) n /= 1024; printf "%d", n + 0.5 }')
+    used=$(used "$s")
     total=$((total + used))
     printf '  %-15s %6s MB %6s MB %6s MB\n' "$s" "$used" "$(field "$s" 2)" "$(field "$s" 3)"
   done
@@ -293,35 +339,51 @@ wait "$lock" || true
 until_is "o core volta depois do aperto" "200 200 200 200" 15 ready
 
 step "Conexões que pedem muito e não leem"
-docker run -d --rm --name "$project-hoarder" --network "${project}_publish" --user "$uid:$uid" --cap-drop ALL "$probe_image" perl -MIO::Socket::INET -e '
-  for my $port (18080, 18081, 18090) { for (1 .. 200) {
+# Dentro da regra de carga de etapas.md: 70 por porta, até 256 KB enviados em cada uma, menos de 20 s, e fecha tudo antes de sair.
+script() { curl -s --max-time 5 "$1/" | grep -o '/assets/[^"]*\.js'; }
+answers() { within 5 docker ps >/dev/null || fail "docker ps deu erro ou passou de 5 s: pare a carga nesta máquina e não repita a prova"; }
+answers
+docker run -d --name "$project-hoarder" --network "${project}_publish" --user "$uid:$uid" --cap-drop ALL "$probe_image" perl -MSocket -MIO::Socket::INET -MIO::Select -e '
+  $SIG{TERM} = sub { exit 1 }; $SIG{PIPE} = "IGNORE"; $| = 1;
+  my (@open, %sent, %all, %port, %full);
+  for my $port (18080, 18081, 18090) { my $all = substr("GET @{[shift]} HTTP/1.1\r\nHost: x\r\n\r\n" x 9000, 0, 256 << 10); for (1 .. 70) {
     my $s = IO::Socket::INET->new(PeerAddr => "gate.publish", PeerPort => $port, Timeout => 3) or next;
-    print $s "GET $ARGV[0] HTTP/1.1\r\nHost: x\r\n\r\n" x 20; push @open, $s } }
-  $| = 1; print scalar(@open), "\n"; sleep 60' "$(curl -s "$app/" | grep -o '/assets/[^"]*\.js')" >/dev/null
-opened() { docker logs "$project-hoarder"; }
-until_is "600 conexões abertas" 600 20 opened
-sleep 2 # sem o limite, o gate morria no primeiro segundo
-same "o gate não passou da memória nem reiniciou" "0 true" "$(each gate '{{.RestartCount}} {{.State.Running}}')"
-docker rm -f "$project-hoarder" >/dev/null
-until_is "tudo atende depois" "200 200 200 200" 20 ready
+    setsockopt($s, SOL_SOCKET, $_, 16 << 10) for SO_SNDBUF, SO_RCVBUF;
+    $s->blocking(0); push @open, $s; $sent{$s} = 0; $all{$s} = $all; $port{$s} = $port } }
+  my $writing = IO::Select->new(@open);
+  for (my $end = time + 5; time < $end && $writing->count;) { for my $s ($writing->can_write(1)) {
+    my $n = syswrite($s, $all{$s}, 8192, $sent{$s}); $sent{$s} += $n // 0;
+    $writing->remove($s) if $sent{$s} >= length $all{$s} || (!defined $n && !$!{EAGAIN}) } } # enviou tudo, ou caiu
+  $full{$port{$_}}++ for $writing->handles;
+  print STDERR "sem espaço para enviar no provider: ", $full{18090} // 0, "\n";
+  print scalar(@open), " abertas; sem espaço para enviar: $full{18080} no cliente, $full{18081} no administrador\n";
+  sleep 6; close $_ for @open' "$(script "$app")" "$(script "$admin")" / >/dev/null
+opened() { docker logs "$project-hoarder"; } # só a saída normal
+# As respostas do provedor são curtas demais para encher também a ida dele.
+until_is "70 conexões por porta, nas aplicações cheias também na ida" "210 abertas; sem espaço para enviar: 70 no cliente, 70 no administrador" 25 opened
+opened 2>&1 >/dev/null | sed 's/^/  /'
+answers
+echo "  gate com elas abertas: $(used gate) MB de 64"
+same "o gate não reiniciou nem foi morto" "0 true" "$(each gate '{{.RestartCount}} {{.State.Running}}')"
+same "quem abriu as conexões fechou todas e terminou" 0 "$(docker wait "$project-hoarder")"
+docker rm "$project-hoarder" >/dev/null
+answers
+until_is "tudo atende depois" "200 200 200 200" 25 ready
 
 step "Conexões esgotadas, como em operacao.md"
+# Os mesmos dois comandos de lá, sem exec no banco.
 docker run -d --rm --name "$project-intruder" --network "${project}_core-db" --user "$uid:$uid" --cap-drop ALL "$probe_image" bash -c '
   for n in 11 12 13 14 15; do
     eval "exec $n<>/dev/tcp/postgres-core/5432"
     printf "\0\0\0\051\0\003\0\0user\0core_api\0database\0flowbank\0\0" >&$n
   done
-  sleep 20' >/dev/null
-stuck() {
-  docker compose exec -T postgres-core bash -c "cat /proc/[0-9]*/cmdline | tr '\0' '\n' |
-    grep -oP '[0-9.]+(?=\([0-9]+\) authentication)' | sort | uniq -c" | xargs
-}
+  trap exit TERM; sleep 20 & wait' >/dev/null
+stuck() { docker compose top postgres-core | grep -oE '[0-9.]+\([0-9]+\) authentication' | cut -d'(' -f1 | sort | uniq -c | xargs; }
 intruder=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$project-intruder")
 until_is "o primeiro comando conta as conexões paradas e diz o endereço" "5 $intruder" 8 stuck
-found=$(docker compose exec -T postgres-core getent hosts "$intruder")
-[[ $found == *"$project-intruder"* ]] || fail "getent não disse de quem é o endereço: $found"
-echo "  ok  o segundo comando diz de que container é o endereço"
-docker stop -t 1 "$project-intruder" >/dev/null
+same "o segundo comando diz de que container é o endereço" "$project-intruder" \
+  "$(docker network inspect "${project}_core-db" --format '{{range .Containers}}{{.IPv4Address}} {{.Name}}{{println}}{{end}}' | sed -n "s:^$intruder/[0-9]* ::p")"
+docker stop -t 5 "$project-intruder" >/dev/null
 until_is "parar o container solta as conexões na hora" "" 5 stuck
 same "o core continuou atendendo" "200 200 200 200" "$(ready)"
 
@@ -330,7 +392,8 @@ memory "depois do uso"
 
 step "Nada escrito fora dos volumes"
 for s in $services; do
-  same "$s" "" "$(docker diff "$(id "$s")" | grep -vE ' /(run|run/secrets.*|data|etc|etc/nats.*|docker-entrypoint-initdb.d.*|tmp|var|var/run.*|run/postgresql|var/lib|var/lib/postgresql)$' || true)"
+  docker diff "$(id "$s")" > "$work/diff"
+  same "$s" "" "$(grep -vE ' /(run|run/secrets.*|data|etc|etc/nats.*|docker-entrypoint-initdb.d.*|tmp|var|var/run.*|run/postgresql|var/lib|var/lib/postgresql)$' "$work/diff" || true)"
 done
 
 step "Parar, apagar os containers e subir de novo"
