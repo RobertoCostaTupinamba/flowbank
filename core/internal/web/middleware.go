@@ -9,7 +9,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,8 +46,28 @@ func Handler(audience string, api http.Handler, static fs.FS, pool *pgxpool.Pool
 	mux.Handle("/", serveStatic(static))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", contentPolicy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.ContentLength != 0 {
+			// O servidor só manda a resposta depois de ler o corpo, e por isso a leitura também tem prazo. Vence logo
+			// depois do outro, para o motivo ser sempre o mesmo, e o servidor o desfaz no fim do corpo. Sem corpo,
+			// ficaria valendo e cancelaria o pedido.
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestTimeout + 100*time.Millisecond))
+		}
+		if !canonical(r.URL.EscapedPath()) {
+			NotFound(w, r)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// canonical diz se o ServeMux atenderia o caminho como está. Os outros ele redireciona, com uma página HTML.
+func canonical(p string) bool {
+	clean := path.Clean("/" + p)
+	if clean != "/" && strings.HasSuffix(p, "/") {
+		clean += "/"
+	}
+	return p == clean && p != "/v1"
 }
 
 // finish cuida da resposta depois que o tratador terminou, entrou em pânico ou perdeu o prazo.
@@ -75,6 +97,10 @@ func (w *response) WriteHeader(status int) {
 	}
 	if status == http.StatusServiceUnavailable && w.Header().Get("Content-Type") == "" { // só o TimeoutHandler não diz o tipo
 		w.timedOut = true
+		if w.r.Context().Err() != nil { // quem chamou foi embora: ninguém vê a resposta, e não é lentidão
+			errUnavailable.write(w.ResponseWriter, w.r)
+			return
+		}
 		WriteError(w.ResponseWriter, w.r, fmt.Errorf("%w: requisição sem resposta em %v", db.ErrUnavailable, requestTimeout))
 		return
 	}
