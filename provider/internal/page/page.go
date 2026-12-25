@@ -74,8 +74,9 @@ func New(store charges.Store) http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-store")
-		// Não no-referrer: com ele o navegador manda "Origin: null" no formulário, e a conferência de origem o recusaria.
-		h.Set("Referrer-Policy", "same-origin")
+		// origin: o Referer não leva o token, que está no caminho. Com no-referrer, o navegador mandaria "Origin: null" no
+		// formulário, e a conferência de origem o recusaria.
+		h.Set("Referrer-Policy", "origin")
 		protected.ServeHTTP(w, r)
 	})
 }
