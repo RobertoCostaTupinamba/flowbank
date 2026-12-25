@@ -30,6 +30,7 @@ type Server struct {
 	address   string // não muda quando o broker volta em outra porta
 	ca        []byte
 	generated string // a pasta secrets/ de make secrets
+	files     map[string][]byte
 	container *testcontainers.DockerContainer
 	target    atomic.Value
 	muted     sync.Map // *atomic.Bool por endereço de quem conectou
@@ -56,15 +57,25 @@ func Start(t *testing.T, confFile string) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var files []testcontainers.ContainerFile
-	for path, content := range map[string][]byte{
+	s.files = map[string][]byte{
 		"/etc/nats/nats.conf":          conf,
 		"/run/secrets/nats_nkeys.conf": keys,
 		"/run/secrets/nats.crt":        cert,
 		"/run/secrets/nats.key":        key,
-	} {
+	}
+	s.launch(t)
+	s.address = s.proxy(t)
+	return s
+}
+
+// launch cria um container novo, sem dados.
+func (s *Server) launch(t *testing.T) {
+	t.Helper()
+	var files []testcontainers.ContainerFile
+	for path, content := range s.files {
 		files = append(files, testcontainers.ContainerFile{Reader: bytes.NewReader(content), ContainerFilePath: path, FileMode: 0o400})
 	}
+	var err error
 	s.container, err = testcontainers.Run(t.Context(), image,
 		testcontainers.WithFiles(files...),
 		testcontainers.WithCmd("--config", "/etc/nats/nats.conf"),
@@ -75,8 +86,6 @@ func Start(t *testing.T, confFile string) *Server {
 		t.Fatal(err)
 	}
 	s.follow(t)
-	s.address = s.proxy(t)
-	return s
 }
 
 // generate roda o programa de make secrets em uma pasta temporária.
@@ -212,6 +221,15 @@ func (s *Server) Resume(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.follow(t)
+}
+
+// Wipe perde o volume: o broker volta vazio, sem fluxos, no mesmo endereço e com as mesmas chaves.
+func (s *Server) Wipe(t *testing.T) {
+	t.Helper()
+	if err := s.container.Terminate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.launch(t)
 }
 
 // Logs devolve o que o broker escreveu.

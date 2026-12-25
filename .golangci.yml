@@ -4,12 +4,32 @@ linters:
   default: standard
   enable:
     - bodyclose
+    - depguard
     - errorlint
     - gosec
     - noctx
     - rowserrcheck
     - sqlclosecheck
   settings:
+    # Basta a importação direta: quem a repassasse ao produto também não é ferramenta de teste, e cairia nesta regra.
+    depguard:
+      rules:
+        test-tools:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+            - "!**/pkg/testkit/*.go"
+            - "!**/core/internal/coretest/*.go"
+            - "!**/core/internal/ledger/ledgertest/*.go"
+            - "!**/internal/pgtest/*.go"
+            - "!**/internal/natstest/*.go"
+          deny:
+            - {pkg: flowbank/pkg/testkit, desc: só testes o usam}
+            - {pkg: flowbank/core/internal/coretest, desc: só testes o usam}
+            - {pkg: flowbank/core/internal/ledger/ledgertest, desc: "só testes o usam; o Fake move dinheiro sem conferir nada"}
+            - {pkg: flowbank/internal/pgtest, desc: só testes o usam}
+            - {pkg: flowbank/internal/natstest, desc: só testes o usam}
     errcheck:
       check-type-assertions: true
   exclusions:
