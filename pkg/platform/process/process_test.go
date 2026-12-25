@@ -48,7 +48,7 @@ func TestAddresses(t *testing.T) {
 
 // Quem põe um endereço completo na variável põe junto a senha.
 func TestErrorsDoNotRepeatAPassword(t *testing.T) {
-	const value = "postgres://core_api:hunter2@db/flowbank."
+	const value = "postgres://core_api:hunter2@db/flowbank." //nolint:gosec // só existe no teste
 	for name, read := range map[string]func() (string, error){
 		"listen": func() (string, error) { return ListenAddr("SOME_ADDR", "x:1") },
 		"listen, with a port": func() (string, error) {
