@@ -134,6 +134,13 @@ func TestDB(t *testing.T) {
 				var n int
 				return p.QueryRow(ctx, "SELECT $1::text", email).Scan(&n)
 			}, ""},
+			"refused by pgx in a COPY": {func() error { // o servidor o devolve como 57014
+				_, err := p.CopyFrom(ctx, pgx.Identifier{"marks"}, []string{"id"}, pgx.CopyFromRows([][]any{{email}}))
+				return err
+			}, ""},
+			"refused by pgx in the simple protocol": {func() error {
+				return exec("SELECT $1", pgx.QueryExecModeSimpleProtocol, struct{ Email string }{email})
+			}, ""},
 			"unique violation": {func() error {
 				return errors.Join(exec("CREATE TEMP TABLE people (email text UNIQUE)"),
 					exec("INSERT INTO people VALUES ($1)", email), exec("INSERT INTO people VALUES ($1)", email))
