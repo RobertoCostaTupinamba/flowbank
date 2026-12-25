@@ -151,6 +151,15 @@ func TestSwallowCommitGivesUp(t *testing.T) {
 // Regra 10: a transação é gravada e quem pediu não fica sabendo, sem que o código testado ajude.
 func TestSwallowCommit(t *testing.T) {
 	pg := testkit.Postgres(t, "core")
+	// Só o dono pode usar travas consultivas: o papel do produto que grava não precisa delas para o COMMIT ser segurado.
+	_, err := pg.Connect(t, "postgres").Exec(t.Context(), `DO $$ DECLARE f regprocedure; BEGIN
+		FOR f IN SELECT oid FROM pg_proc WHERE proname ~ '^pg_(try_)?advisory_' LOOP
+			EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
+			EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO core_owner', f);
+		END LOOP; END $$`)
+	if err != nil {
+		t.Fatal(err)
+	}
 	user, wallets := customer(t, pg, "ana@example.com")
 	proxy := testkit.Proxy(t, pg.Addr())
 	api := pg.Pool(t, db.Config{Role: "core_api", Host: proxy.Addr()})

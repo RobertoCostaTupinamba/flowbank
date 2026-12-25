@@ -182,7 +182,8 @@ func (pg *PG) SwallowCommit(t *testing.T, proxy *Relay, table string) (swallowed
 	ctx := t.Context()
 	_, err := pg.Owner.Exec(ctx, fmt.Sprintf(`
 		SET LOCAL lock_timeout = '5s';
-		CREATE OR REPLACE FUNCTION testkit_hold_commit() RETURNS trigger LANGUAGE plpgsql AS
+		CREATE OR REPLACE FUNCTION testkit_hold_commit() RETURNS trigger
+			LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS
 			$$ BEGIN PERFORM pg_advisory_xact_lock_shared(%[2]d, 0); RETURN NULL; END $$;
 		DROP TRIGGER IF EXISTS testkit_hold_commit ON %[1]s;
 		CREATE CONSTRAINT TRIGGER testkit_hold_commit AFTER INSERT OR UPDATE ON %[1]s
