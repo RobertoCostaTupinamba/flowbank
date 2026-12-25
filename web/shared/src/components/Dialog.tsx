@@ -33,6 +33,8 @@ export function Dialog({
       ref={ref}
       aria-labelledby={titleId}
       onCancel={(event) => {
+        // No segundo Esc o cancel não pode ser impedido e o close vem em seguida: onClose fica para lá.
+        if (!event.cancelable) return
         event.preventDefault()
         onClose()
       }}

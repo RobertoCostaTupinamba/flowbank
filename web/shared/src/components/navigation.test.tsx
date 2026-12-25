@@ -16,6 +16,8 @@ const router = (path: string) =>
         errorElement: <ErrorScreen />,
         children: [
           { path: '/', element: <p>início</p> },
+          // eslint-disable-next-line jsx-a11y/no-autofocus
+          { path: '/codigo', element: <input aria-label="Código" autoFocus /> },
           { path: '/quebra', element: <Broken /> },
           { path: '*', element: <NotFoundScreen /> },
         ],
@@ -35,6 +37,15 @@ describe('troca de tela', () => {
     screen.getByRole('button', { name: 'Sair' }).focus()
     await act(() => r.navigate('/outra'))
     expect(document.activeElement).toBe(screen.getByRole('main'))
+  })
+})
+
+describe('troca de tela com campo em foco', () => {
+  it('não tira o foco de um campo com autoFocus', async () => {
+    const r = router('/')
+    render(<RouterProvider router={r} />)
+    await act(() => r.navigate('/codigo'))
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Código' }))
   })
 })
 

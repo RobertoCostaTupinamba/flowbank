@@ -18,7 +18,9 @@ export function Layout({
   const main = useRef<HTMLElement>(null)
   // Na troca de tela (não no carregamento), leva o foco ao conteúdo.
   useEffect(() => {
-    if (shownPath !== undefined && shownPath !== pathname) main.current?.focus()
+    // Se a tela nova já pôs o foco em um campo (autoFocus), ele fica lá.
+    if (shownPath !== undefined && shownPath !== pathname && !main.current?.contains(document.activeElement))
+      main.current?.focus()
     shownPath = pathname
   }, [pathname])
   return (

@@ -165,6 +165,19 @@ describe('Dialog que a tela não quer fechar', () => {
     expect(dialog.open).toBe(true)
   })
 
+  it('no segundo Esc, que o navegador não deixa impedir, chama onClose uma vez só', () => {
+    const onClose = vi.fn()
+    render(view(true, onClose))
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog')
+    act(() => {
+      fireEvent(dialog, new Event('cancel', { cancelable: false }))
+      dialog.open = false
+      dialog.dispatchEvent(new Event('close'))
+    })
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(dialog.open).toBe(true)
+  })
+
   it('reabre se o navegador fechar mesmo assim e a tela mantiver aberto', () => {
     render(view(true, vi.fn()))
     const dialog = screen.getByRole<HTMLDialogElement>('dialog')

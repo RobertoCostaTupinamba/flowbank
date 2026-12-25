@@ -40,6 +40,8 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
 
   async function send(event: FormEvent) {
     event.preventDefault()
+    // O submit do React sobe até um <form> de fora, que é o da operação.
+    event.stopPropagation()
     if (!ready || inFlight.current) return
     inFlight.current = true
     setSending(true)
