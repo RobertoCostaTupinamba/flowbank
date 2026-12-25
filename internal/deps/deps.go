@@ -5,7 +5,6 @@ package deps
 import (
 	_ "github.com/exaring/otelpgx"
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
-	_ "github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/nats-io/nats.go/jetstream"
 	_ "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -16,6 +15,5 @@ import (
 	_ "go.opentelemetry.io/otel/sdk/metric"
 	_ "go.opentelemetry.io/otel/sdk/trace"
 	_ "go.opentelemetry.io/otel/trace"
-	_ "golang.org/x/crypto/argon2"
 	_ "modernc.org/sqlite"
 )
