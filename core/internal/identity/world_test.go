@@ -242,6 +242,12 @@ func (b *browser) cookie(name string) string {
 
 func (b *browser) do(t *testing.T, method, path string, body any) answer {
 	t.Helper()
+	return b.send(t, method, path, "", body)
+}
+
+// send é do com a chave de idempotência.
+func (b *browser) send(t *testing.T, method, path, key string, body any) answer {
+	t.Helper()
 	var sent bytes.Buffer
 	if body != nil {
 		must(t, json.NewEncoder(&sent).Encode(body))
@@ -249,6 +255,9 @@ func (b *browser) do(t *testing.T, method, path string, body any) answer {
 	u := b.url("/v1" + path)
 	r := httptest.NewRequestWithContext(t.Context(), method, u.String(), &sent)
 	r.RemoteAddr = b.ip + ":50000"
+	if key != "" {
+		r.Header.Set("Idempotency-Key", key)
+	}
 	for _, c := range b.jar.Cookies(u) {
 		r.AddCookie(c)
 	}
