@@ -73,7 +73,7 @@ func NotFoundIn(fields ...string) Problem {
 }
 
 // WriteError responde com o Problem que houver em err. Sessão que deixou de valer é 401, banco fora ou prazo esgotado
-// é 503, e o resto é 500. A causa dos dois últimos vai só para o log.
+// é 503, e o resto é 500. A causa dos dois últimos vai só para o log, menos a do pedido que quem chamou abandonou.
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var p Problem
 	switch {
@@ -82,6 +82,9 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		p = errUnauthenticated
 	case unavailable(err):
 		p = errUnavailable
+		if errors.Is(err, context.Canceled) && errors.Is(r.Context().Err(), context.Canceled) {
+			break // quem chamou foi embora: ninguém vê a resposta, e não é falha nossa
+		}
 		slog.WarnContext(r.Context(), "serviço indisponível", "error", telemetry.SafeText(err))
 	default:
 		p = errInternal

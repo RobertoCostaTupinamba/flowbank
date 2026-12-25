@@ -160,7 +160,7 @@ O id da carteira é o código que se passa a quem vai transferir. Conhecê-lo pe
 
 **Atualização.** A tela consulta a cada 15 segundos e ao voltar o foco para a janela. Com a aba oculta, ou depois de 5 minutos sem teclado, ponteiro, toque ou rolagem, toda consulta automática para, inclusive a do depósito, para não [renovar a sessão sem a pessoa](seguranca.md#sessão-parada). Ao interagir, a tela se atualiza na hora e volta aos 15 segundos. Aviso novo recarrega também saldo, extrato, histórico e dashboard, para que "Você recebeu R$ 15,00" nunca apareça ao lado do saldo antigo.
 
-**Troca de usuário entre abas.** O cookie vale para todas as abas. Ao entrar ou sair, o frontend grava o id do usuário em `localStorage`; as outras abas recebem o evento `storage`, limpam o cache e recarregam. Ao voltar o foco, cada aba confere `GET /me`, para o caso de o evento ter se perdido.
+**Troca de usuário entre abas.** O cookie vale para todas as abas. Ao entrar ou sair, o frontend grava o id do usuário em `localStorage`; as outras abas recebem o evento `storage`, limpam o cache e recarregam. Ao voltar o foco, cada aba confere `GET /me`, para o caso de o evento ter se perdido. Quando a sessão acaba sem a pessoa tocar em "Sair", o frontend grava também `flowbank.expired` = `1`, para a tela "Entrar" explicar o motivo, inclusive na outra aba; a próxima entrada o apaga, e ele não diz de quem era a sessão.
 
 ## Contrato no código
 

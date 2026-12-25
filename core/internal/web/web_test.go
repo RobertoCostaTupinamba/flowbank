@@ -445,6 +445,43 @@ func TestClientGone(t *testing.T) {
 	}
 }
 
+// Só o pedido abandonado cala, e só pelo erro do próprio abandono: o que é falha nossa sai mesmo se a pessoa já foi embora.
+func TestClientGoneIsNotAFailure(t *testing.T) {
+	log := captureLog(t)
+	canceled := fmt.Errorf("x: %w", context.Canceled)
+	for name, tc := range map[string]struct {
+		gone   bool
+		err    error
+		logged bool
+	}{
+		"gone":                    {true, canceled, false},
+		"gone, during a query":    {true, errors.Join(context.Canceled, errors.New("conn closed")), false},
+		"gone, database down":     {true, fmt.Errorf("x: %w", db.ErrUnavailable), true},
+		"gone, our deadline":      {true, context.DeadlineExceeded, true},
+		"gone, defect":            {true, errors.New("boom"), true},
+		"present, canceled by us": {false, canceled, true},
+		"present, database down":  {false, fmt.Errorf("x: %w", db.ErrUnavailable), true},
+		"present, our deadline":   {false, context.DeadlineExceeded, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log.Reset()
+			ctx, leave := context.WithCancel(t.Context())
+			defer leave()
+			if tc.gone {
+				leave()
+			}
+			w := httptest.NewRecorder()
+			web.WriteError(w, httptest.NewRequestWithContext(ctx, "GET", "/v1/me", nil), tc.err)
+			if logged := log.Len() > 0; logged != tc.logged {
+				t.Errorf("logged %q, want it logged: %v", log, tc.logged)
+			}
+			if w.Code < 500 {
+				t.Errorf("answered %d", w.Code)
+			}
+		})
+	}
+}
+
 func TestClientIP(t *testing.T) {
 	for remote, want := range map[string]string{
 		"192.0.2.7:1000":               "192.0.2.7",
