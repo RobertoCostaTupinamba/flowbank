@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+
+	"flowbank/internal/pki"
 )
 
 const image = "postgres:18.7"
@@ -22,8 +25,13 @@ const image = "postgres:18.7"
 type Server struct {
 	addr, database string
 	passwords      map[string]string
+	ca             []byte
 	container      *testcontainers.DockerContainer
 }
+
+// startWithTLS entrega a chave ao usuário postgres, porque o servidor recusa uma que outros possam ler.
+const startWithTLS = `install -o postgres -g postgres -m 0600 -t /etc/postgresql /run/tls/server.crt /run/tls/server.key
+exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/etc/postgresql/server.crt -c ssl_key_file=/etc/postgresql/server.key`
 
 // Start monta initScript e os segredos db_<papel> como em produção e espera o banco aceitar conexões.
 func Start(t *testing.T, initScript, database string, roles ...string) *Server {
@@ -34,7 +42,20 @@ func Start(t *testing.T, initScript, database string, roles ...string) *Server {
 		s.passwords[role] = rand.Text()
 		secrets = append(secrets, secret(role, s.passwords[role], 0o444))
 	}
+	ca, err := pki.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ca = ca.CertPEM
+	cert, key, err := ca.Server("localhost") // é por onde o testcontainers publica a porta
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets = append(secrets,
+		testcontainers.ContainerFile{Reader: bytes.NewReader(cert), ContainerFilePath: "/run/tls/server.crt", FileMode: 0o400},
+		testcontainers.ContainerFile{Reader: bytes.NewReader(key), ContainerFilePath: "/run/tls/server.key", FileMode: 0o400})
 	c, err := run(t, initScript, secrets,
+		testcontainers.WithEntrypoint("bash", "-ec", startWithTLS),
 		testcontainers.WithExposedPorts("5432/tcp"),
 		testcontainers.WithWaitStrategyAndDeadline(2*time.Minute,
 			// A imagem sobe um servidor temporário para o init.sh; o segundo aviso é o do definitivo.
@@ -73,7 +94,27 @@ func run(t *testing.T, initScript string, secrets []testcontainers.ContainerFile
 	return c, err
 }
 
-// URL devolve o endereço de conexão do papel, com o esquema pedido ("postgres" ou "pgx5").
+// Addr devolve o endereço publicado, "localhost:porta".
+func (s *Server) Addr() string { return s.addr }
+
+// Secrets grava ca.crt e as senhas em uma pasta temporária e a põe em SECRETS_DIR até o fim do teste.
+func (s *Server) Secrets(t *testing.T) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	files := map[string][]byte{"ca.crt": s.ca}
+	for role, password := range s.passwords {
+		files["db_"+role] = []byte(password)
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("SECRETS_DIR", dir)
+	return dir
+}
+
+// URL devolve o endereço de conexão do papel, sem TLS, com o esquema pedido ("postgres" ou "pgx5").
 func (s *Server) URL(scheme, role string) string {
 	u := url.URL{Scheme: scheme, User: url.UserPassword(role, s.passwords[role]),
 		Host: s.addr, Path: s.database, RawQuery: "sslmode=disable"}
