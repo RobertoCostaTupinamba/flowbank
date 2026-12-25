@@ -2,7 +2,7 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v
 GOVULNCHECK   := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@v8.30.1
 
-.PHONY: secrets generate fmt lint test vuln leaks contracts check
+.PHONY: secrets generate fmt lint test vuln leaks contracts web check smoke
 
 secrets: ## cria secrets/ com valores novos; recusa se ela já existir
 	@test "$$(id -u)" -ne 0 || { echo "make secrets: rode com o seu usuário, não com o root; os containers usam o mesmo" >&2; exit 1; }
@@ -39,6 +39,12 @@ contracts:
 	go generate ./api || exit 1; \
 	test "$$before" = "$$(cat $$files | shasum -a 256)" || { echo "código gerado estava desatualizado; confira e grave o que make generate produziu" >&2; exit 1; }
 
+web: ## tipos, lint, testes, compilação e vulnerabilidades das duas aplicações
+	cd web && npm ci --no-audit && npm run check
+
 # fmt altera arquivos; aqui quem confere a formatação é o lint.
-check: contracts lint test vuln leaks
+check: contracts lint test web vuln leaks
 	@echo "make check: tudo certo"
+
+smoke: ## sobe tudo no Docker, em um projeto só da prova, confere e apaga
+	@tests/smoke/smoke.sh
