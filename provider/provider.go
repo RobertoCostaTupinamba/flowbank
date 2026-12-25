@@ -53,7 +53,7 @@ func serve(ctx context.Context) error {
 	}
 	defer process.Close("SQLite", func() { _ = data.Close() })
 	return process.Serve(ctx, []process.Server{
-		{Addr: public, Handler: page()},
+		{Addr: public, Handler: process.TimeLimit(page())},
 		{Addr: internal, TLS: tlsConfig, Handler: api.New()},
 	})
 }

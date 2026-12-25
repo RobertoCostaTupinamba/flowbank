@@ -30,6 +30,7 @@ import (
 	"flowbank/internal/natstest"
 	"flowbank/internal/pgtest"
 	"flowbank/internal/pki"
+	"flowbank/pkg/platform/bus"
 	"flowbank/pkg/platform/totp"
 	"flowbank/provider"
 	"flowbank/risk"
@@ -390,6 +391,19 @@ func TestProcesses(t *testing.T) {
 			eventually(t, 10*time.Second, "publisher lock", func() bool {
 				return count(t, owner, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = 'flowbank')") == 1
 			})
+			// O leitor dos retornos guarda em dead_messages o que não consegue ler.
+			nc, js, err := bus.Connect(t.Context(), "risk")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer nc.Close()
+			eventually(t, 10*time.Second, "connection of risk", nc.IsConnected)
+			if _, err := js.Publish(t.Context(), "risk.alert.raised.v1", []byte("not an event")); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, 10*time.Second, "feedback reader", func() bool {
+				return count(t, owner, "SELECT count(*) FROM dead_messages WHERE consumer = 'core' AND payload = 'not an event'") == 1
+			})
 			stop(t, r)
 		})
 		t.Run("provider serve", func(t *testing.T) {
@@ -458,7 +472,7 @@ func TestProcesses(t *testing.T) {
 
 	t.Run("refuses a bad setting", func(t *testing.T) {
 		for _, tc := range []struct{ command, setting string }{
-			{"core api", "HTTP_ADDR=18080"}, {"core api", "CORE_DB_HOST=a:b"}, {"core api", "WEB_DIR=/does/not/exist"},
+			{"core api", "HTTP_ADDR=18080"}, {"core api", "CORE_DB_HOST=a:b"}, {"core api", "WEB_DIR=/does/not/exist"}, {"core api", "WEB_DIR=/none/user:hunter2@host"}, {"core api", "CORE_DB_HOST=postgres://core_api:hunter2@db/flowbank"},
 			{"core admin", "HTTP_ADDR=:x"}, {"core admin", "WEB_DIR=" + t.TempDir()}, // sem index.html
 			{"core worker", "WEBHOOK_DESTINATION="}, {"core worker", "WEBHOOK_DESTINATION=a.b"},
 			{"provider serve", "WEBHOOK_DESTINATION="}, {"provider serve", "WEBHOOK_DESTINATION=a.b"},
@@ -476,6 +490,9 @@ func TestProcesses(t *testing.T) {
 			r.wantExit(t, 1, 10*time.Second)
 			if name, _, _ := strings.Cut(tc.setting, "="); !strings.Contains(r.out.text(), name) {
 				t.Errorf("%s with %s: the error does not name the variable", tc.command, tc.setting)
+			}
+			if strings.Contains(r.out.text(), "hunter2") {
+				t.Errorf("%s with %s: the error repeats the password", tc.command, tc.setting)
 			}
 		}
 	})
@@ -534,6 +551,46 @@ func TestProcesses(t *testing.T) {
 			if took := time.Since(asked); took > 13*time.Second {
 				t.Errorf("took %v", took)
 			}
+		})
+		t.Run("a body that never ends does not hold the health check", func(t *testing.T) {
+			t.Parallel()
+			nowhere, _ := forward(t, "") // com o broker, publicaria os eventos de que outro caso precisa
+			r := w.start(t, w.secrets(t, "core worker"), "core worker", "NATS_URL=tls://"+nowhere)
+			w.ready(t, "https://"+r.internal+"/readyz")
+			roots := x509.NewCertPool()
+			roots.AppendCertsFromPEM(w.ca)
+			for _, path := range []string{"/healthz", "/readyz"} {
+				t.Run(path, func(t *testing.T) {
+					t.Parallel()
+					c, err := (&tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots}}).DialContext(t.Context(), "tcp", r.internal)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { _ = c.Close() }()
+					_ = c.SetDeadline(time.Now().Add(13 * time.Second))
+					if _, err := io.WriteString(c, "GET "+path+" HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\nabc"); err != nil {
+						t.Fatal(err)
+					}
+					response, err := http.ReadResponse(bufio.NewReader(c), nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					_ = response.Body.Close()
+				})
+			}
+		})
+		t.Run("a second signal ends it at once", func(t *testing.T) {
+			t.Parallel()
+			r := w.start(t, w.secrets(t, "core api"), "core api")
+			w.ready(t, "http://"+r.addr+"/readyz")
+			w.halfRequest(t, r.addr)
+			r.signal(t, syscall.SIGTERM)
+			time.Sleep(time.Second)
+			if !r.alive() {
+				t.Fatal("did not wait for the request")
+			}
+			r.signal(t, syscall.SIGINT)
+			r.wantExit(t, -1, 2*time.Second) // morto pelo sinal
 		})
 		t.Run("SIGTERM while waiting for the database", func(t *testing.T) {
 			t.Parallel()

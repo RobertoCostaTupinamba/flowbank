@@ -124,6 +124,12 @@ func addOne(ctx context.Context, db *sql.DB) error {
 	return tx.Commit()
 }
 
+func TestErrorDoesNotRepeatAPassword(t *testing.T) {
+	if _, err := sqlite.Open(t.Context(), "/none/user:hunter2@host/x.db", schema); err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestRefuses(t *testing.T) {
 	dir := t.TempDir()
 	text, newer := filepath.Join(dir, "text"), filepath.Join(dir, "newer.db")

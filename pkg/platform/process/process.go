@@ -5,6 +5,7 @@ package process
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -26,6 +27,7 @@ const releaseTimeout = time.Second
 func Run(ctx context.Context, service string, body func(context.Context) error) int {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	context.AfterFunc(ctx, stop) // o segundo sinal volta ao padrão e encerra na hora
 	flush, err := telemetry.Start(ctx, service)
 	if err == nil {
 		defer func() {
@@ -45,11 +47,12 @@ func Run(ctx context.Context, service string, body func(context.Context) error) 
 }
 
 // Daemon é Run para o que só termina quando pedem: depois de um sinal, a saída é 0, mesmo que ele chegue enquanto o
-// processo ainda espera o banco.
+// processo ainda espera o banco. O que quebrou em Serve antes do sinal continua sendo erro.
 func Daemon(ctx context.Context, service string, body func(context.Context) error) int {
 	return Run(ctx, service, func(ctx context.Context) error {
 		err := body(ctx)
-		if ctx.Err() == nil {
+		var b broken
+		if ctx.Err() == nil || errors.As(err, &b) {
 			return err
 		}
 		slog.Info("encerrado a pedido", "interrupted", err)
@@ -75,11 +78,20 @@ func within(limit time.Duration, f func()) bool {
 	}
 }
 
+// Quote põe entre aspas o valor de uma variável, para uma mensagem de erro. Com "@", pode ser um endereço com senha, e
+// não aparece.
+func Quote(value string) string {
+	if strings.Contains(value, "@") {
+		return `"(omitido: tem @)"`
+	}
+	return strconv.Quote(value)
+}
+
 // ListenAddr lê de name onde escutar: "host:porta" ou ":porta".
 func ListenAddr(name, fallback string) (string, error) {
 	value := cmp.Or(os.Getenv(name), fallback)
-	if _, port, err := net.SplitHostPort(value); err != nil || !validPort(port, 0) {
-		return "", fmt.Errorf("%s=%q: use host:porta ou :porta, com a porta em número", name, value)
+	if _, port, err := net.SplitHostPort(value); err != nil || strings.Contains(value, "@") || !validPort(port, 0) {
+		return "", fmt.Errorf("%s=%s: use host:porta ou :porta, com a porta em número", name, Quote(value))
 	}
 	return value, nil
 }
@@ -89,7 +101,7 @@ func HostAddr(name, fallback string) (string, error) {
 	value := cmp.Or(os.Getenv(name), fallback)
 	host, port, found := strings.Cut(value, ":")
 	if host == "" || strings.ContainsAny(value, "/@ ") || found && !validPort(port, 1) {
-		return "", fmt.Errorf("%s=%q: use nome ou nome:porta, com a porta em número", name, value)
+		return "", fmt.Errorf("%s=%s: use nome ou nome:porta, com a porta em número", name, Quote(value))
 	}
 	return value, nil
 }
@@ -107,7 +119,7 @@ func WebhookDestination() (string, error) {
 		return "flowbank-local", nil
 	}
 	if value == "" || strings.Contains(value, ".") {
-		return "", fmt.Errorf("WEBHOOK_DESTINATION=%q: use um nome sem ponto, igual no provider e no core-worker", value)
+		return "", fmt.Errorf("WEBHOOK_DESTINATION=%s: use um nome sem ponto, igual no provider e no core-worker", Quote(value))
 	}
 	return value, nil
 }

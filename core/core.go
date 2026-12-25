@@ -3,6 +3,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -20,7 +21,7 @@ import (
 	"flowbank/core/internal/messaging"
 	"flowbank/core/internal/web"
 	"flowbank/core/migrations"
-	"flowbank/pkg/platform/broker"
+	"flowbank/pkg/platform/bus"
 	"flowbank/pkg/platform/db"
 	"flowbank/pkg/platform/migrate"
 	"flowbank/pkg/platform/process"
@@ -142,9 +143,17 @@ func webFiles() (fs.FS, error) {
 		_, err = root.Stat("index.html")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("WEB_DIR=%q não tem a aplicação: %w", dir, err)
+		return nil, fmt.Errorf("WEB_DIR=%s não tem index.html, ou não pode ser lida: %w", process.Quote(dir), reason(err))
 	}
 	return root.FS(), nil
+}
+
+// reason tira do erro o caminho, que a mensagem já mostra ou omite.
+func reason(err error) error {
+	if p, ok := errors.AsType[*fs.PathError](err); ok {
+		return p.Err
+	}
+	return err
 }
 
 // work é o core-worker. Não espera o NATS: sem ele, os eventos ficam no outbox.
@@ -160,7 +169,7 @@ func work(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	nc, js, err := broker.Connect(ctx, "core-worker")
+	nc, js, err := bus.Connect(ctx, "core-worker")
 	if err != nil {
 		return err
 	}
@@ -172,8 +181,8 @@ func work(ctx context.Context) error {
 	defer process.Close("PostgreSQL", pool.Close)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", web.Healthz)
-	mux.HandleFunc("GET /readyz", web.Readyz(pool))
+	mux.Handle("GET /healthz", process.TimeLimit(http.HandlerFunc(web.Healthz)))
+	mux.Handle("GET /readyz", process.TimeLimit(web.Readyz(pool)))
 	mux.Handle("/", deposits.WebhookHandler())
 	publisher, feedback := messaging.Publisher{Pool: pool, JS: js}, messaging.Feedback{Pool: pool}
 	return process.Serve(ctx, []process.Server{{Addr: addr, TLS: tlsConfig, Handler: mux}},
@@ -182,7 +191,7 @@ func work(ctx context.Context) error {
 }
 
 func setUpBroker(ctx context.Context, change func(context.Context, jetstream.JetStream) error) error {
-	nc, js, err := broker.Connect(ctx, "nats-setup")
+	nc, js, err := bus.Connect(ctx, "nats-setup")
 	if err != nil {
 		return err
 	}

@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 	"time"
 
 	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/database"
 	"github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"flowbank/pkg/platform/db"
@@ -44,7 +47,36 @@ func Up(ctx context.Context, c db.Config, files fs.FS) error {
 	m.LockTimeout = limit
 	defer context.AfterFunc(ctx, func() { m.GracefulStop <- true })()
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		return fmt.Errorf("aplicar as migrações: %w", err)
+		return explain(m, err)
 	}
 	return ctx.Err()
+}
+
+const seeManual = "; veja docs/architecture/operacao.md#migração-interrompida"
+
+// explain troca o texto do golang-migrate, que traz o arquivo inteiro e cita um comando que não existe aqui.
+func explain(m *migrate.Migrate, err error) error {
+	if dirty, ok := errors.AsType[migrate.ErrDirty](err); ok {
+		return fmt.Errorf("a migração %d foi interrompida, e não se sabe se ela entrou; confira antes de rodar de novo"+seeManual, dirty.Version)
+	}
+	failure, ok := errors.AsType[database.Error](err)
+	if !ok {
+		return fmt.Errorf("aplicar as migrações: %w", err)
+	}
+	which := "uma migração" // com a conexão perdida, não dá para perguntar qual
+	if version, _, err := m.Version(); err == nil {
+		which = fmt.Sprintf("a migração %d", version)
+	}
+	reason := failure.OrigErr
+	if pg, ok := errors.AsType[*pgconn.PgError](reason); ok {
+		if pg.Position > 0 {
+			which += fmt.Sprintf(", na linha %d,", failure.Line)
+		}
+		text := pg.Message
+		if strings.HasPrefix(pg.Code, "22") { // o texto desta classe repete o valor recusado
+			text = "valor recusado pelo banco"
+		}
+		reason = fmt.Errorf("%s (SQLSTATE %s)", text, pg.Code)
+	}
+	return fmt.Errorf("%s falhou: %w"+seeManual, which, reason)
 }

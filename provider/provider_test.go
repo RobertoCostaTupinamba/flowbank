@@ -1,6 +1,7 @@
 package provider_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -177,6 +178,22 @@ func TestServe(t *testing.T) {
 		if status, _, body, err := request(t, worker, http.MethodPost, api+"/charges", r); err != nil || status != http.StatusServiceUnavailable || !strings.Contains(body, "temporarily_unavailable") {
 			t.Errorf("got %d, %q, %v; want 503", status, body, err)
 		}
+	})
+	t.Run("a body that never ends, on the page", func(t *testing.T) {
+		c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = c.Close() }()
+		_ = c.SetDeadline(time.Now().Add(13 * time.Second))
+		if _, err := io.WriteString(c, "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\nabc"); err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
 	})
 	stop()
 	select {

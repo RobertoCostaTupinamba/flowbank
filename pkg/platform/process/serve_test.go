@@ -2,10 +2,12 @@ package process
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -195,6 +197,14 @@ func TestServerLimits(t *testing.T) {
 	t.Parallel()
 	addr := freeAddr(t)
 	start(t, []Server{{Addr: addr, Handler: TimeLimit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/panic" {
+			w.Header().Set("Content-Type", "text/x-own")
+			_, _ = io.WriteString(w, "half")
+			panic(errors.New("hunter2"))
+		}
+		if r.URL.Path == "/empty" {
+			return
+		}
 		if r.URL.Path == "/slow" {
 			<-r.Context().Done()
 			return
@@ -222,6 +232,24 @@ func TestServerLimits(t *testing.T) {
 	t.Run("the answer passes unchanged", func(t *testing.T) {
 		if status, header, _, _ := exchange(t, "GET / HTTP/1.1\r\nHost: x\r\n\r\n", 5*time.Second); status != http.StatusTeapot || header.Get("Content-Type") != "text/x-own" {
 			t.Errorf("got %d, %v", status, header)
+		}
+	})
+	t.Run("an empty answer has no type", func(t *testing.T) {
+		if status, header, body, _ := exchange(t, "GET /empty HTTP/1.1\r\nHost: x\r\n\r\n", 5*time.Second); status != http.StatusOK || header["Content-Type"] != nil || body != "" {
+			t.Errorf("got %d, %v, %q", status, header, body)
+		}
+	})
+	t.Run("a panic gives a 500 and stays private", func(t *testing.T) {
+		var log bytes.Buffer
+		before := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+		status, header, body, _ := exchange(t, "GET /panic HTTP/1.1\r\nHost: x\r\n\r\n", 5*time.Second)
+		slog.SetDefault(before)
+		if status != http.StatusInternalServerError || header.Get("Content-Type") != "application/problem+json" || !strings.Contains(body, `"code":"internal_error"`) || strings.Contains(body, "half") {
+			t.Errorf("got %d, %v, %q", status, header, body)
+		}
+		if text := log.String(); strings.Contains(text+body, "hunter2") || !strings.Contains(text, "*errors.errorString") || !strings.Contains(text, "serve_test.go:") {
+			t.Errorf("the log has %q, want the type and the place, without the value", text)
 		}
 	})
 	t.Run("large headers", func(t *testing.T) {

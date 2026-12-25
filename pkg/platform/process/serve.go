@@ -5,9 +5,12 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 )
@@ -36,6 +39,11 @@ type Loop struct {
 	Name string
 	Run  func(context.Context) error
 }
+
+// broken é o motivo de Serve ter terminado sem ninguém pedir.
+type broken struct{ error }
+
+func (b broken) Unwrap() error { return b.error }
 
 // Serve atende e trabalha até ctx terminar, e então devolve nil. Se um laço ou um servidor terminar antes, encerra
 // todo o resto e devolve o motivo: o processo nunca fica de pé pela metade.
@@ -84,7 +92,8 @@ func Serve(ctx context.Context, servers []Server, loops ...Loop) error {
 	var cause error
 	select {
 	case <-ctx.Done():
-	case cause = <-ended:
+	case err := <-ended:
+		cause = broken{err}
 	}
 	drain(ctx, open)
 	stop()
@@ -125,15 +134,62 @@ func drain(ctx context.Context, servers []*http.Server) {
 	all.Wait()
 }
 
-// TimeLimit responde 503 em problem+json ao que passar de 10 s, inclusive a um corpo que não chega.
+// TimeLimit responde em problem+json quando next não consegue: 503 ao que passar de 10 s, inclusive a um corpo que não
+// chega, e 500 a um pânico, que vai para o log sem o valor dele.
 func TimeLimit(next http.Handler) http.Handler {
-	limited := http.TimeoutHandler(next, requestTimeout,
+	limited := http.TimeoutHandler(logPanic(next), requestTimeout,
 		`{"title":"Serviço indisponível no momento.","status":503,"code":"temporarily_unavailable"}`)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Antes de responder, o net/http ainda espera o resto do corpo. Vencer junto com o limite cancelaria a requisição
 		// e tiraria o texto do 503.
 		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestTimeout + time.Second))
-		w.Header().Set("Content-Type", "application/problem+json") // o de next, quando ele responde, fica no lugar deste
-		limited.ServeHTTP(w, r)
+		defer func() {
+			if recover() != nil { // logPanic já registrou; o TimeoutHandler descartou o que next escreveu
+				w.Header().Set("Content-Type", problemType)
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = io.WriteString(w, `{"title":"Algo deu errado.","status":500,"code":"internal_error"}`)
+			}
+		}()
+		limited.ServeHTTP(typed{w}, r)
 	})
+}
+
+const problemType = "application/problem+json"
+
+// typed diz o tipo do 503 do TimeoutHandler, que não o diz.
+type typed struct{ http.ResponseWriter }
+
+func (w typed) WriteHeader(status int) {
+	if status == http.StatusServiceUnavailable && w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", problemType)
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func logPanic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if p := recover(); p != nil { // o valor pode ter dado de alguém
+				slog.ErrorContext(r.Context(), "pânico no tratador", "type", fmt.Sprintf("%T", p), "place", panicPlace())
+				panic(p)
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// panicPlace diz onde começou o pânico que está sendo tratado: a primeira função fora do runtime, abaixo de gopanic.
+func panicPlace() string {
+	callers := make([]uintptr, 64)
+	frames := runtime.CallersFrames(callers[:runtime.Callers(1, callers)])
+	for panicking := false; ; {
+		frame, more := frames.Next()
+		if panicking && !strings.HasPrefix(frame.Function, "runtime.") {
+			return fmt.Sprintf("%s:%d", frame.File, frame.Line)
+		}
+		panicking = panicking || frame.Function == "runtime.gopanic"
+		if !more {
+			return "desconhecido"
+		}
+	}
 }
