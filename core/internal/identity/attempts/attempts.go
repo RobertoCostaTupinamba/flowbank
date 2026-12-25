@@ -4,10 +4,12 @@ package attempts
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"flowbank/core/internal/web"
 )
@@ -59,8 +61,37 @@ func Count(ctx context.Context, q Querier, audience string, rule Rule, who strin
 		return time.Time{}, err
 	}
 	if refused {
-		return time.Time{}, web.Problem{Status: http.StatusTooManyRequests, Code: "rate_limited",
-			Title: "Muitas tentativas. Espere um pouco e tente de novo.", RetryAfter: wait}
+		return time.Time{}, tooMany(wait)
 	}
 	return windowStart, nil
+}
+
+// Check recusa quem já está no limite, sem somar. É só um atalho, para não ocupar a fila da senha: muitos podem passar
+// juntos por aqui, e quem decide é Count.
+func Check(ctx context.Context, q Querier, audience string, rule Rule, who string) error {
+	var wait time.Duration
+	err := q.QueryRow(ctx, `
+		SELECT least(window_started_at + $4::interval - now(), $4::interval) FROM auth_counters
+		 WHERE audience = $1 AND bucket = $2 AND failures >= $3 AND window_started_at > now() - $4::interval`,
+		audience, rule.name+":"+who, rule.limit, rule.window).Scan(&wait)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return tooMany(wait)
+}
+
+// Discount desfaz uma tentativa que deu certo, na janela que Count devolveu. Se a janela já virou, não há o que
+// descontar: tirar da nova daria palpites a mais.
+func Discount(ctx context.Context, p *pgxpool.Pool, audience string, rule Rule, who string, windowStart time.Time) error {
+	_, err := p.Exec(ctx, `UPDATE auth_counters SET failures = failures - 1
+		WHERE audience = $1 AND bucket = $2 AND window_started_at = $3 AND failures > 0`, audience, rule.name+":"+who, windowStart)
+	return err
+}
+
+func tooMany(wait time.Duration) error {
+	return web.Problem{Status: http.StatusTooManyRequests, Code: "rate_limited",
+		Title: "Muitas tentativas. Espere um pouco e tente de novo.", RetryAfter: wait}
 }

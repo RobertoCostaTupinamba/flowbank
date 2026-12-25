@@ -150,6 +150,53 @@ func TestCount(t *testing.T) {
 		}
 	})
 
+	t.Run("checking does not count", func(t *testing.T) {
+		check := func() error { return attempts.Check(t.Context(), app, "app", attempts.SecondFactor, "look") }
+		for i := range 5 {
+			if err := check(); err != nil {
+				t.Fatalf("refused after %d attempts: %v", i, err)
+			}
+			if _, err := attempts.Count(t.Context(), app, "app", attempts.SecondFactor, "look"); err != nil {
+				t.Fatalf("attempt %d: %v; checking counted", i, err)
+			}
+		}
+		wantRefused(t, check(), 4*time.Minute, 5*time.Minute)
+		age(t, "look", 4*time.Minute+30*time.Second)
+		wantRefused(t, check(), 0, 30*time.Second)
+		age(t, "look", 5*time.Minute)
+		if err := check(); err != nil {
+			t.Errorf("the window ended: got %v", err)
+		}
+	})
+
+	t.Run("a discount only reaches its own window", func(t *testing.T) {
+		count := func() time.Time {
+			t.Helper()
+			start, err := attempts.Count(t.Context(), app, "app", attempts.LoginByIP, "discount")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return start
+		}
+		discount := func(start time.Time, want int) {
+			t.Helper()
+			if err := attempts.Discount(t.Context(), app, "app", attempts.LoginByIP, "discount", start); err != nil {
+				t.Fatal(err)
+			}
+			if _, failures := total(t, "bucket LIKE '%:discount'"); failures != want {
+				t.Errorf("%d attempts, want %d", failures, want)
+			}
+		}
+		first := count()
+		count()
+		discount(first, 1)
+		age(t, "discount", time.Minute)
+		second := count()
+		discount(first, 1) // a janela virou durante o cálculo da senha
+		discount(second, 0)
+		discount(second, 0) // a pessoa não ganha palpites a mais
+	})
+
 	t.Run("each role only counts for its own audience", func(t *testing.T) {
 		for _, who := range []string{"new", "existing"} {
 			if who == "existing" {

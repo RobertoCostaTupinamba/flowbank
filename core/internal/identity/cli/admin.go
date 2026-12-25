@@ -267,14 +267,12 @@ func (t terminal) askPassword(question string) (string, error) {
 }
 
 func (t terminal) askEmail() (string, error) {
-	email, err := t.ask("E-mail: ")
+	typed, err := t.ask("E-mail: ")
 	if err != nil {
 		return "", err
 	}
-	email = strings.ToLower(email)
-	name, host, _ := strings.Cut(email, "@")
-	if name == "" || host == "" || strings.Contains(host, "@") || utf8.RuneCountInString(email) > 254 ||
-		!printable(email) || strings.ContainsFunc(email, unicode.IsSpace) {
+	email, ok := credential.NormalizeEmail(typed)
+	if !ok {
 		return "", errors.New("o e-mail não é válido")
 	}
 	return email, nil
