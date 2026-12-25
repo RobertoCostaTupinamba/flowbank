@@ -1,5 +1,6 @@
 // Operações enviadas e ainda sem resultado: uma entrada por operação, com a pessoa e a chave no nome,
 // para duas abas nunca apagarem uma a da outra. Conteúdo ilegível é ignorado, sem afetar as demais.
+import type { ApiProblem } from '@flowbank/shared/problem'
 import type { components } from '../schema'
 
 export type Intent =
@@ -108,6 +109,15 @@ export function removePending(userId: string, key: string): void {
   }
   changed()
 }
+
+// Recusas definitivas, só na memória desta página: quem saiu da tela do pedido vê o motivo no aviso.
+const refusals = new Map<string, ApiProblem>()
+export function refusePending(userId: string, key: string, problem: ApiProblem): void {
+  refusals.set(key, problem)
+  removePending(userId, key)
+}
+// Se outra aba guardou o pedido de novo, a recusa já não é a última palavra.
+export const refusalOf = (userId: string, key: string) => (findPending(userId, key) ? undefined : refusals.get(key))
 
 // Quando esta página viu o envio mais recente, em performance.now(): o relógio do computador pode mudar.
 // Para um envio de outra aba, ou de antes de abrir a página, conta de quando ele foi visto aqui.

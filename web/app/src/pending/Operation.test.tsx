@@ -132,8 +132,8 @@ describe('quando "não foi registrada" vale', () => {
 })
 
 describe('resposta atrasada', () => {
-  it('não desfaz um resultado', async () => {
-    // No StrictMode a montagem consulta duas vezes: a primeira resposta chega vazia, depois da segunda.
+  it('da primeira montagem do StrictMode não desfaz o resultado da segunda', async () => {
+    // A segunda montagem encerra a sessão da primeira, cuja resposta chega vazia, depois da outra.
     // Quem conta é o fetch: a rede simulada pode entregar as duas fora de ordem.
     serve({ gets: [found] })
     const native = globalThis.fetch
@@ -147,6 +147,18 @@ describe('resposta atrasada', () => {
     expect(screen.getByText('Transferência concluída')).toBeTruthy()
     await wait(60_000)
     expect(screen.getByText('Transferência concluída')).toBeTruthy()
+  })
+
+  it('de uma consulta que a pessoa deixou para trás, na mesma sessão, não agenda outra', async () => {
+    const seen = serve({ posts: [lost], gets: [after(500, empty), empty] })
+    const { router } = await transfer()
+    await wait(8_000)
+    await click('Verificar')
+    await act(() => router.navigate('/carteiras'))
+    await wait(60_000)
+    expect(screen.getByText('Não encontramos esta operação')).toBeTruthy()
+    // A deixada para trás, as duas da montagem do aviso no StrictMode e a que conclui, depois dos 15 s.
+    expect(seen.gets).toBe(4)
   })
 
   it.each([
@@ -250,6 +262,74 @@ describe('troca de sessão', () => {
     expect(seen.posts).toHaveLength(1)
     expect(listPending(me.id)).toHaveLength(1)
     expect(Object.keys(localStorage).filter((name) => name.startsWith('flowbank.pending.'))).toHaveLength(1)
+  })
+})
+
+describe('sair da tela com a resposta do código a caminho', () => {
+  // O servidor troca o token ao aceitar o código; o navegador só conhece o novo quando a resposta chega.
+  async function leaveWithCodeInFlight(reply: Reply) {
+    const token = { valid: 0, cookie: 0 }
+    const known = (then: Reply) => () => (token.cookie === token.valid ? then() : problem(401, 'unauthenticated')())
+    let recorded = false
+    const seen = serve({
+      posts: [
+        problem(403, 'step_up_required'),
+        known(() => {
+          recorded = reply === created
+          return reply()
+        }),
+      ],
+      gets: [known(() => (recorded ? found() : empty()))],
+    })
+    meIs(known(() => HttpResponse.json(me)))
+    server.use(
+      http.post('*/v1/sessions/current/step-up', async () => {
+        token.valid++
+        await delay(500)
+        token.cookie = token.valid
+        return HttpResponse.json({ stage: 'full' })
+      }),
+    )
+    const { router } = await transfer()
+    fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), { target: { value: '123456' } })
+    await click('Confirmar')
+    await wait(50) // o servidor já trocou o token
+    await act(() => router.navigate('/carteiras'))
+    return seen
+  }
+
+  it('a consulta com o token antigo volta 401: o aviso pergunta de novo e mostra o resultado', async () => {
+    const seen = await leaveWithCodeInFlight(created)
+    for (let i = 0; i < 20; i++) {
+      await wait(100)
+      expect(screen.queryByText('Sua sessão terminou')).toBeNull()
+    }
+    expect(screen.getByText('Transferência concluída')).toBeTruthy()
+    expect(seen.posts).toEqual([seen.posts[0], seen.posts[0]])
+  })
+
+  it('pedido recusado: o aviso mostra o motivo, sem guardar nada no navegador', async () => {
+    const seen = await leaveWithCodeInFlight(problem(404, 'not_found'))
+    await wait(1_000)
+    for (let i = 0; i < 2; i++) {
+      expect(screen.getByText('Transferência recusada')).toBeTruthy()
+      expect(screen.getByRole('alert').textContent).toBe('not_found')
+      expect(button(/Enviar de novo|Desistir|Verificar/)).toBeNull()
+      await wait(30_000) // a consulta que estava marcada não desfaz o motivo
+    }
+    expect(seen.posts).toHaveLength(2)
+    expect(Object.keys(localStorage)).toEqual(['flowbank.user'])
+    await click('Fechar aviso')
+    expect(screen.queryByRole('region', { name: 'Operações pendentes' })).toBeNull()
+  })
+
+  it('pedido recusado aqui e guardado de novo por outra aba: a recusa deixa de ser a última palavra', async () => {
+    const seen = await leaveWithCodeInFlight(problem(404, 'not_found'))
+    await wait(1_000)
+    expect(screen.getByText('Transferência recusada')).toBeTruthy()
+    act(() => void storeFromOtherTab(me.id, { key: seen.posts[0]!.key! }))
+    expect(screen.queryByText('Transferência recusada')).toBeNull()
+    expect(screen.queryByText(/não foi registrada/)).toBeNull()
   })
 })
 

@@ -3,7 +3,7 @@ import { ApiProblem } from '@flowbank/shared/problem'
 import { api } from '../api'
 import type { components } from '../schema'
 import { confirmOwner, currentSession, openSession, sessionEnded } from './session'
-import { findPending, markSent, removePending, StoredChanged, type Pending } from './store'
+import { findPending, markSent, refusePending, removePending, StoredChanged, type Pending } from './store'
 
 type S = components['schemas']
 export type Result = S['Transaction'] | S['Deposit'] | S['ReversalRequest']
@@ -74,7 +74,7 @@ async function attempts(userId: string, pending: Pending): Promise<Result> {
       await confirmOwner(userId, alive)
       // Outra aba enviou de novo a mesma chave depois deste envio: a recusa já não é a última palavra.
       if (findPending(userId, key)?.attempt !== sent) throw new StoredChanged()
-      removePending(userId, key)
+      refusePending(userId, key, last)
       throw last
     }
     if (!isUnknown(last) || n === RETRY_MS.length) throw last
