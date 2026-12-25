@@ -307,6 +307,12 @@ func TestReporting(t *testing.T) {
 		}
 		_, err := s.h.GetStatement(as(t, s.ana), appapi.GetStatementRequestObject{WalletId: s.a1, Params: appapi.GetStatementParams{Limit: new(0)}})
 		wantProblem(t, "limit", err, 422, "limit")
+		day := func(d int) *openapi_types.Date {
+			return &openapi_types.Date{Time: time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC)}
+		}
+		_, err = s.h.GetStatement(as(t, s.ana), appapi.GetStatementRequestObject{WalletId: s.a1, Params: appapi.GetStatementParams{From: day(2), To: day(1)}})
+		wantProblem(t, "from after to", err, 422, "from")
+		s.statement(t, s.ana, s.a1, appapi.GetStatementParams{From: day(1), To: day(1)})
 	})
 
 	t.Run("statement days are those of São Paulo", func(t *testing.T) {

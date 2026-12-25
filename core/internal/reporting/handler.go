@@ -158,6 +158,9 @@ func (h AppHandler) GetStatement(ctx context.Context, req appapi.GetStatementReq
 	if err != nil {
 		return nil, err
 	}
+	if p.From != nil && p.To != nil && p.From.After(p.To.Time) {
+		return nil, web.Invalid(web.Field{Name: "from", Message: "Escolha um começo que não seja depois do fim."})
+	}
 	var from, to any
 	if p.From != nil {
 		from = p.From.Time
