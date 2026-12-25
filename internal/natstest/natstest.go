@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +32,7 @@ type Server struct {
 	generated string // a pasta secrets/ de make secrets
 	container *testcontainers.DockerContainer
 	target    atomic.Value
+	muted     sync.Map // *atomic.Bool por endereço de quem conectou
 }
 
 // Start sobe o broker. confFile é o caminho de deploy/nats/nats.conf.
@@ -126,11 +128,13 @@ func (s *Server) proxy(t *testing.T) (address string) {
 				if err != nil {
 					return
 				}
+				muted := new(atomic.Bool)
+				s.muted.Store(client.RemoteAddr().String(), muted)
 				go func() {
-					_, _ = io.Copy(server, client)
+					_, _ = io.Copy(&line{server, muted}, client)
 					_ = server.Close()
 				}()
-				_, _ = io.Copy(client, server)
+				_, _ = io.Copy(&line{client, muted}, server)
 				_ = server.Close()
 			}()
 		}
@@ -140,6 +144,30 @@ func (s *Server) proxy(t *testing.T) (address string) {
 		t.Fatal(err)
 	}
 	return "localhost:" + p
+}
+
+// line descarta o que passa por ela depois de muda.
+type line struct {
+	io.Writer
+	muted *atomic.Bool
+}
+
+func (l *line) Write(b []byte) (int, error) {
+	if l.muted.Load() {
+		return len(b), nil
+	}
+	return l.Writer.Write(b)
+}
+
+// Mute deixa muda, nos dois sentidos e sem fechar, a conexão cujo LocalAddr é o dado, como um cabo cortado. As
+// outras e as novas seguem normais.
+func (s *Server) Mute(t *testing.T, localAddr string) {
+	t.Helper()
+	muted, found := s.muted.Load(localAddr)
+	if !found {
+		t.Fatalf("no connection from %q", localAddr)
+	}
+	muted.(*atomic.Bool).Store(true) //nolint:errcheck // só guarda este tipo
 }
 
 // Addr devolve o endereço, "localhost:porta", que continua o mesmo depois de Stop e Resume.

@@ -22,6 +22,8 @@ const (
 	// apiPrefix é o caminho até a conta BUS, que guarda os fluxos; está em deploy/nats/nats.conf.
 	apiPrefix     = "BUS.API"
 	reconnectWait = time.Second
+	pingInterval  = 10 * time.Second // o padrão, 2 min, deixaria uma conexão muda por 6 min
+
 	// maxFailures é quantas entregas podem falhar. A seguinte vai para as mensagens mortas.
 	maxFailures = 8
 )
@@ -61,7 +63,8 @@ func Connect(ctx context.Context, service string) (*nats.Conn, jetstream.JetStre
 		nats.IgnoreAuthErrorAbort(),
 		nats.MaxReconnects(-1),
 		nats.ReconnectWait(reconnectWait),
-		nats.ReconnectBufSize(-1), // quem publica guarda o que falta e tenta de novo; guardar aqui repetiria
+		nats.PingInterval(pingInterval), // com 2 respostas pendentes toleradas, uma conexão muda cai em até 40 s
+		nats.ReconnectBufSize(-1),       // quem publica guarda o que falta e tenta de novo; guardar aqui repetiria
 		nats.ConnectHandler(func(*nats.Conn) { slog.Info("conectado ao NATS") }),
 		nats.ReconnectHandler(func(*nats.Conn) { reason = ""; slog.Info("conectado de novo ao NATS") }),
 		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {

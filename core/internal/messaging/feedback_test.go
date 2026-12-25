@@ -67,11 +67,12 @@ func TestFeedback(t *testing.T) {
 		}
 		var alerts, checkpoints atomic.Int32
 		broken := uuid.New()
+		reason := "broken on purpose \xff\x00" // o que uma coluna text não aceita não pode impedir de guardar
 		f := &Feedback{
 			Pool: pool,
 			OnAlert: func(ctx context.Context, tx pgx.Tx, ev messages.Event) error {
 				if ev.ID == broken {
-					return errors.New("broken on purpose")
+					return errors.New(reason)
 				}
 				_, err := tx.Exec(ctx, `INSERT INTO risk_alerts (id, rule, subject_user_id, detected_at) VALUES ($1, 'pass_through', $2, now()) ON CONFLICT DO NOTHING`, ev.ID, person)
 				if err != nil {
@@ -99,7 +100,7 @@ func TestFeedback(t *testing.T) {
 		eventually(t, 10*time.Second, "checkpoint treated", func() bool { return checkpoints.Load() == 1 })
 
 		_, raw = raise(t, risk, alertType, messages.Event{ID: broken, Type: alertType, Data: data})
-		eventually(t, 20*time.Second, "failed eight times", func() bool { return e.count(t, dead, broken, raw, "broken on purpose") == 1 })
+		eventually(t, 20*time.Second, "failed eight times", func() bool { return e.count(t, dead, broken, raw, "broken on purpose%") == 1 })
 
 		// Mensagens ilegíveis, com bytes que uma coluna text não aceita. A prova forjada pelo risk não chega a OnCheckpoint.
 		forged := messages.Event{Type: checkpointType, Data: data}
@@ -133,6 +134,23 @@ func TestFeedback(t *testing.T) {
 		}
 		if got := e.count(t, `SELECT count(*) FROM dead_messages`) - before; got != 4 {
 			t.Errorf("%d rows, want 4", got)
+		}
+	})
+
+	t.Run("dead again after a replay", func(t *testing.T) {
+		f := &Feedback{Pool: pool}
+		id := uuid.NewString()
+		open := `SELECT count(*) FROM dead_messages WHERE event_id = $1 AND replayed_at IS NULL`
+		for range 2 {
+			if err := f.Dead(t.Context(), id, []byte("x"), "why"); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.count(t, open, id); got != 1 {
+				t.Fatalf("%d open rows, want 1", got)
+			}
+			if _, err := pool.Exec(t.Context(), `UPDATE dead_messages SET replayed_at = now() WHERE event_id = $1`, id); err != nil {
+				t.Fatal(err)
+			}
 		}
 	})
 
