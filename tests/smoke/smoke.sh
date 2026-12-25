@@ -106,15 +106,20 @@ echo "  containers de fora em execução: $(grep -c . "$work/before" || true)"
 finish() {
   local code=$? name since
   trap - EXIT
-  trap '' INT TERM # um segundo Ctrl+C não corta a limpeza
+  trap '' INT TERM
   if ((code)); then
     docker compose ps -a >&2 || true
     docker compose logs --tail 15 >&2 || true
   fi
   step "Fim: apaga só o projeto $project"
-  docker rm -f "$project-intruder" "$project-outside" "$project-hoarder" >/dev/null 2>&1 || true
-  docker network rm "$project-outside" >/dev/null 2>&1 || true
-  docker compose down -v --rmi local --remove-orphans >/dev/null 2>&1 || { echo "FALHOU: não consegui apagar o projeto $project" >&2; code=1; }
+  set -m # em um grupo de processos só dela: o Compose cancelaria a limpeza em um segundo Ctrl+C, mesmo com o trap
+  {
+    docker rm -f "$project-intruder" "$project-outside" "$project-hoarder" || true
+    docker network rm "$project-outside" || true
+    docker compose down -v --rmi local --remove-orphans
+  } >/dev/null 2>&1 &
+  wait $! || { echo "FALHOU: não consegui apagar o projeto $project" >&2; code=1; }
+  set +m
   foreign > "$work/after"
   while read -r name since; do
     if grep -qxF "$name $since" "$work/after"; then continue; fi
@@ -155,6 +160,10 @@ for s in audit risk; do
 done
 
 step "Isolamento de cada container"
+# Sem isolated, uma rede interna ainda alcança a máquina do Docker, e nenhum alvo da prova escuta lá.
+same "quatro redes internas e isoladas, e só publish com saída" "audit-db true isolated|bus true isolated|core-db true isolated|partner true isolated|publish false" "$(
+  docker network inspect -f '{{index .Labels "com.docker.compose.network"}} {{.Internal}} {{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' \
+    $(docker network ls -q --filter "label=com.docker.compose.project=$project") | sed 's/ *$//' | LC_ALL=C sort | paste -sd '|' -)"
 # Um alvo só da prova, em outra rede e com a porta publicada no computador, para tentar sair sem tocar no que é dos outros.
 docker network create "$project-outside" >/dev/null
 docker run -d --rm --name "$project-outside" --network "$project-outside" --user "$uid:$uid" --cap-drop ALL -p 127.0.0.1::18999 "$probe_image" \
