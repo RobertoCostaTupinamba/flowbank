@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"flowbank/pkg/messages"
 )
@@ -94,7 +95,7 @@ func (e environment) wantAllInOrder(t *testing.T) {
 	}
 	valid := schema(t)
 	for seq := 1; seq <= want; {
-		batch, err := consumer.Fetch(60, jetstream.FetchMaxWait(5*time.Second))
+		batch, err := consumer.Fetch(min(60, want-seq+1), jetstream.FetchMaxWait(5*time.Second))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -216,14 +217,15 @@ func TestPublisher(t *testing.T) {
 		stop := e.replica(t)
 		e.wantAllInOrder(t)
 		stop()
-		var id, trace string
-		if err := e.owner.QueryRow(t.Context(), `SELECT id, trace_id FROM outbox_events WHERE type = 'core.transaction.recorded.v1' LIMIT 1`).Scan(&id, &trace); err != nil {
+		eventually(t, 5*time.Second, "the lock released", func() bool { return e.count(t, leaders) == 0 })
+		var id, traceID string
+		if err := e.owner.QueryRow(t.Context(), `SELECT id, trace_id FROM outbox_events WHERE type = 'core.transaction.recorded.v1' LIMIT 1`).Scan(&id, &traceID); err != nil {
 			t.Fatal(err)
 		}
 		found := false
 		for _, s := range spans.GetSpans() {
 			for _, a := range s.Attributes {
-				found = found || a.Value.AsString() == id && s.SpanContext.TraceID().String() == trace
+				found = found || a.Value.AsString() == id && s.SpanContext.TraceID().String() == traceID
 			}
 		}
 		if !found {
@@ -234,7 +236,39 @@ func TestPublisher(t *testing.T) {
 	t.Run("two publishers", func(t *testing.T) {
 		defer e.replica(t)()
 		defer e.replica(t)()
+		spans.Reset()
 		e.create(t, 500, 10)
+		e.wantAllInOrder(t)
+		// O broker descarta as cópias por 2 minutos e esconderia dois publicando ao mesmo tempo.
+		sent := 0
+		for _, s := range spans.GetSpans() {
+			if s.SpanKind == trace.SpanKindProducer {
+				sent++
+			}
+		}
+		if sent != 500 {
+			t.Errorf("500 events sent %d times, want once each", sent)
+		}
+	})
+
+	t.Run("an event that fails holds the next ones", func(t *testing.T) {
+		e.create(t, 20, 1)
+		var victim string
+		if err := e.owner.QueryRow(t.Context(), `SELECT id FROM outbox_events WHERE published_at IS NULL ORDER BY id OFFSET 9 LIMIT 1`).Scan(&victim); err != nil {
+			t.Fatal(err)
+		}
+		broken, ended := e.process(t, binary, "worker.numbered:error:"+victim)
+		eventually(t, 10*time.Second, "the events before it", func() bool { return e.count(t, unpublished) <= 11 })
+		e.create(t, 1, 1) // só ganha seq na volta seguinte, quando a que falhou já terminou
+		eventually(t, 10*time.Second, "another turn", func() bool { return e.count(t, `SELECT count(*) FROM outbox_events WHERE seq IS NULL`) == 0 })
+		if got := e.count(t, unpublished); got != 12 {
+			t.Errorf("%d events waiting, want the broken one and the 11 after it", got)
+		}
+		if err := broken.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		<-ended //nolint:errcheck // só espera o fim
+		defer e.replica(t)()
 		e.wantAllInOrder(t)
 	})
 
