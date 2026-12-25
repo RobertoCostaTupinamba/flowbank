@@ -50,7 +50,8 @@ Entrega tudo que seria disputado por mais de um worker:
 - `platform` com segredos, TLS, [limites de tempo](regras-financeiras.md#limites-de-tempo) e conferência do papel do banco; `make secrets`; `admin create`;
 - servidores HTTP com sessão, tradução de erros, limite de corpo, origem e cabeçalhos do navegador;
 - cada módulo com seu `handler.go` respondendo 501 e todas as rotas ligadas;
-- publicação de eventos e criação dos fluxos no NATS;
+- **as assinaturas do `ledger` congeladas**, com os testes delas escritos: `Lock`, `Transfer`, `CreditDeposit` e `Reverse`. Depósitos (B4) e estornos (B6) dependem delas, e B2 as implementa sem mudá-las;
+- publicação de eventos e criação dos fluxos no NATS, e o laço que lê os dois retornos, com um ponto de encaixe para cada dono;
 - [pontos de parada](#pontos-de-parada) e [`testkit`](#testkit);
 - no frontend: as duas aplicações com telas vazias, cliente gerado, MSW para todas as rotas e `parseCents`/`formatCents` testados;
 - `compose.yaml` com redes, limites de memória e portas; `make check` com formatação, lint, testes, contrato em dia, vulnerabilidades e segredos.
@@ -67,7 +68,9 @@ Entrega tudo que seria disputado por mais de um worker:
 | `admin.approved`, `admin.before_commit` | Aprovação de estorno |
 | `worker.charge_created` | Cobrança criada no provedor, ainda não guardada |
 | `worker.webhook_claimed`, `worker.before_commit` | Processamento de webhook |
+| `worker.numbered` | Evento numerado, ainda não publicado |
 | `worker.published` | Evento publicado, ainda não marcado |
+| `audit.checkpoint_stored`, `audit.checkpoint_sent` | Prova gravada e não enviada; enviada e não marcada |
 | `consumer.received`, `consumer.before_ack` | Todo leitor de eventos: avisos, `audit`, `risk` |
 | `provider.paid` | Origem debitada, webhook não enviado |
 
@@ -79,8 +82,15 @@ Um teste confere que as imagens normais não contêm o código de falha.
 - **Registros no passado:** com `core_owner`, porque a aplicação não escolhe datas. O `id` é gerado com a mesma data de `created_at`, por `uuidv7(intervalo)`.
 - **Proxy TCP** na frente do banco, do broker e do provedor: corta, atrasa ou engole uma resposta, como a do COMMIT.
 - **Processos de verdade:** iniciar, matar e reiniciar duas cópias de cada processo do core.
-- **Provedor falso**, para o `core-worker`: assina, repete, troca a ordem, mente no valor ou se cala.
+- **Provedor falso**, para o `core-worker`: assina, repete, troca a ordem, mente no valor, redireciona ou se cala.
 - **Duplicar um evento:** publicar de novo com outro `Nats-Msg-Id`, para passar pelo filtro do broker.
+- **Trocar a ordem dos eventos:** segurar a confirmação do primeiro no proxy. Os leitores com 64 entregas simultâneas recebem os seguintes antes. Para o `audit`, que recebe um por vez, o teste publica `seq` fora de ordem direto no broker.
+- **Perder os eventos:** a exclusão de mensagens é proibida a todos, então o teste para o NATS, apaga o volume dele, roda `nats-setup` e depois `republish`.
+- **Contas prontas:** clientes e administradores criados direto no banco, porque o cadastro aceita 30 por minuto; segundo fator com segredo conhecido e data de ligação escolhida, para não esperar 24 horas.
+- **Relógio do código:** o gerador de TOTP dos testes escolhe o intervalo de 30 segundos, e a conferência do código recebe a hora por parâmetro. Cada código vale uma vez, e o teste não pode esperar o próximo.
+- **Meia-noite:** o esquema é aplicado com um fuso de teste em que ela chega em segundos.
+- **Provedor:** contas fictícias com saldo escolhido pelo teste.
+- **Tempos curtos:** todas as [variáveis de intervalo](operacao.md#configuração) em milissegundos.
 
 ## Etapa 1. Conta e dinheiro
 
@@ -89,24 +99,24 @@ Cada frente é dona exclusiva dos seus diretórios.
 | Frente | Diretórios | Entrega | Testa sem as outras com |
 |---|---|---|---|
 | **B1** Identidade | `core/internal/identity` | Cadastro, senha, segundo fator, sessões, tentativas; usada pelos dois processos web | `testkit` |
-| **B2** Dinheiro | `core/internal/{ledger,payments}` | Carteiras, transferência, limite diário, idempotência | `testkit` |
+| **B2** Dinheiro | `core/internal/{ledger,payments}` | Carteiras, transferência, limite diário, idempotência; o crédito que B4 usa | `testkit` |
 | **B3** Consultas | `core/internal/reporting` | Histórico, extrato, dashboard | Registros do `testkit` |
-| **B4** Depósitos e avisos | `core/internal/{deposits,notifications}` | Cobrança, webhook, consulta, avisos | Provedor falso |
+| **B4** Depósitos e avisos | `core/internal/{deposits,notifications}` | Cobrança, webhook, consulta, avisos | Provedor falso. **O crédito depende do `ledger` de B2:** até ele chegar, usa a assinatura congelada, com uma versão de teste |
 | **P1** Provedor | `provider/` | Contas fictícias, cobranças, página, webhooks | Receptor falso |
 | **F1** Conta | `web/app/src/features/{auth,security,wallets,dashboard}` | Entrada, segundo fator, carteiras, dashboard | MSW |
 | **F2** Movimentação | `web/app/src/features/{deposits,transfers,transactions,statement,notifications}` | Depósito, transferência, histórico, extrato, avisos | MSW |
 
 **Ordem de junção:** B1, B2, B3, P1, B4, F1, F2. B2 é a frente crítica e merece o revisor mais atento.
 
-**Pronta quando** dois clientes completam no navegador: cadastro, segundo fator, carteira, depósito pago na página do provedor, transferência acima e abaixo de R$ 1.000,00, limite atingido, aviso e extrato; e as [regras](regras-financeiras.md#as-regras) 1 a 7, 11 e 13 passam, menos a parte da 7 que olha o diário da auditoria.
+**Pronta quando** dois clientes completam no navegador: cadastro, segundo fator, troca de aparelho, carteira, depósito pago na página do provedor, transferência acima e abaixo de R$ 1.000,00, limite atingido, aviso e extrato; e as [regras](regras-financeiras.md#as-regras) 1 a 7, 11 e 13 passam, menos a parte da 7 que olha o diário da auditoria.
 
 ## Etapa 2. Administração
 
 | Frente | Diretórios | Entrega |
 |---|---|---|
-| **B5** Atos | `core/internal/administration` | Clientes, bloqueio, limites, sessões, segunda pessoa, alertas |
+| **B5** Atos | `core/internal/administration` | Clientes, bloqueio, limites, sessões, segunda pessoa, alertas; `PUT /me/daily-limit`, em que a própria pessoa baixa o limite; a leitura de `risk.alert.raised` no `core-worker` |
 | **B6** Estornos | `core/internal/reversals` | Pedido, aprovação, negação, vencimento |
-| **B7** Conferência | `core/internal/reconciliation` | Reconciliação, métricas, `republish` |
+| **B7** Conferência | `core/internal/reconciliation` | Reconciliação, métricas, `status`, `republish`; a leitura de `audit.checkpoint.signed` no `core-worker` |
 | **F3** Administração | `web/admin` | Todas as telas do administrador |
 | **F4** Estorno do cliente | `web/app/src/features/{reversals,limits}` | Pedido, acompanhamento, limite, carteira bloqueada |
 
@@ -116,20 +126,20 @@ Cada frente é dona exclusiva dos seus diretórios.
 
 | Frente | Diretórios | Entrega |
 |---|---|---|
-| **A1** Auditoria | `audit/` | Diário, provas, comparação com core e provedor, comandos |
-| **R1** Risco | `risk/` | Regras, alertas, reprocessamento |
+| **A1** Auditoria | `audit/` | Diário, provas, comparação com core e provedor, comandos, `make verify` |
+| **R1** Risco | `risk/` | Regras, alertas, mensagens mortas, releitura desde o início |
 | **O1** Observabilidade | `deploy/observability` | Painéis e alertas, inclusive por ausência de dados |
 
-As três são independentes entre si. **Pronta quando** as regras 7, inteira, e 15 passam, cada regra de suspeita dispara em um cenário feito para ela e **não** dispara no uso normal, e os alertas aparecem ao parar cada processo.
+As três são independentes entre si. **Pronta quando** as regras 7, inteira, e 15 passam, cada regra de suspeita dispara em um cenário feito para ela e **não** dispara no uso normal, os alertas aparecem ao parar cada processo, e `make verify` sai com 3 ao parar o `core-worker`, com 1 ao adulterar o banco e com 0 no uso normal.
 
 ## Etapa 4. Provas
 
 | Parte | Diretório | Conteúdo |
 |---|---|---|
 | Integridade | `tests/integrity` | As 15 regras contra o sistema inteiro. A 10 percorre toda a tabela de quedas |
-| Segurança | `tests/security` | Cada teste do [modelo de ameaças](modelo-de-ameacas.md#ameaças-e-controles) e a lista ASVS, requisito a requisito |
-| Ponta a ponta | `tests/e2e` | Os fluxos com dois clientes e dois administradores, o pedido sem resposta, a sessão que vence no meio, a troca de usuário entre abas |
-| Carga | `tests/load` | As metas abaixo; termina com as três conferências saindo com 0 |
+| Segurança | `tests/security` | Cada teste do [modelo de ameaças](modelo-de-ameacas.md#ameaças-e-controles) e a lista ASVS, requisito a requisito. Fica [fora do pacote do avaliador](#etapa-5-versão-de-referência) |
+| Ponta a ponta | `tests/e2e` | Os fluxos com dois clientes e dois administradores, o pedido sem resposta, a sessão que vence no meio, a troca de usuário entre abas; pedido antigo de segunda pessoa, troca de aparelho com código de recuperação |
+| Carga | `tests/load` | As metas abaixo; termina com `make verify` saindo com 0 |
 
 Os testes podem ser escritos desde a etapa 1, a partir dos contratos. Para as regras 3, 5, 10 e 11, o QA **quebra a regra de propósito** e confirma que o teste falha.
 
@@ -151,9 +161,16 @@ README, relatório de segurança e consistência, relatório de colaboração. D
 **Como a versão é preservada**, tudo local e sem envio externo:
 
 1. Marcação anotada `ref-1.0.0` no git, no commit em que todas as provas passaram.
-2. `git bundle` com o histórico até ela, um arquivo que se clona sem servidor.
-3. Imagens exportadas com `docker save`, com o resumo de cada uma, inclusive as de PostgreSQL, NATS e observabilidade.
-4. Lista de componentes (SBOM), resultado das provas e `SHA256SUMS` de tudo, em `~/flowbank-ref-1.0.0/`, só de leitura.
+2. Uma pasta `~/flowbank-ref-1.0.0/`, só de leitura, com duas partes que nunca se misturam:
+
+| Parte | Conteúdo |
+|---|---|
+| `avaliador/` | Código (`git archive`, sem histórico); imagens com `docker save`, inclusive as de PostgreSQL, NATS e observabilidade; lista de componentes (SBOM); README; `SHA256SUMS` de tudo |
+| `interno/` | `git bundle` com o histórico, resultado das provas, relatório de segurança e consistência, relatório de colaboração |
+
+O relatório de segurança é escrito direto em `interno/` e só entra no repositório depois da avaliação. O que está no repositório e não pode ir ao avaliador fica marcado em `.gitattributes` com `export-ignore`, e o `git archive` o deixa de fora sozinho: `docs/architecture/evidencias.*` e `tests/security/`. Um passo da preparação falha se algum deles aparecer no pacote. O índice da arquitetura aponta para a página de evidências, e o README do pacote explica por que esse link não abre.
+
+3. **Ensaio de restauração, só com o pacote.** Em uma pasta vazia, sem rede e sem acesso ao repositório: conferir `SHA256SUMS`, carregar as imagens, criar segredos novos, subir com outro nome de projeto e outras portas, sem compilar nada; rodar `make demo`; fazer um depósito, uma transferência e um estorno; `make verify` tem de sair com 0. Conferir que os resumos das imagens em execução são os da lista. Depois, apagar só esse projeto. **Sem esse ensaio, a versão não é considerada congelada.**
 
 Correções posteriores seguem em outra versão. **A de referência nunca muda**, para que um achado possa ser reproduzido.
 
@@ -161,8 +178,8 @@ Correções posteriores seguem em outra versão. **A de referência nunca muda**
 
 | Recebe | Não recebe, até entregar o relatório |
 |---|---|
-| O código da versão (`git archive`, sem histórico), as imagens, a SBOM e o README | Relatórios internos de segurança, de QA e de revisão, que ficam fora da marcação |
-| Requisitos, arquitetura, contratos, modelo de ameaças e limites aceitos | Histórico do git, conversas e notas de quem construiu |
+| A parte `avaliador/`: código, imagens, SBOM e README | A parte `interno/`: relatórios de segurança, de QA e de revisão, resultados das provas |
+| Requisitos, arquitetura, contratos, modelo de ameaças e limites aceitos | [O que foi testado nesta proposta](evidencias.md), `tests/security`, histórico do git, conversas e notas de quem construiu |
 | `make demo`, que cria clientes e administradores fictícios com senhas próprias | Os segredos do ambiente de desenvolvimento |
 | As regras abaixo | |
 

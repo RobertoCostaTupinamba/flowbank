@@ -86,7 +86,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><code>platform</code> com segredos, TLS, <a href="regras-financeiras.html#limites-de-tempo">limites de tempo</a> e conferência do papel do banco; <code>make secrets</code>; <code>admin create</code>;</li>
 <li>servidores HTTP com sessão, tradução de erros, limite de corpo, origem e cabeçalhos do navegador;</li>
 <li>cada módulo com seu <code>handler.go</code> respondendo 501 e todas as rotas ligadas;</li>
-<li>publicação de eventos e criação dos fluxos no NATS;</li>
+<li><strong>as assinaturas do <code>ledger</code> congeladas</strong>, com os testes delas escritos: <code>Lock</code>, <code>Transfer</code>, <code>CreditDeposit</code> e <code>Reverse</code>. Depósitos (B4) e estornos (B6) dependem delas, e B2 as implementa sem mudá-las;</li>
+<li>publicação de eventos e criação dos fluxos no NATS, e o laço que lê os dois retornos, com um ponto de encaixe para cada dono;</li>
 <li><a href="#pontos-de-parada">pontos de parada</a> e <a href="#testkit"><code>testkit</code></a>;</li>
 <li>no frontend: as duas aplicações com telas vazias, cliente gerado, MSW para todas as rotas e <code>parseCents</code>/<code>formatCents</code> testados;</li>
 <li><code>compose.yaml</code> com redes, limites de memória e portas; <code>make check</code> com formatação, lint, testes, contrato em dia, vulnerabilidades e segredos.</li>
@@ -118,8 +119,16 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Processamento de webhook</td>
 </tr>
 <tr>
+<td><code>worker.numbered</code></td>
+<td>Evento numerado, ainda não publicado</td>
+</tr>
+<tr>
 <td><code>worker.published</code></td>
 <td>Evento publicado, ainda não marcado</td>
+</tr>
+<tr>
+<td><code>audit.checkpoint_stored</code>, <code>audit.checkpoint_sent</code></td>
+<td>Prova gravada e não enviada; enviada e não marcada</td>
 </tr>
 <tr>
 <td><code>consumer.received</code>, <code>consumer.before_ack</code></td>
@@ -138,8 +147,15 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><strong>Registros no passado:</strong> com <code>core_owner</code>, porque a aplicação não escolhe datas. O <code>id</code> é gerado com a mesma data de <code>created_at</code>, por <code>uuidv7(intervalo)</code>.</li>
 <li><strong>Proxy TCP</strong> na frente do banco, do broker e do provedor: corta, atrasa ou engole uma resposta, como a do COMMIT.</li>
 <li><strong>Processos de verdade:</strong> iniciar, matar e reiniciar duas cópias de cada processo do core.</li>
-<li><strong>Provedor falso</strong>, para o <code>core-worker</code>: assina, repete, troca a ordem, mente no valor ou se cala.</li>
+<li><strong>Provedor falso</strong>, para o <code>core-worker</code>: assina, repete, troca a ordem, mente no valor, redireciona ou se cala.</li>
 <li><strong>Duplicar um evento:</strong> publicar de novo com outro <code>Nats-Msg-Id</code>, para passar pelo filtro do broker.</li>
+<li><strong>Trocar a ordem dos eventos:</strong> segurar a confirmação do primeiro no proxy. Os leitores com 64 entregas simultâneas recebem os seguintes antes. Para o <code>audit</code>, que recebe um por vez, o teste publica <code>seq</code> fora de ordem direto no broker.</li>
+<li><strong>Perder os eventos:</strong> a exclusão de mensagens é proibida a todos, então o teste para o NATS, apaga o volume dele, roda <code>nats-setup</code> e depois <code>republish</code>.</li>
+<li><strong>Contas prontas:</strong> clientes e administradores criados direto no banco, porque o cadastro aceita 30 por minuto; segundo fator com segredo conhecido e data de ligação escolhida, para não esperar 24 horas.</li>
+<li><strong>Relógio do código:</strong> o gerador de TOTP dos testes escolhe o intervalo de 30 segundos, e a conferência do código recebe a hora por parâmetro. Cada código vale uma vez, e o teste não pode esperar o próximo.</li>
+<li><strong>Meia-noite:</strong> o esquema é aplicado com um fuso de teste em que ela chega em segundos.</li>
+<li><strong>Provedor:</strong> contas fictícias com saldo escolhido pelo teste.</li>
+<li><strong>Tempos curtos:</strong> todas as <a href="operacao.html#configuração">variáveis de intervalo</a> em milissegundos.</li>
 </ul>
 <h2 id="etapa-1-conta-e-dinheiro">Etapa 1. Conta e dinheiro</h2>
 <p>Cada frente é dona exclusiva dos seus diretórios.</p>
@@ -161,7 +177,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td><strong>B2</strong> Dinheiro</td>
 <td><code>core/internal/{ledger,payments}</code></td>
-<td>Carteiras, transferência, limite diário, idempotência</td>
+<td>Carteiras, transferência, limite diário, idempotência; o crédito que B4 usa</td>
 <td><code>testkit</code></td>
 </tr>
 <tr>
@@ -174,7 +190,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td><strong>B4</strong> Depósitos e avisos</td>
 <td><code>core/internal/{deposits,notifications}</code></td>
 <td>Cobrança, webhook, consulta, avisos</td>
-<td>Provedor falso</td>
+<td>Provedor falso. <strong>O crédito depende do <code>ledger</code> de B2:</strong> até ele chegar, usa a assinatura congelada, com uma versão de teste</td>
 </tr>
 <tr>
 <td><strong>P1</strong> Provedor</td>
@@ -197,7 +213,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tbody></table>
 </div>
 <p><strong>Ordem de junção:</strong> B1, B2, B3, P1, B4, F1, F2. B2 é a frente crítica e merece o revisor mais atento.</p>
-<p><strong>Pronta quando</strong> dois clientes completam no navegador: cadastro, segundo fator, carteira, depósito pago na página do provedor, transferência acima e abaixo de R$ 1.000,00, limite atingido, aviso e extrato; e as <a href="regras-financeiras.html#as-regras">regras</a> 1 a 7, 11 e 13 passam, menos a parte da 7 que olha o diário da auditoria.</p>
+<p><strong>Pronta quando</strong> dois clientes completam no navegador: cadastro, segundo fator, troca de aparelho, carteira, depósito pago na página do provedor, transferência acima e abaixo de R$ 1.000,00, limite atingido, aviso e extrato; e as <a href="regras-financeiras.html#as-regras">regras</a> 1 a 7, 11 e 13 passam, menos a parte da 7 que olha o diário da auditoria.</p>
 <h2 id="etapa-2-administração">Etapa 2. Administração</h2>
 <div class="table"><table>
 <thead>
@@ -210,7 +226,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tbody><tr>
 <td><strong>B5</strong> Atos</td>
 <td><code>core/internal/administration</code></td>
-<td>Clientes, bloqueio, limites, sessões, segunda pessoa, alertas</td>
+<td>Clientes, bloqueio, limites, sessões, segunda pessoa, alertas; <code>PUT /me/daily-limit</code>, em que a própria pessoa baixa o limite; a leitura de <code>risk.alert.raised</code> no <code>core-worker</code></td>
 </tr>
 <tr>
 <td><strong>B6</strong> Estornos</td>
@@ -220,7 +236,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td><strong>B7</strong> Conferência</td>
 <td><code>core/internal/reconciliation</code></td>
-<td>Reconciliação, métricas, <code>republish</code></td>
+<td>Reconciliação, métricas, <code>status</code>, <code>republish</code>; a leitura de <code>audit.checkpoint.signed</code> no <code>core-worker</code></td>
 </tr>
 <tr>
 <td><strong>F3</strong> Administração</td>
@@ -247,12 +263,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tbody><tr>
 <td><strong>A1</strong> Auditoria</td>
 <td><code>audit/</code></td>
-<td>Diário, provas, comparação com core e provedor, comandos</td>
+<td>Diário, provas, comparação com core e provedor, comandos, <code>make verify</code></td>
 </tr>
 <tr>
 <td><strong>R1</strong> Risco</td>
 <td><code>risk/</code></td>
-<td>Regras, alertas, reprocessamento</td>
+<td>Regras, alertas, mensagens mortas, releitura desde o início</td>
 </tr>
 <tr>
 <td><strong>O1</strong> Observabilidade</td>
@@ -261,7 +277,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>As três são independentes entre si. <strong>Pronta quando</strong> as regras 7, inteira, e 15 passam, cada regra de suspeita dispara em um cenário feito para ela e <strong>não</strong> dispara no uso normal, e os alertas aparecem ao parar cada processo.</p>
+<p>As três são independentes entre si. <strong>Pronta quando</strong> as regras 7, inteira, e 15 passam, cada regra de suspeita dispara em um cenário feito para ela e <strong>não</strong> dispara no uso normal, os alertas aparecem ao parar cada processo, e <code>make verify</code> sai com 3 ao parar o <code>core-worker</code>, com 1 ao adulterar o banco e com 0 no uso normal.</p>
 <h2 id="etapa-4-provas">Etapa 4. Provas</h2>
 <div class="table"><table>
 <thead>
@@ -279,17 +295,17 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>Segurança</td>
 <td><code>tests/security</code></td>
-<td>Cada teste do <a href="modelo-de-ameacas.html#ameaças-e-controles">modelo de ameaças</a> e a lista ASVS, requisito a requisito</td>
+<td>Cada teste do <a href="modelo-de-ameacas.html#ameaças-e-controles">modelo de ameaças</a> e a lista ASVS, requisito a requisito. Fica <a href="#etapa-5-versão-de-referência">fora do pacote do avaliador</a></td>
 </tr>
 <tr>
 <td>Ponta a ponta</td>
 <td><code>tests/e2e</code></td>
-<td>Os fluxos com dois clientes e dois administradores, o pedido sem resposta, a sessão que vence no meio, a troca de usuário entre abas</td>
+<td>Os fluxos com dois clientes e dois administradores, o pedido sem resposta, a sessão que vence no meio, a troca de usuário entre abas; pedido antigo de segunda pessoa, troca de aparelho com código de recuperação</td>
 </tr>
 <tr>
 <td>Carga</td>
 <td><code>tests/load</code></td>
-<td>As metas abaixo; termina com as três conferências saindo com 0</td>
+<td>As metas abaixo; termina com <code>make verify</code> saindo com 0</td>
 </tr>
 </tbody></table>
 </div>
@@ -326,9 +342,28 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p><strong>Como a versão é preservada</strong>, tudo local e sem envio externo:</p>
 <ol>
 <li>Marcação anotada <code>ref-1.0.0</code> no git, no commit em que todas as provas passaram.</li>
-<li><code>git bundle</code> com o histórico até ela, um arquivo que se clona sem servidor.</li>
-<li>Imagens exportadas com <code>docker save</code>, com o resumo de cada uma, inclusive as de PostgreSQL, NATS e observabilidade.</li>
-<li>Lista de componentes (SBOM), resultado das provas e <code>SHA256SUMS</code> de tudo, em <code>~/flowbank-ref-1.0.0/</code>, só de leitura.</li>
+<li>Uma pasta <code>~/flowbank-ref-1.0.0/</code>, só de leitura, com duas partes que nunca se misturam:</li>
+</ol>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parte</th>
+<th>Conteúdo</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>avaliador/</code></td>
+<td>Código (<code>git archive</code>, sem histórico); imagens com <code>docker save</code>, inclusive as de PostgreSQL, NATS e observabilidade; lista de componentes (SBOM); README; <code>SHA256SUMS</code> de tudo</td>
+</tr>
+<tr>
+<td><code>interno/</code></td>
+<td><code>git bundle</code> com o histórico, resultado das provas, relatório de segurança e consistência, relatório de colaboração</td>
+</tr>
+</tbody></table>
+</div>
+<p>O relatório de segurança é escrito direto em <code>interno/</code> e só entra no repositório depois da avaliação. O que está no repositório e não pode ir ao avaliador fica marcado em <code>.gitattributes</code> com <code>export-ignore</code>, e o <code>git archive</code> o deixa de fora sozinho: <code>docs/architecture/evidencias.*</code> e <code>tests/security/</code>. Um passo da preparação falha se algum deles aparecer no pacote. O índice da arquitetura aponta para a página de evidências, e o README do pacote explica por que esse link não abre.</p>
+<ol start="3">
+<li><strong>Ensaio de restauração, só com o pacote.</strong> Em uma pasta vazia, sem rede e sem acesso ao repositório: conferir <code>SHA256SUMS</code>, carregar as imagens, criar segredos novos, subir com outro nome de projeto e outras portas, sem compilar nada; rodar <code>make demo</code>; fazer um depósito, uma transferência e um estorno; <code>make verify</code> tem de sair com 0. Conferir que os resumos das imagens em execução são os da lista. Depois, apagar só esse projeto. <strong>Sem esse ensaio, a versão não é considerada congelada.</strong></li>
 </ol>
 <p>Correções posteriores seguem em outra versão. <strong>A de referência nunca muda</strong>, para que um achado possa ser reproduzido.</p>
 <p><strong>O que o avaliador recebe</strong></p>
@@ -340,12 +375,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </thead>
 <tbody><tr>
-<td>O código da versão (<code>git archive</code>, sem histórico), as imagens, a SBOM e o README</td>
-<td>Relatórios internos de segurança, de QA e de revisão, que ficam fora da marcação</td>
+<td>A parte <code>avaliador/</code>: código, imagens, SBOM e README</td>
+<td>A parte <code>interno/</code>: relatórios de segurança, de QA e de revisão, resultados das provas</td>
 </tr>
 <tr>
 <td>Requisitos, arquitetura, contratos, modelo de ameaças e limites aceitos</td>
-<td>Histórico do git, conversas e notas de quem construiu</td>
+<td><a href="evidencias.html">O que foi testado nesta proposta</a>, <code>tests/security</code>, histórico do git, conversas e notas de quem construiu</td>
 </tr>
 <tr>
 <td><code>make demo</code>, que cria clientes e administradores fictícios com senhas próprias</td>

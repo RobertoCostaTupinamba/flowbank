@@ -49,9 +49,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>4</td>
 <td>Requisição duplicada não gera débito duplicado</td>
-<td><code>UNIQUE (initiated_by, idempotency_key)</code> na própria transação, com trava por chave</td>
+<td><code>UNIQUE (initiated_by, type, idempotency_key)</code> na própria transação, com trava por chave</td>
 <td>Banco e transação</td>
-<td>50 requisições iguais ao mesmo tempo, divididas entre dois processos <code>core-api</code>: <strong>50 respostas 201</strong> com o mesmo <code>id</code>, uma transação, um débito. Reiniciar e repetir: mesmo <code>id</code></td>
+<td>50 requisições iguais ao mesmo tempo, divididas entre dois processos <code>core-api</code>: <strong>50 respostas 201</strong> com o mesmo <code>id</code>, uma transação, um débito. Reiniciar e repetir: mesmo <code>id</code>. Transferir usando como chave o id de um depósito e o de um pedido de estorno: o crédito e o estorno ainda acontecem</td>
 </tr>
 <tr>
 <td>5</td>
@@ -84,9 +84,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>9</td>
 <td>Usar transação compensatória</td>
-<td>O estorno é uma transação nova, espelho da original e ligada a ela. O banco confere o espelho, a aprovação e permite um só</td>
+<td>O estorno é uma transação nova, espelho da original e ligada a ela. O banco confere o espelho, a aprovação e permite um só. Pedido aprovado sem o movimento não passa no COMMIT</td>
 <td>Banco</td>
-<td>10 aprovações ao mesmo tempo: uma conclui, as demais recebem 409, um só crédito. Estorno competindo com 10 gastos do mesmo saldo: só um dos 11 conclui. Direto no banco: outro valor, sem aprovação, estorno de estorno</td>
+<td>10 aprovações ao mesmo tempo: uma conclui, as demais recebem 409, um só crédito. Acima de R$ 1.000,00, dois administradores <strong>diferentes</strong> ao mesmo tempo, 30 vezes: sempre um movimento, nenhum pedido preso. Estorno competindo com 10 gastos do mesmo saldo: só um dos 11 conclui. Direto no banco: outro valor, sem aprovação, estorno de estorno, <code>approved</code> sem movimento</td>
 </tr>
 <tr>
 <td>10</td>
@@ -99,8 +99,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>11</td>
 <td>Limite diário não pode ser furado</td>
 <td>Uma linha por pessoa e dia em <code>daily_usage</code>, somada no próprio <code>INSERT</code> da transferência, com recusa se passar</td>
-<td>Banco</td>
-<td>50 transferências simultâneas de R$ 300,00 saindo de <strong>três carteiras da mesma pessoa</strong>, limite de R$ 5.000,00: 16 concluem, 34 recebem 422. Repetir sem a conferência do Go: ainda 16. Com uma carteira só, a trava da carteira esconderia a falha</td>
+<td>Banco. O código acima de R$ 1.000,00, só no Go</td>
+<td>Pessoa com segundo fator há mais de 24 horas e código recente: 50 transferências simultâneas de R$ 300,00 saindo de <strong>três carteiras dela</strong>, limite de R$ 5.000,00: 16 concluem, 34 recebem 422. Repetir sem a conferência do Go: ainda 16. Com uma carteira só, a trava da carteira esconderia a falha. As mesmas 50 <strong>sem</strong> código recente: 3 concluem, 47 recebem 403. Baixar o limite e virar o dia no meio de uma transferência: <a href="#limite-ou-dia-que-muda-no-meio">resultados definidos</a></td>
 </tr>
 <tr>
 <td>12</td>
@@ -114,14 +114,14 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Depósito só com origem comprovada</td>
 <td>Só <code>core_worker</code> cria depósito, uma vez por pedido, com o valor e a carteira do pedido</td>
 <td>Banco</td>
-<td>O mesmo webhook 20 vezes ao mesmo tempo credita uma vez. Assinatura de outra chave, corpo alterado e valor diferente não creditam. Com <code>core_api</code> e <code>core_admin</code>, criar depósito tem de falhar</td>
+<td>O mesmo webhook 20 vezes ao mesmo tempo credita uma vez; webhook e consulta ao provedor juntos, também. Assinatura de outra chave, corpo alterado e valor diferente não creditam. Com <code>core_api</code> e <code>core_admin</code>, criar depósito tem de falhar</td>
 </tr>
 <tr>
 <td>14</td>
 <td>Ninguém decide sozinho o que é sensível</td>
 <td>Aprovação e segunda pessoa são conferidas por restrição e gatilho</td>
 <td>Banco</td>
-<td>A mesma pessoa confirma o próprio pedido; a mesma pessoa aprova duas vezes um estorno acima de R$ 1.000,00; cliente tenta agir como administrador: tudo falha</td>
+<td>A mesma pessoa confirma o próprio pedido; a mesma pessoa aprova duas vezes um estorno acima de R$ 1.000,00; cliente tenta agir como administrador; administrador conclui alerta sobre si mesmo: tudo falha. Pedido de desbloqueio ou de aumento anterior a uma proteção mais nova, com mais de 24 horas ou de administrador removido: não pode ser confirmado</td>
 </tr>
 <tr>
 <td>15</td>
@@ -176,19 +176,38 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p>A última coluna é imposta pelo banco: invadir um processo não dá acesso aos outros tipos de movimento.</p>
 <p><code>provider_settlement</code> é a única conta que pode ficar negativa. Seu saldo negativo é o total recebido do provedor, e a auditoria o compara com o que o provedor diz ter cobrado.</p>
 <h2 id="transferência-passo-a-passo">Transferência passo a passo</h2>
-<p>Os passos 1 a 8 são uma única transação do banco em <code>READ COMMITTED</code>.</p>
+<p>Os passos 1 a 9 são uma única transação do banco em <code>READ COMMITTED</code>.</p>
 <ol>
 <li><code>BEGIN</code>. A conexão já traz os <a href="#limites-de-tempo">limites de tempo</a>.</li>
-<li><code>SELECT pg_advisory_xact_lock(hashtextextended(usuario || &#39;:&#39; || chave, 0))</code>. Requisições com a mesma chave passam uma por vez.</li>
-<li>Procura transação com <code>(initiated_by, idempotency_key)</code>. Se existir, encerra e responde conforme a <a href="#idempotência">idempotência</a>.</li>
+<li><code>SELECT pg_advisory_xact_lock(hashtextextended(usuario || &#39;:transfer:&#39; || chave, 0))</code>. Requisições com a mesma chave passam uma por vez.</li>
+<li>Procura transação com <code>(initiated_by, type = &#39;transfer&#39;, idempotency_key)</code>. Se existir, encerra e responde conforme a <a href="#idempotência">idempotência</a>.</li>
 <li><code>SELECT ... FROM accounts WHERE id = ANY(...) ORDER BY id FOR UPDATE</code>. Trava as duas contas; lê dono, saldo e bloqueio atuais.</li>
-<li>Se o destino é de outra pessoa, <code>lock_daily_transfers(usuario)</code> trava e devolve o uso de hoje e o limite. Acima do valor que pede código, confere se a sessão tem código recente; se não tiver, desfaz tudo e responde 403.</li>
-<li>Carteira bloqueada, sem saldo ou acima do limite: grava a transação <code>rejected</code> com o motivo, faz COMMIT e responde 422.</li>
-<li>Senão, grava a transação <code>completed</code> e os dois lançamentos. Os gatilhos atualizam saldos, somam o limite e gravam o evento.</li>
+<li>Se o destino é de outra pessoa, <code>lock_daily_transfers(usuario)</code> trava e devolve o uso de hoje e o limite.</li>
+<li>Carteira bloqueada, sem saldo ou acima do limite, nesta ordem: grava a transação <code>rejected</code> com o motivo, faz COMMIT e responde 422.</li>
+<li>Se a transferência leva o total do dia acima de R$ 1.000,00, confere o segundo fator e o código recente. Se faltar, <code>ROLLBACK</code> e 403: nada fica gravado. Fica por último para não pedir código a quem será recusado de qualquer modo.</li>
+<li>Grava a transação <code>completed</code> e os dois lançamentos. Os gatilhos atualizam saldos, somam o limite e gravam o evento.</li>
 <li><code>COMMIT</code>. O gatilho adiado confere a transação inteira.</li>
 </ol>
 <p><strong>Ordem das travas, para todo o código:</strong> pedido ou chave; depois contas, em ordem de <code>id</code>; por último, a linha do limite diário. Como todos seguem a mesma ordem, ninguém espera em círculo.</p>
-<p>Se ainda assim o PostgreSQL devolver deadlock (<code>40P01</code>) ou falha de serialização (<code>40001</code>), a aplicação refaz a transação inteira, até 3 tentativas, com espera aleatória de 10 a 50 ms. Esgotadas as tentativas ou um dos limites abaixo, a resposta é 503 com <code>Retry-After: 1</code>.</p>
+<p>Se ainda assim o PostgreSQL devolver deadlock (<code>40P01</code>) ou falha de serialização (<code>40001</code>), ou se o banco recusar por limite (<code>FB001</code>) o que o passo 6 deixou passar, a aplicação faz <code>ROLLBACK</code> e refaz tudo desde o passo 1, no máximo 3 tentativas ao todo, com espera aleatória de 10 a 50 ms. Esgotadas as tentativas ou um dos limites abaixo, a resposta é 503 com <code>Retry-After: 1</code>.</p>
+<h3 id="limite-ou-dia-que-muda-no-meio">Limite ou dia que muda no meio</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>O que acontece durante a transferência</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>O limite é baixado depois do passo 5</td>
+<td>O banco recusa com <code>FB001</code>. A nova tentativa lê o limite novo: conclui, se couber, ou grava a rejeição e responde 422</td>
+</tr>
+<tr>
+<td>Passa da meia-noite</td>
+<td>Vale o dia em que a tentativa <strong>começou</strong>, na leitura, na recusa e na soma. Ele fica em <code>business_day</code>, na transação. Uma nova tentativa começa de novo e usa o dia novo</td>
+</tr>
+</tbody></table>
+</div>
 <h3 id="limites-de-tempo">Limites de tempo</h3>
 <div class="table"><table>
 <thead>
@@ -239,7 +258,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </div>
 <p>O primeiro é menor que o segundo de propósito: quem espera por um processo congelado consegue concluir, em vez de falhar. A reconciliação e a leitura da auditoria usam <code>statement_timeout</code> de 5 minutos.</p>
 <h3 id="relógio">Relógio</h3>
-<p>Vale o relógio do banco, por <code>clock_timestamp()</code>, lido <strong>depois</strong> de obter as travas. Um prazo que venceu durante a espera está vencido. Exatamente no limite ainda vale; um microssegundo depois, não. O dia de uma transação é o de <code>created_at</code> em America/Sao_Paulo.</p>
+<p>Vale o relógio do banco, por <code>clock_timestamp()</code>, lido <strong>depois</strong> de obter as travas. Um prazo que venceu durante a espera está vencido. Exatamente no limite ainda vale; um microssegundo depois, não. A exceção é o dia do limite: é o do início da transação do banco, em America/Sao_Paulo, fixado uma vez por tentativa e gravado em <code>business_day</code>. Por isso <code>created_at</code> pode ser alguns segundos do dia seguinte. O dashboard também soma por <code>business_day</code>.</p>
 <h2 id="limite-diário">Limite diário</h2>
 <div class="table"><table>
 <thead>
@@ -266,7 +285,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Qual dia</td>
-<td>O dia de calendário em America/Sao_Paulo, pelo relógio do banco. Zera à meia-noite</td>
+<td>O dia de calendário em America/Sao_Paulo, pelo relógio do banco, <a href="#limite-ou-dia-que-muda-no-meio">fixado no início</a>. Zera à meia-noite</td>
 </tr>
 <tr>
 <td>Quem baixa</td>
@@ -274,7 +293,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Quem sobe</td>
-<td>Um administrador pede e <strong>outro</strong> confirma. Vale na hora da confirmação</td>
+<td>Um administrador pede e <strong>outro</strong> confirma. Vale na hora da confirmação. Se o limite for baixado antes dela, o pedido é <a href="seguranca.html#pedidos-que-esperam-outra-pessoa">cancelado</a></td>
 </tr>
 <tr>
 <td>Efeito do estorno</td>
@@ -286,9 +305,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p><strong>Por que transferências simultâneas não furam.</strong> A soma do dia é uma única linha por pessoa. Cada transferência a trava antes de decidir e a soma dentro do próprio <code>INSERT</code>, no banco. A segunda espera a primeira e enxerga o valor já somado, mesmo saindo de outra carteira. Conferido sem trava, o mesmo teste deixou passar R$ 7.500,00 com limite de R$ 5.000,00.</p>
-<p><strong>Código acima de R$ 1.000,00 no dia.</strong> A transferência que leva o total do dia acima desse valor exige um código do segundo fator digitado nos últimos 5 minutos. Quem não ligou o segundo fator não passa desse total. Nada é gravado quando falta o código, e a chave continua livre para repetir.</p>
-<p><strong>Depósitos</strong> têm um teto próprio: R$ 10.000,00 <strong>pedidos</strong> por pessoa por dia, mesmo que não sejam pagos. Ele limita o dano de um provedor comprometido e não é ajustável por administrador.</p>
+<p><strong>Por que transferências simultâneas não furam.</strong> A soma do dia é uma única linha por pessoa. Cada transferência a trava antes de decidir e a soma dentro do próprio <code>INSERT</code>, no banco. A segunda espera a primeira e enxerga o valor já somado, mesmo saindo de outra carteira. Conferido sem trava, o mesmo teste deixou passar R$ 9.000,00 com limite de R$ 5.000,00.</p>
+<p><strong>Código acima de R$ 1.000,00 no dia.</strong> A transferência que leva o total do dia acima desse valor exige um código do aplicativo digitado nos últimos 5 minutos. Não passa desse total quem não ligou o segundo fator, nem quem o ligou, religou ou trocou <strong>há menos de 24 horas</strong>: sem essa espera, uma senha roubada bastaria para ligar um segundo fator e movimentar mais. Nada é gravado quando falta o código, e a chave continua livre para repetir. Este valor é conferido só no <code>core-api</code>; o que o banco garante sozinho é o limite diário.</p>
+<p><strong>Depósitos</strong> têm um teto próprio: R$ 10.000,00 <strong>pedidos</strong> por pessoa por dia, mesmo que não sejam pagos. Ele limita o dano de um provedor comprometido e não é ajustável por administrador. <strong>Um pedido recusado ou vencido não devolve o teto:</strong> quem pedir R$ 10.000,00 e não pagar só pede outro depósito no dia seguinte.</p>
 <h2 id="carteira-bloqueada">Carteira bloqueada</h2>
 <p>O bloqueio impede a pessoa de <strong>tirar</strong> dinheiro. Não impede que ele entre, nem uma decisão de administrador.</p>
 <div class="table"><table>
@@ -332,9 +351,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p><strong>Quem bloqueia:</strong> um administrador, sozinho e na hora, porque é proteção. <strong>Quem desbloqueia:</strong> um administrador pede e outro confirma em até 24 horas. <strong>Motivo</strong> é obrigatório nos dois, fica em <code>admin_actions</code>, que não pode ser apagada, e segue para a auditoria. O dono da carteira é avisado e vê &quot;Bloqueada&quot;; não vê o motivo. Bloquear uma carteira não bloqueia as outras da mesma pessoa.</p>
+<p><strong>Quem bloqueia:</strong> um administrador, sozinho e na hora, porque é proteção. <strong>Quem desbloqueia:</strong> um administrador pede e outro confirma em até 24 horas; um bloqueio feito nesse intervalo cancela o pedido. <strong>Motivo</strong> é obrigatório nos dois, fica em <code>admin_actions</code>, que não pode ser apagada, e segue para a auditoria. O dono da carteira é avisado e vê &quot;Bloqueada&quot;; não vê o motivo. Bloquear uma carteira não bloqueia as outras da mesma pessoa.</p>
 <h2 id="depósito">Depósito</h2>
-<p>O dinheiro só nasce em contas fictícias do provedor, cadastradas na instalação e com saldo finito.</p>
+<p>O dinheiro só nasce em contas fictícias do provedor, criadas na instalação e com saldo finito: duas com R$ 100.000,00 e uma com R$ 50,00, para se ver a recusa. O operador repõe com <code>flowbank provider account fund &lt;conta&gt; &lt;centavos&gt;</code>.</p>
 <ol>
 <li>A pessoa pede um valor. O <code>core-api</code> grava o pedido, <code>requested</code>, e responde 202.</li>
 <li>O <code>core-worker</code> cria a cobrança no provedor, com o id do pedido como referência. Repetir devolve a mesma cobrança. Guarda o endereço de pagamento: <code>awaiting_payment</code>.</li>
@@ -342,6 +361,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li>O provedor debita a conta fictícia e grava o webhook na mesma transação, depois o envia assinado.</li>
 <li>O <code>core-worker</code> confere a assinatura e o prazo, grava em <code>webhook_inbox</code> e responde. Em seguida processa: confere de novo e credita.</li>
 </ol>
+<p><strong>O que vale no provedor.</strong> Uma cobrança vence 24 horas depois de criada. Paga, recusada e vencida são finais: a página informa e não aceita outro pagamento. Se a conta escolhida não tem saldo, a página avisa, a cobrança continua aberta e a pessoa escolhe outra. Só o operador devolve uma cobrança paga.</p>
 <div class="table"><table>
 <thead>
 <tr>
@@ -363,7 +383,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Fora de ordem: &quot;pago&quot; depois de &quot;vencido&quot; ou &quot;recusado&quot;</td>
-<td>Credita. O dinheiro saiu da origem, e só o provedor sabe disso</td>
+<td>Credita. O nosso provedor não faz isso, mas um de verdade pode fazer. O dinheiro saiu da origem, e só o provedor sabe disso</td>
 </tr>
 <tr>
 <td>Fora de ordem: &quot;vencido&quot; depois de &quot;pago&quot;</td>
@@ -383,7 +403,11 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Webhook nunca chega</td>
-<td>O <code>core-worker</code> consulta o provedor a cada 2 minutos na primeira hora e a cada 10 depois. A resposta segue o mesmo caminho do webhook</td>
+<td>O <code>core-worker</code> consulta o provedor a cada 2 minutos na primeira hora e a cada 10 depois, até uma situação final, que vem no máximo com o vencimento. A resposta segue o mesmo caminho do webhook</td>
+</tr>
+<tr>
+<td>Provedor diz que não conhece a cobrança já criada</td>
+<td>Vai para <code>under_review</code> e alerta: o provedor perdeu dados</td>
 </tr>
 <tr>
 <td>Provedor fora do ar</td>
@@ -409,7 +433,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>O que pode ser pedido</td>
-<td>Transferência concluída, sempre inteira. Depósito e estorno, não</td>
+<td>Transferência concluída para <strong>outra pessoa</strong>, sempre inteira. Depósito, estorno e transferência entre carteiras próprias, não: 422 <code>not_reversible</code>. Nesse último caso basta transferir de volta</td>
 </tr>
 <tr>
 <td>Quem aprova</td>
@@ -425,7 +449,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Prazo para decidir</td>
-<td>7 dias. Depois vence, e a pessoa pode pedir de novo dentro dos 90 dias</td>
+<td>7 dias. Depois vence, e a pessoa pode pedir de novo dentro dos 90 dias. Pedido fora do prazo dá 409 mesmo que o <code>core-worker</code> ainda não o tenha marcado como vencido</td>
 </tr>
 <tr>
 <td>Negado</td>
@@ -433,7 +457,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Sem saldo na hora da aprovação</td>
-<td>Nada muda: 422 <code>insufficient_funds</code>, o pedido continua pendente e pode ser aprovado depois. Nenhum saldo fica negativo e não se cria dívida</td>
+<td>A aprovação que faria o movimento é desfeita: 422 <code>insufficient_funds</code>. O pedido continua pendente, com a primeira aprovação, se houver, e pode ser aprovado depois. Nenhum saldo fica negativo e não se cria dívida</td>
 </tr>
 <tr>
 <td>Carteira bloqueada na hora</td>
@@ -441,7 +465,11 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Duas aprovações simultâneas</td>
-<td>A primeira trava o pedido. A segunda espera, vê o pedido decidido e recebe 409. Um só movimento</td>
+<td>A primeira trava o pedido. A segunda espera: se ele já foi decidido, recebe 409; se faltava uma pessoa e é outra, completa. Um só movimento</td>
+</tr>
+<tr>
+<td>Quem aprovou deixa de ser administrador antes da decisão</td>
+<td>A aprovação dele deixa de contar; falta outra pessoa</td>
 </tr>
 <tr>
 <td>Pedido repetido</td>
@@ -453,7 +481,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>A aprovação final e o movimento do dinheiro são <strong>a mesma transação</strong>: não existe estorno aprovado e não executado.</p>
+<p>A aprovação final e o movimento do dinheiro são <strong>a mesma transação</strong>: não existe estorno aprovado e não executado, e o banco recusa no COMMIT quem tentar gravar um.</p>
 <p>O administrador decide sem ouvir quem recebeu. É o ponto mais discutível desta regra; veja o <a href="adr/014-estorno-com-aprovacao.html">ADR 014</a>.</p>
 <h2 id="idempotência">Idempotência</h2>
 <div class="table"><table>
@@ -469,7 +497,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Escopo</td>
-<td>Pessoa + tipo de operação + chave</td>
+<td>Pessoa + tipo de operação + chave, no banco, na busca e na consulta. Sem o tipo, uma transferência feita com o id de um depósito como chave impediria o crédito dele</td>
 </tr>
 <tr>
 <td>Validade</td>
@@ -510,11 +538,15 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </thead>
 <tbody><tr>
 <td>201, 202, 400, 404, 409, 422 ou 403 que não peça código</td>
-<td>Resultado definitivo desta tentativa: mostra e apaga a pendência</td>
+<td>Resultado definitivo desta tentativa: mostra e apaga a pendência. Em <code>second_factor_too_new</code>, mostra também quando o teto acaba</td>
 </tr>
 <tr>
 <td>403 <code>step_up_required</code></td>
 <td>Pede o código e envia de novo com a mesma chave</td>
+</tr>
+<tr>
+<td>429 ao digitar o código</td>
+<td>Mantém a pendência, mostra o tempo de <code>Retry-After</code> e não reenvia sozinho</td>
 </tr>
 <tr>
 <td>Falha de rede, 15 s sem resposta ou 5xx</td>
@@ -566,8 +598,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Ato com segunda pessoa</td>
-<td><code>pending</code> → <code>applied</code> ou <code>denied</code>. Após 24 horas não pode mais ser confirmado</td>
-<td><code>applied</code>, <code>denied</code></td>
+<td><code>pending</code> → <code>applied</code>, <code>denied</code>, <code>cancelled</code> (veio uma proteção mais nova, ou quem pediu foi removido) ou <code>expired</code> (24 horas)</td>
+<td>Os quatro</td>
 </tr>
 </tbody></table>
 </div>
@@ -631,6 +663,11 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>O core consulta quando ele voltar</td>
 </tr>
 <tr>
+<td>O arquivo do <code>provider</code> se perde</td>
+<td>O que já foi creditado no core</td>
+<td>Pedidos em aberto vão para <code>under_review</code>. A auditoria acusa créditos sem cobrança, e é verdade: a origem deles sumiu. Não há recuperação sem backup</td>
+</tr>
+<tr>
 <td><code>provider</code>, entre debitar a origem e avisar</td>
 <td>O webhook, gravado junto com o débito</td>
 <td>Envia quando voltar; o core também consulta</td>
@@ -646,19 +683,34 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td><code>flowbank core republish --from &lt;seq&gt;</code>; a auditoria acusa a lacuna até lá</td>
 </tr>
 <tr>
-<td><code>audit</code> cai</td>
-<td>Eventos ficam no broker</td>
-<td>Continua de onde parou; o alerta de atraso dispara</td>
+<td><code>audit</code> cai, ou só o banco dele</td>
+<td>Eventos ficam no broker, sem limite de entregas</td>
+<td>Continua de onde parou; o alerta de atraso dispara. Sem o banco, ele não confirma nenhum evento e a conferência sai com &quot;não conferiu&quot;</td>
 </tr>
 <tr>
-<td><code>risk</code> cai ou perde o arquivo</td>
+<td><code>audit</code>, entre assinar uma prova e enviá-la</td>
+<td>A prova, no banco dele</td>
+<td>Envia ao voltar; o core ignora repetida</td>
+</tr>
+<tr>
+<td><code>core-worker</code>, entre numerar e publicar</td>
+<td>O número, já gravado</td>
+<td>Publica com o mesmo número</td>
+</tr>
+<tr>
+<td><code>risk</code> cai</td>
 <td>Nada do núcleo</td>
-<td>Relê os eventos; alertas repetidos têm o mesmo id e não duplicam</td>
+<td>Continua de onde parou</td>
+</tr>
+<tr>
+<td><code>risk</code> perde o arquivo</td>
+<td>Nada do núcleo</td>
+<td>Recusa-se a iniciar, porque os eventos já confirmados não voltariam sozinhos. O operador <a href="operacao.html#refazer-o-risk">recria o leitor</a>, e ele relê tudo; alertas repetidos têm o mesmo id e não duplicam</td>
 </tr>
 <tr>
 <td>Evento que derruba <code>audit</code>, <code>risk</code> ou os avisos</td>
 <td>O broker conta cada entrega, mesmo se o processo morrer</td>
-<td>Na 9ª entrega vai para mensagens mortas. No <code>audit</code> isso não ocorre: ele guarda o texto recebido sem interpretá-lo</td>
+<td>Na 9ª entrega vai para mensagens mortas. Nos avisos, cada queda leva o <code>core-worker</code> inteiro, até oito vezes: publicação e depósitos param por alguns segundos em cada uma. No <code>audit</code> isso não ocorre: ele guarda o texto recebido sem interpretá-lo</td>
 </tr>
 <tr>
 <td>PostgreSQL do core cai</td>
@@ -686,7 +738,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tbody><tr>
 <td>Interna</td>
 <td><code>core-worker</code></td>
-<td>As oito consultas de <a href="data/reconciliation.sql.html">data/reconciliation.sql</a>: saldos, extrato, lançamentos, soma zero, eventos, depósitos, estornos e limite diário</td>
+<td>As oito consultas de <a href="data/reconciliation.sql.html">data/reconciliation.sql</a>: saldos, extrato, lançamentos, soma zero, eventos, depósitos, estornos e os dois usos diários</td>
 <td>Ao iniciar, a cada 5 minutos e com <code>flowbank core reconcile</code></td>
 </tr>
 <tr>
@@ -699,13 +751,14 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Core × provedor</td>
 <td><code>audit</code></td>
 <td>Cada cobrança paga com o depósito creditado, nos dois sentidos, em quantidade e valor</td>
-<td>A cada 5 minutos, fora o que mudou nos últimos 5</td>
+<td>A cada 5 minutos e com <code>flowbank audit compare</code></td>
 </tr>
 </tbody></table>
 </div>
 <ul>
-<li><strong>Como lê o core:</strong> em uma transação <code>REPEATABLE READ READ ONLY</code>, então movimento em andamento não gera falso alarme. O que é recente demais para ter chegado ao diário espera a próxima conferência.</li>
-<li><strong>Códigos de saída dos comandos:</strong> 0, conferiu e tudo bate; 1, há divergência; 2, não conferiu, por erro ou porque outra execução estava em andamento. Um teste só passa com 0.</li>
+<li><strong>Como lê o core:</strong> em uma transação <code>REPEATABLE READ READ ONLY</code>, então movimento em andamento não gera falso alarme.</li>
+<li><strong>Atraso não é divergência.</strong> Falta que se explica por algo ainda em trânsito é atraso, e some sozinha. O que se explica assim está em <a href="auditoria-e-risco.html#atraso-ou-divergência">auditoria</a>.</li>
+<li><strong>Códigos de saída dos comandos:</strong> 0, conferiu e tudo bate; 1, há divergência; 2, não conferiu, por erro ou porque outra execução estava em andamento; 3, sem divergência, mas há atraso. Um teste só passa com 0. <code>make verify</code> reúne <a href="operacao.html#conferir-sem-o-grafana">todas as conferências</a>.</li>
 <li><strong>Se encontrar diferença:</strong> registra, muda a métrica e dispara o alerta. <strong>Não corrige nem bloqueia nada sozinha.</strong> Corrigir em silêncio esconderia a causa.</li>
 <li><strong>Quem corrige:</strong> depende do que está errado, sempre depois de achar a causa.<ul>
 <li><em>Saldo derivado, com os lançamentos certos:</em> o operador recalcula pelo <a href="operacao.html#corrigir-um-saldo-derivado">procedimento</a>.</li>

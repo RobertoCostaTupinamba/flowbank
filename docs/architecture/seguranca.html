@@ -44,7 +44,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Segundo fator</td>
-<td>Opcional; sem ele, movimenta até R$ 1.000,00 por dia</td>
+<td>Opcional; sem ele, e nas 24 horas depois de ligar ou trocar, movimenta até R$ 1.000,00 por dia</td>
 <td>Obrigatório</td>
 </tr>
 <tr>
@@ -97,9 +97,17 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p><strong>O que um administrador não pode, de nenhum modo:</strong> transferir, depositar, mudar saldo, creditar depósito divergente, estornar sem pedido do cliente, criar administrador, ver senha, segredo ou código de alguém, trocar senha de cliente, apagar ou alterar histórico, atos ou auditoria, confirmar o próprio pedido. O banco recusa cada um.</p>
+<p><strong>O que um administrador não pode, de nenhum modo:</strong> transferir, depositar, mudar saldo, creditar depósito divergente, estornar sem pedido do cliente, criar administrador, ver senha, segredo ou código de alguém, trocar senha de cliente, apagar ou alterar histórico, atos ou auditoria, confirmar o próprio pedido, concluir alerta sobre si mesmo. O banco recusa cada um.</p>
 <p>Todo ato é uma linha em <code>admin_actions</code> ou <code>reversal_approvals</code>, com motivo, e é a linha que produz o efeito: não há como agir sem registrar.</p>
-<p><strong>Saída de um administrador.</strong> <code>admin remove</code>, no terminal, apaga senha, segundo fator e sessões. O histórico dele permanece.</p>
+<h3 id="pedidos-que-esperam-outra-pessoa">Pedidos que esperam outra pessoa</h3>
+<p>Valem para desbloquear carteira, subir limite e apagar segundo fator. O banco garante:</p>
+<ul>
+<li><strong>Um em aberto por alvo e tipo.</strong> O segundo recebe 409 <code>action_exists</code>.</li>
+<li><strong>Proteção mais nova vence.</strong> Bloquear a carteira de novo cancela o desbloqueio em aberto; baixar o limite, pela própria pessoa ou por um administrador, cancela o aumento. Confirmar depois dá 409.</li>
+<li><strong>24 horas.</strong> Depois disso o pedido vence e não aceita confirmação. Aparece como &quot;Vencido&quot; na lista assim que o <code>core-worker</code> o marca, ou quando alguém faz outro igual.</li>
+<li><strong>Subir é subir.</strong> Um aumento para valor igual ou menor que o atual é recusado já no pedido.</li>
+</ul>
+<p><strong>Saída de um administrador.</strong> <code>admin remove</code>, no terminal, desativa a conta: apaga segundo fator, códigos e sessões e troca a senha por um valor que nenhuma digitação confere. Os pedidos dele em aberto são cancelados, e as aprovações que ainda não completaram um estorno deixam de contar. O que já foi feito continua valendo, e o histórico permanece.</p>
 <h2 id="segundo-fator">Segundo fator</h2>
 <div class="table"><table>
 <thead>
@@ -118,7 +126,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Quando é pedido</td>
-<td>Ao entrar e, de novo, nas ações marcadas acima, na transferência que passa de R$ 1.000,00 no dia, ao trocar a senha e ao desligar o próprio segundo fator</td>
+<td>Ao entrar e, se o último código do aplicativo nesta sessão tiver mais de 5 minutos, de novo, nas ações marcadas acima, na transferência que passa de R$ 1.000,00 no dia, ao trocar a senha e ao desligar o próprio segundo fator. O código digitado ao entrar conta como recente; o de recuperação, não</td>
 </tr>
 <tr>
 <td>Guarda do segredo</td>
@@ -126,7 +134,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Reuso de código</td>
-<td>Impossível. O banco guarda o último intervalo usado e só aceita um maior. O mesmo código enviado 20 vezes ao mesmo tempo vale uma</td>
+<td>Impossível. O banco guarda o último intervalo usado e só aceita um maior. O mesmo código enviado 20 vezes ao mesmo tempo vale uma. Digitar de novo o que ainda está na tela do aplicativo dá <code>invalid_code</code> e conta como erro; a mensagem manda esperar o próximo</td>
 </tr>
 <tr>
 <td>Código errado</td>
@@ -134,35 +142,74 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Recuperação</td>
-<td>10 códigos de uso único, de 80 bits, mostrados uma vez e guardados só como hash. Servem para entrar, não para confirmar ações</td>
-</tr>
-<tr>
-<td>Cliente perdeu o aparelho e os códigos</td>
-<td>Dois administradores apagam o segundo fator. As sessões caem, a pessoa é avisada na aplicação e volta ao teto de R$ 1.000,00 por dia até ligar outro</td>
-</tr>
-<tr>
-<td>Administrador perdeu</td>
-<td><code>admin reset</code>, no terminal. Nenhum colega consegue fazer isso pela web</td>
+<td>10 códigos de uso único, de 80 bits, mostrados uma vez e guardados só como hash. Servem para duas coisas: entrar, e trocar o segundo fator junto com a senha. <strong>Não</strong> confirmam ações nem contam como código recente. A tela mostra quantos restam</td>
 </tr>
 <tr>
 <td>Ligar</td>
-<td>Exige a senha. Só vale depois de um código correto</td>
+<td>Exige a senha. Só vale depois de um código correto, que mostra os 10 códigos de recuperação. Pedir o segredo de novo substitui o anterior; abandonar no meio não muda nada</td>
+</tr>
+<tr>
+<td>Trocar de aparelho, ou gerar novos códigos</td>
+<td>Exige a senha <strong>e</strong> um código, do aplicativo atual ou de recuperação, que é gasto ali. O antigo vale até o novo receber um código correto. Os 10 códigos são refeitos</td>
+</tr>
+<tr>
+<td>O que ligar, trocar e desligar causam</td>
+<td>Encerram as outras sessões e avisam a pessoa. Depois de ligar ou trocar, o teto de R$ 1.000,00 por dia vale por mais 24 horas</td>
+</tr>
+<tr>
+<td>Cliente perdeu o aparelho e tem os códigos</td>
+<td>Entra com um e troca com outro. Com um só restante, não o gasta para entrar: pede a dois administradores</td>
+</tr>
+<tr>
+<td>Cliente perdeu o aparelho e os códigos</td>
+<td>Dois administradores apagam o segundo fator. As sessões caem, a pessoa é avisada na aplicação e volta ao teto de R$ 1.000,00 por dia, até 24 horas depois de ligar outro</td>
+</tr>
+<tr>
+<td>Administrador perdeu o aparelho</td>
+<td><code>admin reset</code>, no terminal. Um código de recuperação deixa entrar e consultar, mas não agir. Nenhum colega consegue fazer isso pela web</td>
 </tr>
 </tbody></table>
 </div>
 <p>Como não há e-mail nem telefone, a prova de identidade de quem pede a remoção é feita fora do sistema. É um limite aceito, contido pelo teto e pela segunda pessoa.</p>
+<h3 id="o-que-consegue-quem-descobriu-só-a-senha">O que consegue quem descobriu só a senha</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Conta</th>
+<th>Consegue</th>
+<th>Não consegue</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Cliente <strong>sem</strong> segundo fator</td>
+<td>Entrar, ver saldo e histórico e transferir até R$ 1.000,00 por dia. Trocar a senha ou ligar o próprio segundo fator e, com isso, <strong>deixar o dono da conta para fora</strong>. Vinte e quatro horas depois de ligar, transferir até o limite diário</td>
+<td>Passar de R$ 1.000,00 por dia no primeiro dia, subir o limite, mexer em outra conta</td>
+</tr>
+<tr>
+<td>Cliente <strong>com</strong> segundo fator</td>
+<td>Saber que a senha está certa e errar códigos de propósito, o que faz o dono esperar até 5 minutos para entrar</td>
+<td>Ver ou mover qualquer coisa</td>
+</tr>
+<tr>
+<td>Administrador</td>
+<td>O mesmo que na linha acima</td>
+<td>Ver ou decidir qualquer coisa</td>
+</tr>
+</tbody></table>
+</div>
+<p>O dono que ficou para fora depende dos administradores: um bloqueia as carteiras na hora, dois apagam o segundo fator. Se a senha também foi trocada, não há como devolver a conta, porque <a href="#senha">não há recuperação de senha</a>. Isto é um limite aceito do segundo fator opcional, e está na <a href="suposicoes-riscos-perguntas.html#perguntas-que-só-o-dono-pode-responder">pergunta 3 ao dono</a>.</p>
 <h2 id="senha">Senha</h2>
 <ul>
 <li>Argon2id com 19 MiB, 2 passagens e paralelismo 1, o mínimo recomendado pela OWASP. No máximo 4 cálculos ao mesmo tempo por processo, para que uma rajada de logins não esgote a memória.</li>
 <li>De 12 a 128 caracteres, qualquer composição, sem alterar o que foi digitado. Recusa as que estão em uma lista de senhas comuns embutida e as que contêm &quot;flowbank&quot; ou o e-mail.</li>
-<li>Trocar exige a atual e, se houver segundo fator, um código recente. Encerra as outras sessões e avisa a pessoa.</li>
+<li>Trocar exige a atual e, se houver segundo fator, um código recente. Encerra as outras sessões e avisa a pessoa. Senha errada aqui, ou ao ligar o segundo fator, conta no limite de login.</li>
 <li><strong>Não há recuperação de senha esquecida</strong>, porque não há canal para provar a identidade.</li>
 </ul>
 <h2 id="sessão">Sessão</h2>
 <ul>
 <li>Token de 32 bytes aleatórios em cookie <code>HttpOnly</code>, <code>SameSite=Strict</code>, <code>Path=/</code>. O banco guarda só o SHA-256. <code>Secure</code> vem ligado; o ambiente local o desliga, porque há navegadores que o recusam em HTTP.</li>
 <li>Depois da senha, a sessão só aceita o código e a saída. O token <strong>muda</strong> ao completar o login e a cada nova confirmação de identidade.</li>
-<li>Cookies de cliente e de administrador têm nomes, endereços e linhas separadas no banco. O <code>core-api</code> não consegue nem enxergar uma sessão de administrador.</li>
+<li>Cookies de cliente e de administrador têm nomes, endereços e linhas separadas no banco. O <code>core-api</code> não consegue nem enxergar uma sessão ou um contador de tentativas de administrador, e o <code>core-admin</code> não consegue ler a senha cifrada de um cliente.</li>
 <li>Sair vale na hora. A pessoa pode encerrar as outras sessões.</li>
 <li>Entrar e sair, falhas e trocas de credencial geram evento para a auditoria.</li>
 </ul>
@@ -179,11 +226,6 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Login, por IP + e-mail</td>
 <td>Só falhas</td>
 <td>5 por minuto</td>
-</tr>
-<tr>
-<td>Login, por IP</td>
-<td>Só falhas</td>
-<td>30 por minuto</td>
 </tr>
 <tr>
 <td>Segundo fator, por conta</td>
@@ -211,7 +253,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li>Os contadores ficam no <strong>banco</strong>, comuns a todas as réplicas, e sobrevivem a uma reinicialização.</li>
 <li>A tentativa é contada <strong>antes</strong> de conferir a senha e descontada se der certo. Contada depois, 50 palpites simultâneos passariam todos. Conferido: com limite 5, só 5 chegam a ser verificados.</li>
 <li>Atingido o limite, até a senha certa recebe 429, com <code>Retry-After</code>. Se passasse, quem adivinha saberia que acertou.</li>
-<li>Atrás da rede do Docker todos podem aparecer com o mesmo IP; na prática pesa o limite por e-mail. Não há bloqueio permanente de conta, para que um atacante não tranque a vítima.</li>
+<li><strong>Atrás da rede do Docker todos podem aparecer com o mesmo IP.</strong> Daí três efeitos aceitos. Não há limite de login só por IP: ele deixaria uma pessoa impedir o login de todas. Sem ele, tentar uma senha comum em muitos e-mails é contido só pelo custo do cálculo e pela lista de senhas proibidas. E quem errar de propósito a senha de alguém faz essa pessoa esperar até um minuto, e quem fizer 30 cadastros por minuto atrasa os cadastros dos outros.</li>
+<li>Não há bloqueio permanente de conta, para que um atacante não tranque a vítima de vez.</li>
 </ul>
 <h2 id="navegador">Navegador</h2>
 <div class="table"><table>
@@ -247,7 +290,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <h2 id="limites-aceitos">Limites aceitos</h2>
 <ul>
 <li>O cadastro revela se um e-mail já existe (409). Esconder isso exigiria enviar e-mail.</li>
-<li>Sem recuperação de senha e com prova de identidade fora do sistema, como descrito acima.</li>
+<li>Sem recuperação de senha e com prova de identidade fora do sistema, como descrito acima. Quem tem só a senha de um cliente sem segundo fator pode <a href="#o-que-consegue-quem-descobriu-só-a-senha">tomar a conta</a>.</li>
 <li>HTTP entre navegador e 127.0.0.1.</li>
 <li>Não há aviso fora da aplicação: a pessoa só vê &quot;seu segundo fator foi trocado&quot; ao entrar.</li>
 </ul>

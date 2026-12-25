@@ -13,7 +13,85 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <main>
 <h1 id="o-que-foi-testado-nesta-proposta">O que foi testado nesta proposta</h1>
 <p>Em 24/12/2026, os esquemas e os mecanismos foram postos à prova com PostgreSQL 18.7, NATS 2.15.4 e SQLite temporários, fora do repositório e do Docker. Os roteiros eram descartáveis, em JavaScript, e não fazem parte da entrega. <strong>Isto prova o desenho, não a implementação:</strong> o QA deve refazer tudo contra o código em Go.</p>
-<p>Os resultados são do esquema atual, salvo os marcados com <strong>¹</strong>, que vêm da primeira proposta e cujo mecanismo não mudou.</p>
+<p>Os resultados são do esquema atual, salvo os marcados com <strong>¹</strong>, que vêm da primeira proposta, e os marcados com <strong>²</strong>, da segunda. O mecanismo deles não mudou e eles não foram repetidos.</p>
+<p>Cada processo usou a sua própria credencial (<code>core_api</code>, <code>core_admin</code>, <code>core_worker</code>), inclusive na reconciliação. O dono das tabelas só aparece para montar cenários e para fazer o papel de quem tomou o banco.</p>
+<h2 id="o-que-as-duas-revisões-encontraram">O que as duas revisões encontraram</h2>
+<p>O mesmo roteiro, com 36 conferências, rodou na versão revisada (commit 35aba44) e nesta. <strong>Antes, 28 falhavam. Agora, nenhuma.</strong></p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Tentativa</th>
+<th>Antes</th>
+<th>Agora</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Transferência com a chave igual ao id de um depósito ou de um estorno</td>
+<td>Impedia o crédito ou o estorno</td>
+<td>Creditado; estornado</td>
+</tr>
+<tr>
+<td>Reconciliar e registrar reprocessamento com <code>core_worker</code>; contar mensagens mortas com <code>core_admin</code></td>
+<td>Sem permissão</td>
+<td>Funcionam; o conteúdo das mensagens continua fechado</td>
+</tr>
+<tr>
+<td>Marcar estorno como aprovado sem aprovação ou sem movimento; negar em nome de cliente</td>
+<td>Aceito</td>
+<td>Recusado</td>
+</tr>
+<tr>
+<td>Aprovar estorno pedido há 8 dias</td>
+<td>Aceito</td>
+<td>Recusado</td>
+</tr>
+<tr>
+<td><code>core_admin</code> lendo a senha de clientes</td>
+<td>Lia</td>
+<td>Recusado; só confere a de administradores</td>
+</tr>
+<tr>
+<td><code>core_api</code> zerando ou inflando o contador de tentativas de administradores</td>
+<td>Conseguia</td>
+<td>Não enxerga e não grava</td>
+</tr>
+<tr>
+<td>Segunda prova da auditoria na mesma posição</td>
+<td>Recusada</td>
+<td>Guardada</td>
+</tr>
+<tr>
+<td>Administrador vendo se um cliente tem segundo fator</td>
+<td>Sempre &quot;desligado&quot;</td>
+<td>Correto</td>
+</tr>
+<tr>
+<td>Administrador concluindo alerta sobre si, ou trocando conclusão já dada</td>
+<td>Aceito</td>
+<td>Recusado</td>
+</tr>
+<tr>
+<td>Dois pedidos iguais pendentes; pedido antigo desfazendo bloqueio ou redução mais novos; <code>raise_limit</code> para baixo</td>
+<td>Aceito</td>
+<td>Recusado</td>
+</tr>
+<tr>
+<td>Estorno entre carteiras da mesma pessoa</td>
+<td>Aceito</td>
+<td>Recusado</td>
+</tr>
+<tr>
+<td>Aprovação, ato ou pedido pendente de administrador removido</td>
+<td>Valiam</td>
+<td>Não contam; pedido cancelado</td>
+</tr>
+<tr>
+<td>Uso diário de depósitos adulterado</td>
+<td>Passava na conferência</td>
+<td>Acusado</td>
+</tr>
+</tbody></table>
+</div>
 <h2 id="dinheiro-limite-e-bloqueio">Dinheiro, limite e bloqueio</h2>
 <div class="table"><table>
 <thead>
@@ -44,7 +122,31 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Controle: conferir o limite sem travar</td>
-<td>Passaram R$ 7.500,00. A trava é o que resolve</td>
+<td>Passaram R$ 9.000,00. A trava é o que resolve</td>
+</tr>
+<tr>
+<td>50 de R$ 300,00 sem código recente, sem segundo fator ou com fator ligado há menos de 24 horas</td>
+<td>3 concluídas em cada caso (R$ 900,00); as outras pedem o código ou explicam a espera</td>
+</tr>
+<tr>
+<td>Ordem das recusas</td>
+<td>Bloqueio, saldo, limite e, por último, código recente. Pedir o código não grava nada</td>
+</tr>
+<tr>
+<td>Limite reduzido entre a conferência e a gravação</td>
+<td>O banco recusa, a segunda tentativa grava a recusa, e repetir a chave devolve a mesma resposta</td>
+</tr>
+<tr>
+<td>O banco recusa sempre</td>
+<td>Desiste depois de 3 tentativas</td>
+</tr>
+<tr>
+<td>Transferência aberta às 23h59 e gravada depois da meia-noite, concluída e recusada</td>
+<td>Vale o dia em que começou; a seguinte usa o dia novo; 0 divergências</td>
+</tr>
+<tr>
+<td>Bloqueio ou redução ao mesmo tempo que a confirmação do contrário, 60 vezes</td>
+<td>A proteção vence sempre; nenhum deadlock</td>
 </tr>
 <tr>
 <td>Bloqueio no meio de 40 transferências</td>
@@ -81,8 +183,20 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>10 aceitos, o teto</td>
 </tr>
 <tr>
+<td>Webhook e consulta ao provedor ao mesmo tempo, 30 vezes</td>
+<td>Sempre 1 crédito</td>
+</tr>
+<tr>
 <td>10 aprovações simultâneas do mesmo estorno</td>
 <td>1 aprovada, 9 já decididas, 1 movimento</td>
+</tr>
+<tr>
+<td>Dois administradores aprovando ao mesmo tempo um estorno que exige dois, 30 vezes</td>
+<td>Sempre 1 movimento</td>
+</tr>
+<tr>
+<td>Pedido vencido pelo <code>core-worker</code></td>
+<td>Pode ser pedido de novo</td>
 </tr>
 <tr>
 <td>Estorno acima de R$ 1.000,00</td>
@@ -125,8 +239,24 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>6 de 6 tentativas recusadas; conexão anônima também</td>
 </tr>
 <tr>
-<td>Dono do banco do core apaga uma transferência inteira</td>
+<td>Publicador parado</td>
+<td>Aparece como atraso, não como divergência</td>
+</tr>
+<tr>
+<td>Três provas sem evento novo, cada uma entregue duas vezes</td>
+<td>3 guardadas, nenhum alerta falso</td>
+</tr>
+<tr>
+<td><code>risk</code> perde o arquivo</td>
+<td>Recusa iniciar; com o leitor refeito, relê 452 de 452</td>
+</tr>
+<tr>
+<td>Dono do banco do core apaga uma transferência inteira, já publicada</td>
 <td>Reconciliação do core: 0 diferenças. <strong>Auditoria: acusa</strong></td>
+</tr>
+<tr>
+<td>O mesmo, <strong>antes</strong> da publicação</td>
+<td><strong>Ninguém acusa.</strong> É o <a href="auditoria-e-risco.html">limite declarado</a></td>
 </tr>
 <tr>
 <td>Autor trocado em uma transação; transação sem evento</td>
@@ -155,6 +285,14 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>1 aceito</td>
 </tr>
 <tr>
+<td>O mesmo código de recuperação 20 vezes ao mesmo tempo</td>
+<td>1 aceito</td>
+</tr>
+<tr>
+<td>Troca de segundo fator abandonada no meio</td>
+<td>O antigo continua valendo</td>
+</tr>
+<tr>
 <td>Segredo cifrado copiado para outra pessoa</td>
 <td>Não abre</td>
 </tr>
@@ -163,15 +301,15 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>5 conferidos</td>
 </tr>
 <tr>
-<td>Webhook com corpo, id, chave ou destino trocado, ou com 6 minutos</td>
+<td>Webhook com corpo, id, chave ou destino trocado, ou com 6 minutos ²</td>
 <td>Recusado</td>
 </tr>
 <tr>
-<td>Exemplo oficial da assinatura <code>v2a</code> do Standard Webhooks</td>
+<td>Exemplo oficial da assinatura <code>v2a</code> do Standard Webhooks ²</td>
 <td>Confere</td>
 </tr>
 <tr>
-<td>Troca de chave com duas assinaturas</td>
+<td>Troca de chave com duas assinaturas ²</td>
 <td>Aceita, sem perder avisos</td>
 </tr>
 </tbody></table>
@@ -199,7 +337,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>11, limite sem trava</td>
-<td>Falha: R$ 7.500,00 passam</td>
+<td>Falha: R$ 9.000,00 passam</td>
 </tr>
 <tr>
 <td>12, bloqueio sem conferência no código</td>
@@ -263,11 +401,31 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
+<h2 id="provedor">Provedor</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Saldo negativo, centavo fracionado, segunda cobrança do mesmo depósito, pagar cobrança vencida, recusar cobrança paga</td>
+<td>O arquivo do provedor recusa todos</td>
+</tr>
+<tr>
+<td>Comparação entre o core e o provedor</td>
+<td>Separa o que confere, o que está a caminho, atraso, em análise e divergência</td>
+</tr>
+</tbody></table>
+</div>
 <h2 id="contratos">Contratos</h2>
 <ul>
 <li>Os três OpenAPI passaram no lint do Redocly, com avisos de licença, descrição de grupos e um componente sem uso; geram Go que compila e TypeScript que passa em modo estrito.</li>
 <li>Nenhum valor em <code>float</code> no Go gerado.</li>
-<li>1.235 eventos reais, criados pelos gatilhos durante os testes, são válidos em <code>events.schema.json</code>.</li>
+<li>1.247 eventos reais, dos sete tipos do core, criados pelos gatilhos durante os testes, são válidos em <code>events.schema.json</code>. A prova e o alerta foram conferidos com exemplos.</li>
+<li>O exemplo de assinatura em <a href="auditoria-e-risco.html">auditoria e risco</a> foi gerado e conferido por código.</li>
+<li>Situações, tipos e motivos de recusa que a API mostra são os mesmos do banco, comparados por programa.</li>
 </ul>
 <h2 id="memória-e-portas">Memória e portas</h2>
 <ul>
@@ -279,6 +437,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><strong>Nada em Docker:</strong> imagens, Compose, limites de memória e redes.</li>
 <li><strong>Nada em Go</strong> além do código gerado. As regras do <code>risk</code> são só texto; o arquivo de esquema executa.</li>
 <li>TLS, TLS mútuo e a troca de cada segredo. O NATS foi testado com NKey, sem TLS.</li>
+<li>O teto de 24 horas depois de ligar o segundo fator, a ordem das recusas e as três tentativas são do código, não do banco. Foram provados só no roteiro; os testes de cada <a href="etapas.html">etapa</a> devem repeti-los no Go.</li>
+<li><code>make verify</code> com os seus códigos de saída, a separação do pacote do avaliador e o ensaio de restaurar a versão de referência. Só existem quando houver código.</li>
 <li>O processo do provedor, inclusive a consulta quando o webhook não chega.</li>
 <li>NATS que perde os dados e recebe tudo de novo.</li>
 <li>Disco cheio e queda de energia.</li>

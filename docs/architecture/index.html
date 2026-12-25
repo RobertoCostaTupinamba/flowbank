@@ -64,7 +64,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>Adulteração pelo dono do banco</td>
 <td>Limite aceito</td>
-<td>Detectada pela auditoria</td>
+<td>Detectada pela auditoria, depois que o evento sai do <code>core</code></td>
 <td>Diário fora do alcance do <code>core</code></td>
 </tr>
 <tr>
@@ -85,9 +85,61 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <h2 id="para-decidir">Para decidir</h2>
 <ol>
 <li>Leia <a href="alternativas.html">alternativas</a>: quatro opções, do sistema único a nove serviços, e por que ficar no meio.</li>
-<li>Responda às <a href="suposicoes-riscos-perguntas.html#perguntas-que-só-o-dono-pode-responder">três perguntas</a>. Sem resposta, vale o padrão indicado.</li>
+<li>Responda às <a href="suposicoes-riscos-perguntas.html#perguntas-que-só-o-dono-pode-responder">três perguntas</a>: se o serviço <code>risk</code> entra, se um administrador pode estornar sem ouvir quem recebeu, e se o segundo fator é obrigatório para clientes. Sem resposta, vale o padrão indicado.</li>
+<li>Passe os olhos na lista abaixo e mude o que não servir.</li>
 <li>Veja os diagramas 2, 5, 12, 13 e 15, que mostram o essencial.</li>
 </ol>
+<h3 id="o-que-vale-se-você-não-disser-nada">O que vale se você não disser nada</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Assunto</th>
+<th>Valor ou escolha</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Limite diário</td>
+<td>R$ 5.000,00 por pessoa, somando as carteiras dela. <strong>Conta só o que sai para outras pessoas:</strong> depósito, estorno e transferência entre carteiras próprias não contam</td>
+</tr>
+<tr>
+<td>Código do segundo fator</td>
+<td>Pedido quando o total do dia passa de R$ 1.000,00. Sem segundo fator, ou nas 24 horas depois de ligar ou trocar, esse é o teto</td>
+</tr>
+<tr>
+<td>Depósito</td>
+<td>Até R$ 10.000,00 <strong>pedidos</strong> por pessoa por dia. Pedido não pago gasta o teto e só libera no dia seguinte</td>
+</tr>
+<tr>
+<td>Estorno</td>
+<td>Um administrador até R$ 1.000,00, dois acima. 90 dias para pedir, 7 para decidir</td>
+</tr>
+<tr>
+<td>Desbloquear, subir limite, apagar segundo fator</td>
+<td>Um administrador pede e outro confirma em 24 horas. São precisos dois administradores</td>
+</tr>
+<tr>
+<td>Dinheiro no provedor</td>
+<td>Três contas fictícias, com R$ 100.000,00, R$ 100.000,00 e R$ 50,00</td>
+</tr>
+<tr>
+<td>Avisos de problema</td>
+<td><strong>Os alertas automáticos dependem do Grafana, que é opcional.</strong> Sem ele, ninguém é avisado de uma adulteração até rodar <code>make verify</code></td>
+</tr>
+<tr>
+<td>Conta tomada</td>
+<td>Não há recuperação de senha: quem perde a senha perde a conta</td>
+</tr>
+<tr>
+<td>Meta de carga</td>
+<td>50 pessoas ao mesmo tempo por 5 minutos, cerca de 50 requisições por segundo, 95% em até 0,5 s, nenhum centavo errado. Mede esta máquina, não produção</td>
+</tr>
+<tr>
+<td>Backup</td>
+<td>Não há. <code>docker compose down -v</code> apaga tudo</td>
+</tr>
+</tbody></table>
+</div>
+<p>Os motivos e as demais escolhas estão em <a href="suposicoes-riscos-perguntas.html#suposições">suposições</a>.</p>
 <h2 id="documentos">Documentos</h2>
 <div class="table"><table>
 <thead>
@@ -356,7 +408,7 @@ webhook assinado`&quot;| prov
 </code></pre></details></figure>
 <p><strong>O que observar.</strong> Uma transferência depende só do quadro de cima. Tudo no de baixo pode parar: a pessoa recebe a resposta do mesmo jeito, e o que ficou pendente segue quando voltar.</p>
 <h3 id="5-sequência-de-uma-transferência">5. Sequência de uma transferência</h3>
-<figure><a href="diagrams/05-sequencia-transferencia.svg"><img src="diagrams/05-sequencia-transferencia.svg" alt="Sequência de uma transferência" width="1439"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
+<figure><a href="diagrams/05-sequencia-transferencia.svg"><img src="diagrams/05-sequencia-transferencia.svg" alt="Sequência de uma transferência" width="1579"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
   autonumber
   actor Ana
   participant Web as Aplicação web
@@ -366,7 +418,7 @@ webhook assinado`&quot;| prov
   actor Bia
   Ana-&gt;&gt;Web: Envia R$ 1.200,00 a Bia
   Web-&gt;&gt;API: POST /v1/transfers, com chave
-  Note over API: Confere sessão, origem e formato
+  Note over API: Confere quem é Ana e o formato do pedido
   rect rgb(232, 242, 252)
     Note over API,DB: Uma única transação do banco
     API-&gt;&gt;DB: Trava a chave e procura repetição
@@ -374,26 +426,24 @@ webhook assinado`&quot;| prov
     DB--&gt;&gt;API: Saldo e bloqueio atuais
     API-&gt;&gt;DB: Trava o limite de hoje de Ana
     DB--&gt;&gt;API: Já usado e limite
-    alt Passa de R$ 1.000,00 no dia e não há código recente
-      API-&gt;&gt;DB: Desfaz tudo
-      API--&gt;&gt;Web: 403, peça o código e repita
-    else Sem saldo, bloqueada ou acima do limite
+    alt Bloqueio, saldo ou limite
       API-&gt;&gt;DB: Grava transação rejeitada, COMMIT
-      API--&gt;&gt;Web: 422 com o motivo
+    else Passa de R$ 1.000,00 no dia e falta código recente
+      API-&gt;&gt;DB: Desfaz tudo
     else Tudo certo
       API-&gt;&gt;DB: Grava transação e dois lançamentos
-      Note right of DB: Gatilhos: saldos, limite, evento
+      Note over API,DB: Gatilhos: saldos, limite, evento
       API-&gt;&gt;DB: COMMIT
-      Note right of DB: Confere tudo de novo
-      API--&gt;&gt;Web: 201 concluída
+      Note over API,DB: Confere tudo de novo
     end
   end
+  API--&gt;&gt;Web: Recusada com motivo, peça o código ou concluída
   Web--&gt;&gt;Ana: Mostra o resultado
   W-&gt;&gt;DB: Publica o evento e cria o aviso
   Bia-&gt;&gt;Web: Vê &quot;Você recebeu R$ 1.200,00&quot;
 </code></pre></details></figure>
 <p>O fundo azul é uma transação do banco: ou vale inteira, ou não vale.</p>
-<p><strong>O que observar.</strong> Saldo, bloqueio e limite são lidos já travados, então ninguém os altera entre a conferência e a gravação. O valor de R$ 1.200,00 passa de R$ 1.000,00 no dia e exige um código recente. O aviso a Bia vem depois e não atrasa Ana.</p>
+<p><strong>O que observar.</strong> Saldo e bloqueio são lidos já travados, então ninguém os altera entre a conferência e a gravação. O limite é conferido outra vez pelo banco ao gravar. O valor de R$ 1.200,00 passa de R$ 1.000,00 no dia e exige um código recente, pedido só depois de se saber que nada mais impede. O aviso a Bia vem depois e não atrasa Ana.</p>
 <h3 id="6-falhas-e-novas-tentativas">6. Falhas e novas tentativas</h3>
 <figure><a href="diagrams/06-sequencia-falhas.svg"><img src="diagrams/06-sequencia-falhas.svg" alt="Falhas e novas tentativas" width="1406"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
   participant Web as Aplicação web
@@ -460,7 +510,7 @@ webhook assinado`&quot;| prov
 <p>Azul: gravado no banco. Amarelo: deduzido a partir de outra transação. Cinza: não fica gravado.</p>
 <p><strong>O que observar.</strong> Não existe transação &quot;pendente&quot; guardada, então nenhuma fica presa no meio depois de uma queda. Pedidos de depósito e de estorno, que esperam alguém, têm <a href="regras-financeiras.html#estados">estados próprios</a>.</p>
 <h3 id="8-entidade-relacionamento-do-banco">8. Entidade-relacionamento do banco</h3>
-<figure><a href="diagrams/08-entidade-relacionamento.svg"><img src="diagrams/08-entidade-relacionamento.svg" alt="Entidade-relacionamento" width="1895"></a><details><summary>Ver o código Mermaid</summary><pre><code>erDiagram
+<figure><a href="diagrams/08-entidade-relacionamento.svg"><img src="diagrams/08-entidade-relacionamento.svg" alt="Entidade-relacionamento" width="1923"></a><details><summary>Ver o código Mermaid</summary><pre><code>erDiagram
   users ||--o{ accounts : &quot;possui&quot;
   users ||--o{ daily_usage : &quot;usa por dia&quot;
   users ||--o{ deposits : &quot;pede&quot;
@@ -509,7 +559,8 @@ webhook assinado`&quot;| prov
     uuid deposit_id FK
     uuid reverses_transaction_id FK
     uuid initiated_by FK
-    uuid idempotency_key UK
+    uuid idempotency_key UK &quot;por pessoa e tipo&quot;
+    date business_day &quot;dia do limite&quot;
     text trace_id
   }
   ledger_entries {
@@ -536,7 +587,7 @@ webhook assinado`&quot;| prov
     uuid requested_by FK
     uuid decided_by FK &quot;nunca a mesma pessoa&quot;
     text reason
-    text status
+    text status &quot;um pendente por alvo e tipo&quot;
   }
 </code></pre></details></figure>
 <p><strong>Este diagrama é para quem desenvolve. Se você é o dono, pode pulá-lo:</strong> a tabela abaixo dá o essencial.</p>
@@ -666,7 +717,7 @@ no core-worker,
 aceita fora de ordem`&quot;]
   r[&quot;`Espera 2, 4, 8... 128 s`&quot;]
   x[&quot;`Mensagem morta
-alerta no Grafana`&quot;]
+alerta, se o Grafana estiver ligado`&quot;]
   o[&quot;`Operador corrige a causa
 e manda reprocessar`&quot;]
   tx1 --&gt; pub --&gt; bus
@@ -731,7 +782,7 @@ e banco`&quot;]
 </code></pre></details></figure>
 <p><strong>O que observar.</strong> É a opção recusada. Depósitos e estornos passam a depender da rede para mover dinheiro, e o <code>ledger</code> continua concentrando saldo, limite e bloqueio, porque separá-los abriria brechas. O motivo completo está em <a href="alternativas.html#d-microsserviços-por-domínio">alternativas</a>.</p>
 <h3 id="12-fronteiras-de-confiança">12. Fronteiras de confiança</h3>
-<figure><a href="diagrams/12-fronteiras-de-confianca.svg"><img src="diagrams/12-fronteiras-de-confianca.svg" alt="Fronteiras de confiança" width="864"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+<figure><a href="diagrams/12-fronteiras-de-confianca.svg"><img src="diagrams/12-fronteiras-de-confianca.svg" alt="Fronteiras de confiança" width="836"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
   cli[&quot;`**Navegador do cliente**`&quot;]
   adm[&quot;`**Navegador do administrador**`&quot;]
   prov[&quot;`**provider**
@@ -755,6 +806,8 @@ não confia no core`&quot;]
 dono do recurso`&quot;| api
   adm ==&gt;|&quot;`**2** o mesmo e
 segundo fator`&quot;| admin
+  cli ==&gt;|&quot;`**7** endereço
+secreto da cobrança`&quot;| prov
   prov ==&gt;|&quot;`**4** assinatura, prazo,
 pedido e valor`&quot;| worker
   api --&gt;|&quot;`**3**`&quot;| db
@@ -779,7 +832,41 @@ pedido e valor`&quot;| worker
   style bus stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4
   style audit stroke:#b02a37,stroke-width:3px,stroke-dasharray:6 4
 </code></pre></details></figure>
-<p>Contorno vermelho tracejado é uma fronteira: quem está dentro confere tudo que chega, mesmo de outra parte nossa. Caixas vermelhas estão fora do nosso controle. Os números seguem a tabela do <a href="modelo-de-ameacas.html#fronteiras-de-confiança">modelo de ameaças</a>.</p>
+<p>Contorno vermelho tracejado é uma fronteira: quem está dentro confere tudo que chega, mesmo de outra parte nossa. Caixas vermelhas estão fora do nosso controle. Setas grossas vêm de fora.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Número</th>
+<th>O que quem recebe confere</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1 e 2</td>
+<td>Quem é a pessoa, se pode e se o recurso é dela. Na 2, também o segundo fator</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>O banco confere o processo:</strong> cada um só lê e grava o que lhe cabe, e só cria o seu tipo de movimento</td>
+</tr>
+<tr>
+<td>4</td>
+<td>O aviso é mesmo do provedor, é recente e é de um pedido que existe</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>O broker confere o serviço:</strong> cada chave só publica e lê os seus assuntos</td>
+</tr>
+<tr>
+<td>6</td>
+<td>A auditoria só lê, e compara com o que já guardou</td>
+</tr>
+<tr>
+<td>7</td>
+<td>O endereço da cobrança, que é secreto, e se ela ainda pode ser paga</td>
+</tr>
+</tbody></table>
+</div>
+<p>A tabela completa está no <a href="modelo-de-ameacas.html#fronteiras-de-confiança">modelo de ameaças</a>.</p>
 <p><strong>O que observar.</strong> Entrar no FlowBank não basta. O banco confere de novo cada processo, o broker confere cada serviço, e a auditoria não acredita no <code>core</code>.</p>
 <h3 id="13-depósito-pelo-provedor">13. Depósito pelo provedor</h3>
 <figure><a href="diagrams/13-sequencia-deposito.svg"><img src="diagrams/13-sequencia-deposito.svg" alt="Depósito pelo provedor" width="1402"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
@@ -822,7 +909,7 @@ pedido e valor`&quot;| worker
   state &quot;Pendente&quot; as pend
   state &quot;Aprovado e estornado&quot; as apr
   state &quot;Negado&quot; as neg
-  state &quot;Vencido&quot; as ven
+  state &quot;Vencido: pode pedir de novo nos 90 dias&quot; as ven
   [*] --&gt; pend: quem enviou pede, com motivo, em até 90 dias
   note left of pend
     Continua pendente se falta outra aprovação ou se quem recebeu está sem saldo
@@ -830,7 +917,7 @@ pedido e valor`&quot;| worker
   pend --&gt; apr: última aprovação, com saldo
   pend --&gt; neg: um administrador nega, com motivo
   pend --&gt; ven: 7 dias sem decisão
-  ven --&gt; [*]: pode pedir de novo nos 90 dias
+  ven --&gt; [*]
   apr --&gt; [*]
   neg --&gt; [*]
   classDef aberto fill:#fff1cc,stroke:#b7791f,color:#3d2a00
@@ -840,10 +927,10 @@ pedido e valor`&quot;| worker
   class apr bom
   class neg,ven fim
 </code></pre></details></figure>
-<p>Amarelo: em aberto. Azul: o dinheiro voltou. Cinza: encerrado sem movimento.</p>
+<p>Amarelo: em aberto. Azul: o dinheiro voltou. Cinza: encerrado sem movimento. As três últimas caixas são finais: depois de vencer, a pessoa abre <strong>outro</strong> pedido.</p>
 <p><strong>O que observar.</strong> Não existe &quot;aprovado, mas ainda não estornado&quot;: aprovar e devolver são a mesma operação. Negar é definitivo.</p>
 <h3 id="15-sequência-de-um-estorno">15. Sequência de um estorno</h3>
-<figure><a href="diagrams/15-sequencia-estorno.svg"><img src="diagrams/15-sequencia-estorno.svg" alt="Sequência de um estorno" width="1618"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
+<figure><a href="diagrams/15-sequencia-estorno.svg"><img src="diagrams/15-sequencia-estorno.svg" alt="Sequência de um estorno" width="1762"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
   autonumber
   actor Ana as Ana, enviou
   participant API as core-api
@@ -862,19 +949,19 @@ pedido e valor`&quot;| worker
   D-&gt;&gt;ADM: Aprova, com código
   rect rgb(232, 242, 252)
     Note over ADM,DB: Uma única transação do banco
-    ADM-&gt;&gt;DB: Trava o pedido, depois as carteiras
+    ADM-&gt;&gt;DB: Trava o pedido, grava a aprovação 2, trava as carteiras
     alt Bia tem saldo
       ADM-&gt;&gt;DB: Aprova, tira de Bia, devolve a Ana
       Note right of DB: A transferência original não muda
     else Bia já gastou
-      ADM-&gt;&gt;DB: Desfaz tudo, inclusive a aprovação
+      ADM-&gt;&gt;DB: Desfaz só a aprovação 2, a 1 permanece
     end
   end
   ADM--&gt;&gt;D: Estornado, ou sem saldo e ainda pendente
   API--&gt;&gt;Ana: Aviso de estorno, também a Bia
 </code></pre></details></figure>
 <p>O fundo azul é uma transação do banco.</p>
-<p><strong>O que observar.</strong> Acima de R$ 1.000,00 são necessárias duas pessoas, e o banco recusa a segunda aprovação da mesma. Se Bia já gastou o dinheiro, nada muda e o pedido continua aberto. A transferência original permanece como estava.</p>
+<p><strong>O que observar.</strong> Acima de R$ 1.000,00 são necessárias duas pessoas, e o banco recusa a segunda aprovação da mesma. Se Bia já gastou o dinheiro, só a última aprovação é desfeita: a primeira permanece, e o pedido continua aberto. A transferência original permanece como estava.</p>
 <h3 id="16-login-com-segundo-fator">16. Login com segundo fator</h3>
 <figure><a href="diagrams/16-login-dois-fatores.svg"><img src="diagrams/16-login-dois-fatores.svg" alt="Login com segundo fator" width="1105"></a><details><summary>Ver o código Mermaid</summary><pre><code>sequenceDiagram
   autonumber
@@ -909,6 +996,6 @@ pedido e valor`&quot;| worker
   W-&gt;&gt;A: Código e, em seguida, a mesma ação
 </code></pre></details></figure>
 <p>Mostra quem tem o segundo fator ligado: todo administrador e o cliente que quiser. Para os demais clientes, a sessão fica completa depois da senha.</p>
-<p><strong>O que observar.</strong> A tentativa é contada antes de a senha ser conferida, para que muitos palpites ao mesmo tempo não passem. Cada código vale uma vez. Ações sensíveis pedem um código novo mesmo com a sessão aberta.</p>
+<p><strong>O que observar.</strong> A tentativa é contada antes de a senha ser conferida, para que muitos palpites ao mesmo tempo não passem. Cada código vale uma vez. O código do login vale por 5 minutos para ações sensíveis; depois disso, elas pedem outro. Um código de recuperação deixa entrar, mas não vale para elas.</p>
 </main>
 </html>

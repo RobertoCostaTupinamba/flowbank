@@ -80,7 +80,7 @@
     "core.transaction.recorded.v1": {
       "description": "Toda transação gravada, concluída ou rejeitada. source_user_id é nulo em depósito.",
       "type": "object",
-      "required": ["id", "type", "status", "rejection_code", "source_account_id", "source_user_id", "destination_account_id", "destination_user_id", "amount_cents", "deposit_id", "reverses_transaction_id", "initiated_by", "created_at"],
+      "required": ["id", "type", "status", "rejection_code", "source_account_id", "source_user_id", "destination_account_id", "destination_user_id", "amount_cents", "deposit_id", "reverses_transaction_id", "initiated_by", "business_day", "created_at"],
       "properties": {
         "id": { "type": "string", "format": "uuid" },
         "type": { "enum": ["deposit", "transfer", "reversal"] },
@@ -94,13 +94,14 @@
         "deposit_id": { "type": ["string", "null"], "format": "uuid" },
         "reverses_transaction_id": { "type": ["string", "null"], "format": "uuid" },
         "initiated_by": { "type": "string", "format": "uuid" },
+        "business_day": { "type": "string", "format": "date", "description": "Dia do limite, em America/Sao_Paulo" },
         "created_at": { "type": "string", "format": "date-time" }
       }
     },
     "core.deposit.changed.v1": {
       "description": "Pedido de depósito criado ou com nova situação.",
       "type": "object",
-      "required": ["id", "user_id", "wallet_id", "amount_cents", "status", "provider_charge_id", "provider_amount_cents", "created_at"],
+      "required": ["id", "user_id", "wallet_id", "amount_cents", "status", "provider_charge_id", "provider_amount_cents", "business_day", "created_at"],
       "properties": {
         "id": { "type": "string", "format": "uuid" },
         "user_id": { "type": "string", "format": "uuid" },
@@ -109,6 +110,7 @@
         "status": { "enum": ["requested", "awaiting_payment", "credited", "declined", "expired", "under_review", "closed"] },
         "provider_charge_id": { "type": ["string", "null"] },
         "provider_amount_cents": { "type": ["integer", "null"] },
+        "business_day": { "type": "string", "format": "date" },
         "created_at": { "type": "string", "format": "date-time" }
       }
     },
@@ -140,7 +142,7 @@
       }
     },
     "core.admin_action.changed.v1": {
-      "description": "Ato de administrador pedido, aplicado ou recusado.",
+      "description": "Ato de administrador pedido, aplicado, recusado, cancelado ou vencido.",
       "type": "object",
       "required": ["id", "kind", "target_user_id", "target_wallet_id", "target_deposit_id", "new_limit_cents", "reason", "status", "requested_by", "requested_at", "decided_by", "decided_at"],
       "properties": {
@@ -151,7 +153,7 @@
         "target_deposit_id": { "type": ["string", "null"], "format": "uuid" },
         "new_limit_cents": { "type": ["integer", "null"] },
         "reason": { "type": "string" },
-        "status": { "enum": ["pending", "applied", "denied"] },
+        "status": { "enum": ["pending", "applied", "denied", "cancelled", "expired"] },
         "requested_by": { "type": "string", "format": "uuid" },
         "requested_at": { "type": "string", "format": "date-time" },
         "decided_by": { "type": ["string", "null"], "format": "uuid" },
@@ -178,20 +180,72 @@
       }
     },
     "core.security.recorded.v1": {
-      "description": "Acesso, credencial ou consulta de administrador. user_id é nulo quando o e-mail não existe. Nunca leva e-mail, senha ou código.",
+      "description": "Acesso, credencial, carteira criada ou consulta de administrador. actor_user_id é quem fez, nulo quando não se sabe (login com falha, ato no terminal). subject_user_id é a conta atingida, nula quando o e-mail ou a busca não achou ninguém. Nunca leva e-mail, senha ou código.",
       "type": "object",
-      "required": ["action", "user_id", "process", "details"],
+      "required": ["action", "actor_user_id", "subject_user_id", "process", "details"],
       "properties": {
-        "action": {
-          "enum": ["login_succeeded", "login_failed", "second_factor_failed", "recovery_code_used", "second_factor_enabled", "second_factor_disabled", "password_changed", "logout", "limit_lowered", "signed_up", "customer_viewed", "admin_created", "admin_reset"]
-        },
-        "user_id": { "type": ["string", "null"], "format": "uuid" },
-        "process": { "type": "string" },
+        "action": { "type": "string" },
+        "actor_user_id": { "type": ["string", "null"], "format": "uuid" },
+        "subject_user_id": { "type": ["string", "null"], "format": "uuid" },
+        "process": { "enum": ["core_api", "core_admin", "core_worker", "core_owner"] },
         "details": { "type": "object" }
-      }
+      },
+      "oneOf": [
+        {
+          "description": "Sem details",
+          "properties": {
+            "action": {
+              "enum": ["login_succeeded", "login_failed", "second_factor_failed", "recovery_code_used", "second_factor_enabled", "second_factor_disabled", "password_changed", "logout", "signed_up", "admin_created", "admin_reset", "admin_removed"]
+            },
+            "details": { "maxProperties": 0 }
+          }
+        },
+        {
+          "description": "actor é o administrador; subject, o cliente consultado",
+          "properties": {
+            "action": { "const": "customer_viewed" },
+            "actor_user_id": { "type": "string" },
+            "details": {
+              "required": ["view"],
+              "properties": { "view": { "enum": ["search", "profile", "transactions"] } },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": { "const": "second_factor_replaced" },
+            "details": {
+              "required": ["method"],
+              "properties": { "method": { "enum": ["app_code", "recovery_code"] } },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": { "const": "limit_lowered" },
+            "details": {
+              "required": ["new_limit_cents"],
+              "properties": { "new_limit_cents": { "type": "integer", "minimum": 0 } },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": { "const": "wallet_created" },
+            "details": {
+              "required": ["wallet_id"],
+              "properties": { "wallet_id": { "type": "string", "format": "uuid" } },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
     },
     "risk.alert.raised.v1": {
-      "description": "Do risk para o core. O id é calculado a partir da regra, da pessoa e da janela: repetir não cria outro.",
+      "description": "Do risk para o core. O id é um UUID v5 da regra, da pessoa e do dia: repetir não cria outro.",
       "type": "object",
       "required": ["id", "rule", "subject_user_id", "transaction_ids", "detected_at"],
       "properties": {
@@ -206,11 +260,12 @@
       }
     },
     "audit.checkpoint.signed.v1": {
-      "description": "Do audit para o core. Assinatura Ed25519 sobre '<position>|' seguido dos 32 bytes de head_hash.",
+      "description": "Do audit para o core. Os bytes assinados estão em auditoria-e-risco.md.",
       "type": "object",
-      "required": ["position", "head_hash", "signature"],
+      "required": ["position", "signed_at", "head_hash", "signature"],
       "properties": {
         "position": { "type": "integer", "minimum": 1 },
+        "signed_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$" },
         "head_hash": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
@@ -257,6 +312,7 @@
         "deposit_id": null,
         "reverses_transaction_id": null,
         "initiated_by": "019b5170-0a00-7000-8000-000000000004",
+        "business_day": "2026-12-24",
         "created_at": "2026-12-24T18:00:00.120001Z"
       }
     }

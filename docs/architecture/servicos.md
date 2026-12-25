@@ -50,15 +50,15 @@ Supõe que o atacante controla o processo inteiro, com suas credenciais.
 
 | Invadido | Consegue | Não consegue | Quem percebe |
 |---|---|---|---|
-| `core-api` | Agir como qualquer cliente: transferir até o limite diário de cada um, pedir depósitos e estornos, trocar senhas de clientes, ler seus dados | Criar depósito ou estorno, desbloquear, subir limite, mudar saldo, ver ou alterar contas e sessões de administrador, gravar sem gerar evento | `risk`, pelos padrões; o próprio cliente, pelo extrato |
-| `core-admin` | Fingir ser dois administradores e aprovar estornos **pedidos por clientes**, bloquear, desbloquear e mudar limites; ler dados de clientes | Transferir, depositar, inventar pedido de estorno, trocar senha ou segundo fator de cliente sem deixar ato registrado | `audit`, que guarda cada ato; `risk`, pela quantidade |
-| `core-worker` | Creditar depósito **já pedido** por um cliente e não pago; atrasar tudo; publicar eventos falsos | Inventar pedido de depósito, mudar o valor dele, transferir, estornar | `audit`, que compara com o provedor e com o banco |
+| `core-api` | Agir como qualquer cliente: transferir até o limite diário de cada um, pedir depósitos e estornos, trocar senhas de clientes, ler seus dados | Criar depósito ou estorno, desbloquear, subir limite, mudar saldo, ver ou alterar contas, sessões e contadores de tentativa de administrador, gravar sem gerar evento | `risk`, pelos padrões; o próprio cliente, pelo extrato |
+| `core-admin` | Fingir ser dois administradores e aprovar estornos **pedidos por clientes**, bloquear, desbloquear e mudar limites; ler dados de clientes | Transferir, depositar, inventar pedido de estorno, ler a senha cifrada ou o segundo fator de clientes, trocar senha ou segundo fator de cliente sem deixar ato registrado | `audit`, que guarda cada ato; `risk`, pela quantidade |
+| `core-worker` | Creditar depósito **já pedido** por um cliente e não pago; atrasar tudo; publicar eventos falsos | Inventar pedido de depósito, mudar o valor dele, transferir, estornar, aprovar ou negar pedido | `audit`, que compara com o provedor e com o banco |
 | `provider` | Dizer que foi pago o que não foi | Creditar algo que ninguém pediu, outro valor, ou acima de R$ 10.000,00 por pessoa por dia | Ninguém por dados: ele é a origem do dinheiro. O teto limita o dano |
 | `audit` | Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante | Alterar o core; reescrever o passado sem contradizer as provas guardadas no core | `core`, que tem as provas; alerta de atraso |
 | `risk` | Ler os eventos, sem nomes, e-mails nem textos; criar alertas falsos ou calar | Bloquear, mover dinheiro, publicar evento do core, apagar eventos | Administradores, ao tratar os alertas |
 | NATS | Atrasar, apagar ou forjar eventos | Alterar qualquer saldo | `audit`, por lacuna ou por diferença com o banco |
 
-Os limites desta tabela são impostos pelo banco e pelo broker, não pelo código de cada serviço, e foram [testados](evidencias.md).
+Os limites desta tabela são impostos pelo banco e pelo broker, não pelo código de cada serviço, e foram testados com a credencial de cada processo.
 
 ## Segredos
 

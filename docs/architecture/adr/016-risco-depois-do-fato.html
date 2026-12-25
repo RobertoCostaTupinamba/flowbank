@@ -15,8 +15,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p><strong>Situação:</strong> proposta, aguarda o dono. É a pergunta 1 de <a href="../suposicoes-riscos-perguntas.html">perguntas</a></p>
 <p><strong>Motivo:</strong> a detecção é requisito; o serviço separado é prática</p>
 <p><strong>Contexto.</strong> O adendo pede detecção de operações suspeitas. Ela pode agir antes, impedindo a operação, ou depois, avisando alguém.</p>
-<p><strong>Decisão.</strong> <code>risk</code> lê os eventos, mantém seus próprios contadores em SQLite e cria alertas com regras fixas e explicáveis. Um administrador decide o que fazer. Os limites rígidos (saldo, limite diário, código, bloqueio) continuam no core, na transação.</p>
+<p><strong>Decisão.</strong> <code>risk</code> lê os eventos, mantém seus próprios contadores em SQLite e cria alertas com regras fixas e explicáveis, no máximo um por regra, pessoa e dia. Um administrador decide o que fazer. Os limites rígidos (saldo, limite diário, código, bloqueio) continuam no core, na transação.</p>
 <p><strong>Alternativas.</strong> Consultar o <code>risk</code> antes de cada transferência: um serviço parado pararia o dinheiro ou teria de ser ignorado, e aí não protege. Bloquear a carteira sozinho: um falso alarme prende o dinheiro de alguém. Aprendizado de máquina: sem dados reais, não há o que aprender. Módulo no <code>core-worker</code>: mais barato, é o plano se o dono preferir menos peças.</p>
-<p><strong>Consequências.</strong> Um golpe rápido, dentro dos limites, termina antes do alerta. O dano máximo é o limite diário. O <code>risk</code> pode ser apagado e refeito relendo os eventos.</p>
+<p><strong>Consequências.</strong> Um golpe rápido, dentro dos limites, termina antes do alerta. O dano máximo é o limite diário. O <code>risk</code> pode ser apagado e refeito relendo os eventos, por um <a href="../operacao.html#refazer-o-risk">procedimento do operador</a>: ele não tem permissão para voltar o próprio leitor, e recusa-se a iniciar com o arquivo vazio.</p>
 </main>
 </html>

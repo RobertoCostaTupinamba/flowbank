@@ -132,12 +132,27 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td><code>RETRY_BASE</code></td>
 <td><code>2s</code></td>
-<td>Espera inicial de eventos e webhooks. Os testes usam milissegundos</td>
+<td>Espera inicial de eventos e webhooks</td>
 </tr>
 <tr>
 <td><code>RECONCILE_INTERVAL</code>, <code>AUDIT_COMPARE_INTERVAL</code></td>
 <td><code>5m</code></td>
 <td>Conferências</td>
+</tr>
+<tr>
+<td><code>CHECKPOINT_INTERVAL</code></td>
+<td><code>1m</code></td>
+<td>Provas da auditoria</td>
+</tr>
+<tr>
+<td><code>PROVIDER_POLL_FAST</code>, <code>PROVIDER_POLL_SLOW</code></td>
+<td><code>2m</code>, <code>10m</code></td>
+<td>Consulta ao provedor, na primeira hora e depois</td>
+</tr>
+<tr>
+<td><code>CHARGE_TTL</code></td>
+<td><code>24h</code></td>
+<td>Vencimento de uma cobrança no provedor</td>
 </tr>
 <tr>
 <td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td>
@@ -146,7 +161,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>Regras de negócio (limites, prazos, valores que pedem código ou segunda pessoa) <strong>não</strong> são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do <code>risk</code>.</p>
+<p>Os tempos acima existem para que os testes usem milissegundos. Regras de negócio (limites, prazos, valores que pedem código ou segunda pessoa) <strong>não</strong> são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do <code>risk</code>.</p>
 <p>Conexões por processo: 20 no <code>core-api</code>, 10 no <code>core-admin</code>, 8 no <code>core-worker</code>, 5 no <code>audit</code>. Quem não consegue uma em 2 s recebe 503. <code>/readyz</code> usa uma conexão própria, com limite de 1 s. Os <a href="regras-financeiras.html#limites-de-tempo">limites de tempo</a> são fixados pelo programa ao abrir cada conexão.</p>
 <p><strong>Papel do banco.</strong> Antes de atender, cada processo confere <code>current_user</code>. Se não for o seu, registra o motivo e termina com erro.</p>
 <h2 id="o-que-se-observa">O que se observa</h2>
@@ -174,9 +189,14 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Acima de 60 s por 2 min</td>
 </tr>
 <tr>
-<td>Mensagens mortas, webhooks mortos</td>
-<td><code>core-admin</code></td>
+<td>Mensagens mortas e webhooks mortos do core</td>
+<td><code>core-admin</code>, que só conta: não lê o conteúdo</td>
 <td>Acima de 0</td>
+</tr>
+<tr>
+<td>Mensagens mortas do <code>risk</code>; hora do último evento lido</td>
+<td><code>risk</code></td>
+<td>Acima de 0; mais de 5 min atrás do último publicado</td>
 </tr>
 <tr>
 <td>Divergências e última reconciliação interna</td>
@@ -204,6 +224,11 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Acima de 0; mais de 15 min atrás</td>
 </tr>
 <tr>
+<td>Atrasos: evento não lido, cobrança paga e não creditada há mais de 30 min</td>
+<td><code>audit</code></td>
+<td>Acima de 0 por 10 min, com outro nome e outra cor que divergência</td>
+</tr>
+<tr>
 <td>Alertas de risco abertos há mais de 24 h</td>
 <td><code>core-admin</code></td>
 <td>Acima de 0</td>
@@ -211,6 +236,42 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tbody></table>
 </div>
 <p>O estado do <code>core-worker</code> é medido pelo <code>core-admin</code>, lendo o banco: se o próprio emitisse, a métrica sumiria quando ele parasse. Pela mesma razão, o core vigia a auditoria e a auditoria vigia o core. Todos os alertas <strong>disparam também na ausência de dados</strong>. Aparecem no Grafana; não há envio externo.</p>
+<h3 id="conferir-sem-o-grafana">Conferir sem o Grafana</h3>
+<p><strong>O Grafana é opcional, e sem ele nada avisa sozinho.</strong> O substituto é um comando só:</p>
+<pre><code>make verify
+</code></pre>
+<p>Roda, nesta ordem, <code>flowbank core reconcile</code>, <code>flowbank audit verify</code>, <code>flowbank audit compare</code>, <code>flowbank core status</code> e <code>flowbank risk status</code>, mostra uma linha por conferência e sai com o pior resultado:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Saída</th>
+<th>Significa</th>
+<th>O que fazer</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>Tudo confere</td>
+<td>Nada</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Atraso: evento parado há mais de 60 s, prova com mais de 5 min, cobrança paga e não creditada há mais de 30 min, mensagem morta</td>
+<td>Ver qual processo parou. Não é adulteração, mas é a <a href="auditoria-e-risco.html#a-janela-sem-auditoria">janela</a> em que uma não seria vista</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Não conseguiu conferir alguma coisa</td>
+<td>Ver se todos os containers estão de pé e repetir</td>
+</tr>
+<tr>
+<td>1</td>
+<td><strong>Divergência</strong></td>
+<td>Repetir uma vez. Se continuar, seguir a tabela abaixo</td>
+</tr>
+</tbody></table>
+</div>
+<p>Quando há mais de um, vale o de cima para baixo nesta ordem: 1, 2, 3, 0. Rotina recomendada: depois de cada dia de uso e antes de <code>docker compose down</code>. Quem quiser aviso automático liga a observabilidade.</p>
 <h2 id="quando-algo-dá-errado">Quando algo dá errado</h2>
 <div class="table"><table>
 <thead>
@@ -221,7 +282,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </thead>
 <tbody><tr>
 <td>Mensagem morta</td>
-<td>Ler <code>last_error</code>, corrigir a causa, <code>flowbank &lt;serviço&gt; replay &lt;id&gt;</code></td>
+<td>Ler <code>last_error</code>, corrigir a causa, <code>flowbank &lt;serviço&gt; replay &lt;id&gt;</code>, que anota <code>replayed_at</code></td>
 </tr>
 <tr>
 <td>Divergência interna</td>
@@ -229,7 +290,11 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Divergência da auditoria</td>
-<td><strong>Tratar como invasão até prova em contrário.</strong> Parar o <code>core-api</code>, guardar cópia dos dois bancos e rodar <code>audit show &lt;id&gt;</code>. A decisão é do dono</td>
+<td>1. Rodar <code>make verify</code> de novo; se virar 0 ou 3, era atraso. 2. Se continuar 1, guardar cópia dos dois bancos e rodar <code>audit show &lt;id&gt;</code> para cada achado. 3. Só então tratar como possível invasão. <strong>Parar o <code>core-api</code> é decisão do dono, com os achados na mão</strong>; nenhum alerta manda parar sozinho</td>
+</tr>
+<tr>
+<td>Atraso da auditoria</td>
+<td>Conferir <code>core-worker</code>, <code>nats</code> e <code>audit</code>. Quando voltarem, some sozinho</td>
 </tr>
 <tr>
 <td>Lacuna no diário</td>
@@ -238,6 +303,14 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>Depósito em análise</td>
 <td>Comparar com <code>provider charge show &lt;referência&gt;</code>; encerrar na tela; devolver com <code>provider charge return &lt;referência&gt;</code></td>
+</tr>
+<tr>
+<td>Contas fictícias sem dinheiro</td>
+<td><code>flowbank provider account fund &lt;conta&gt; &lt;centavos&gt;</code></td>
+</tr>
+<tr>
+<td><code>risk</code> recusa iniciar: arquivo vazio</td>
+<td><a href="#refazer-o-risk">Refazer o <code>risk</code></a></td>
 </tr>
 <tr>
 <td>Avisos e depósitos atrasados</td>
@@ -307,6 +380,15 @@ COMMIT;
 <li>Iniciar com <code>docker compose start core-api core-admin core-worker</code> e rodar <code>docker compose exec core-worker flowbank core reconcile</code> e <code>docker compose exec audit flowbank audit compare</code>. Os dois têm de sair com 0; se um sair com 2, outra conferência estava rodando: repetir.</li>
 </ol>
 <p>Se o passo 3 falhar com <code>wallet_not_negative</code>, a pessoa já gastou dinheiro que não existia. Nada foi alterado (executar <code>ROLLBACK</code>). A partir daí é decisão do dono.</p>
+<h3 id="refazer-o-risk">Refazer o risk</h3>
+<p>Serve quando o arquivo do <code>risk</code> se perdeu ou quando uma regra mudou e deve valer para o passado. A posição do leitor fica no NATS: sem recriá-lo, os eventos já confirmados não voltariam.</p>
+<ol>
+<li><code>docker compose stop risk</code></li>
+<li><code>docker compose run --rm risk flowbank risk wipe</code>, que apaga o arquivo.</li>
+<li><code>docker compose run --rm nats-setup reset-reader risk</code>, que apaga e recria o leitor desde o primeiro evento. Só este container tem a chave para isso.</li>
+<li><code>docker compose start risk</code></li>
+</ol>
+<p>Alertas que já existem no core não mudam nem se repetem, porque têm o mesmo id.</p>
 <h2 id="apagar-tudo">Apagar tudo</h2>
 <p><code>docker compose down</code> preserva os dados. <code>docker compose down -v</code> apaga os volumes e <strong>todo</strong> o histórico, inclusive a auditoria. Não há backup nesta versão.</p>
 </main>

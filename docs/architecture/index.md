@@ -16,7 +16,7 @@ A proposta é **um núcleo financeiro que não se divide, o `core`, cercado por 
 | Estorno | Quem recebeu devolvia | Quem enviou pede; um ou dois administradores aprovam | Pedido e aprovação |
 | Pessoas | Só clientes | Clientes e administradores, em aplicações separadas, com segundo fator | Pedido no adendo |
 | Limites e bloqueio | Não havia | Limite diário por pessoa e bloqueio de carteira, garantidos no banco | Pedido no adendo |
-| Adulteração pelo dono do banco | Limite aceito | Detectada pela auditoria | Diário fora do alcance do `core` |
+| Adulteração pelo dono do banco | Limite aceito | Detectada pela auditoria, depois que o evento sai do `core` | Diário fora do alcance do `core` |
 | Segurança | Lista curta de riscos | Modelo de ameaças com teste para cada controle | Requisito de primeira classe |
 | Containers | 2, mais a observabilidade | 9, mais a observabilidade; cerca de 0,5 GB esperados | O custo do que está acima |
 
@@ -25,8 +25,26 @@ A proposta é **um núcleo financeiro que não se divide, o `core`, cercado por 
 ## Para decidir
 
 1. Leia [alternativas](alternativas.md): quatro opções, do sistema único a nove serviços, e por que ficar no meio.
-2. Responda às [três perguntas](suposicoes-riscos-perguntas.md#perguntas-que-só-o-dono-pode-responder). Sem resposta, vale o padrão indicado.
-3. Veja os diagramas 2, 5, 12, 13 e 15, que mostram o essencial.
+2. Responda às [três perguntas](suposicoes-riscos-perguntas.md#perguntas-que-só-o-dono-pode-responder): se o serviço `risk` entra, se um administrador pode estornar sem ouvir quem recebeu, e se o segundo fator é obrigatório para clientes. Sem resposta, vale o padrão indicado.
+3. Passe os olhos na lista abaixo e mude o que não servir.
+4. Veja os diagramas 2, 5, 12, 13 e 15, que mostram o essencial.
+
+### O que vale se você não disser nada
+
+| Assunto | Valor ou escolha |
+|---|---|
+| Limite diário | R$ 5.000,00 por pessoa, somando as carteiras dela. **Conta só o que sai para outras pessoas:** depósito, estorno e transferência entre carteiras próprias não contam |
+| Código do segundo fator | Pedido quando o total do dia passa de R$ 1.000,00. Sem segundo fator, ou nas 24 horas depois de ligar ou trocar, esse é o teto |
+| Depósito | Até R$ 10.000,00 **pedidos** por pessoa por dia. Pedido não pago gasta o teto e só libera no dia seguinte |
+| Estorno | Um administrador até R$ 1.000,00, dois acima. 90 dias para pedir, 7 para decidir |
+| Desbloquear, subir limite, apagar segundo fator | Um administrador pede e outro confirma em 24 horas. São precisos dois administradores |
+| Dinheiro no provedor | Três contas fictícias, com R$ 100.000,00, R$ 100.000,00 e R$ 50,00 |
+| Avisos de problema | **Os alertas automáticos dependem do Grafana, que é opcional.** Sem ele, ninguém é avisado de uma adulteração até rodar `make verify` |
+| Conta tomada | Não há recuperação de senha: quem perde a senha perde a conta |
+| Meta de carga | 50 pessoas ao mesmo tempo por 5 minutos, cerca de 50 requisições por segundo, 95% em até 0,5 s, nenhum centavo errado. Mede esta máquina, não produção |
+| Backup | Não há. `docker compose down -v` apaga tudo |
+
+Os motivos e as demais escolhas estão em [suposições](suposicoes-riscos-perguntas.md#suposições).
 
 ## Documentos
 
@@ -89,7 +107,7 @@ As setas mostram o uso principal. `identity` e `reporting` também servem ao `co
 
 O fundo azul é uma transação do banco: ou vale inteira, ou não vale.
 
-**O que observar.** Saldo, bloqueio e limite são lidos já travados, então ninguém os altera entre a conferência e a gravação. O valor de R$ 1.200,00 passa de R$ 1.000,00 no dia e exige um código recente. O aviso a Bia vem depois e não atrasa Ana.
+**O que observar.** Saldo e bloqueio são lidos já travados, então ninguém os altera entre a conferência e a gravação. O limite é conferido outra vez pelo banco ao gravar. O valor de R$ 1.200,00 passa de R$ 1.000,00 no dia e exige um código recente, pedido só depois de se saber que nada mais impede. O aviso a Bia vem depois e não atrasa Ana.
 
 ### 6. Falhas e novas tentativas
 
@@ -154,7 +172,18 @@ Vermelho é a mensagem que parou e precisa de uma pessoa.
 
 ![Fronteiras de confiança](diagrams/12-fronteiras-de-confianca.svg)
 
-Contorno vermelho tracejado é uma fronteira: quem está dentro confere tudo que chega, mesmo de outra parte nossa. Caixas vermelhas estão fora do nosso controle. Os números seguem a tabela do [modelo de ameaças](modelo-de-ameacas.md#fronteiras-de-confiança).
+Contorno vermelho tracejado é uma fronteira: quem está dentro confere tudo que chega, mesmo de outra parte nossa. Caixas vermelhas estão fora do nosso controle. Setas grossas vêm de fora.
+
+| Número | O que quem recebe confere |
+|---|---|
+| 1 e 2 | Quem é a pessoa, se pode e se o recurso é dela. Na 2, também o segundo fator |
+| 3 | **O banco confere o processo:** cada um só lê e grava o que lhe cabe, e só cria o seu tipo de movimento |
+| 4 | O aviso é mesmo do provedor, é recente e é de um pedido que existe |
+| 5 | **O broker confere o serviço:** cada chave só publica e lê os seus assuntos |
+| 6 | A auditoria só lê, e compara com o que já guardou |
+| 7 | O endereço da cobrança, que é secreto, e se ela ainda pode ser paga |
+
+A tabela completa está no [modelo de ameaças](modelo-de-ameacas.md#fronteiras-de-confiança).
 
 **O que observar.** Entrar no FlowBank não basta. O banco confere de novo cada processo, o broker confere cada serviço, e a auditoria não acredita no `core`.
 
@@ -170,7 +199,7 @@ Contorno vermelho tracejado é uma fronteira: quem está dentro confere tudo que
 
 ![Estados de um pedido de estorno](diagrams/14-estados-estorno.svg)
 
-Amarelo: em aberto. Azul: o dinheiro voltou. Cinza: encerrado sem movimento.
+Amarelo: em aberto. Azul: o dinheiro voltou. Cinza: encerrado sem movimento. As três últimas caixas são finais: depois de vencer, a pessoa abre **outro** pedido.
 
 **O que observar.** Não existe "aprovado, mas ainda não estornado": aprovar e devolver são a mesma operação. Negar é definitivo.
 
@@ -180,7 +209,7 @@ Amarelo: em aberto. Azul: o dinheiro voltou. Cinza: encerrado sem movimento.
 
 O fundo azul é uma transação do banco.
 
-**O que observar.** Acima de R$ 1.000,00 são necessárias duas pessoas, e o banco recusa a segunda aprovação da mesma. Se Bia já gastou o dinheiro, nada muda e o pedido continua aberto. A transferência original permanece como estava.
+**O que observar.** Acima de R$ 1.000,00 são necessárias duas pessoas, e o banco recusa a segunda aprovação da mesma. Se Bia já gastou o dinheiro, só a última aprovação é desfeita: a primeira permanece, e o pedido continua aberto. A transferência original permanece como estava.
 
 ### 16. Login com segundo fator
 
@@ -188,4 +217,4 @@ O fundo azul é uma transação do banco.
 
 Mostra quem tem o segundo fator ligado: todo administrador e o cliente que quiser. Para os demais clientes, a sessão fica completa depois da senha.
 
-**O que observar.** A tentativa é contada antes de a senha ser conferida, para que muitos palpites ao mesmo tempo não passem. Cada código vale uma vez. Ações sensíveis pedem um código novo mesmo com a sessão aberta.
+**O que observar.** A tentativa é contada antes de a senha ser conferida, para que muitos palpites ao mesmo tempo não passem. Cada código vale uma vez. O código do login vale por 5 minutos para ações sensíveis; depois disso, elas pedem outro. Um código de recuperação deixa entrar, mas não vale para elas.

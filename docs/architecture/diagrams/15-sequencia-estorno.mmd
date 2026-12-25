@@ -17,12 +17,12 @@ sequenceDiagram
   D->>ADM: Aprova, com código
   rect rgb(232, 242, 252)
     Note over ADM,DB: Uma única transação do banco
-    ADM->>DB: Trava o pedido, depois as carteiras
+    ADM->>DB: Trava o pedido, grava a aprovação 2, trava as carteiras
     alt Bia tem saldo
       ADM->>DB: Aprova, tira de Bia, devolve a Ana
       Note right of DB: A transferência original não muda
     else Bia já gastou
-      ADM->>DB: Desfaz tudo, inclusive a aprovação
+      ADM->>DB: Desfaz só a aprovação 2, a 1 permanece
     end
   end
   ADM-->>D: Estornado, ou sem saldo e ainda pendente

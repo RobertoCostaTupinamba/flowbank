@@ -6,26 +6,28 @@ O adendo respondeu às três perguntas da primeira proposta: praticar sistemas d
 
 ## Perguntas que só o dono pode responder
 
-Sem resposta, vale o padrão, e a construção pode começar.
+Sem resposta, vale o padrão, e a construção pode começar. Os valores que também valem sem resposta estão no [índice](index.md#o-que-vale-se-você-não-disser-nada).
 
 | # | Pergunta | Padrão adotado | Se a resposta for outra |
 |---|---|---|---|
 | 1 | O serviço `risk` entra? É o único que existe por prática, e não por exigência | Entra | Suas regras viram um módulo do `core-worker`. Um container e uma frente a menos; nenhum evento muda |
 | 2 | Um administrador pode tirar dinheiro de quem recebeu sem ouvir essa pessoa? | Pode, com o recebedor avisado e duas pessoas acima de R$ 1.000,00 | Entra uma resposta do recebedor no pedido: uma coluna, uma rota, uma tela e um prazo. Muda antes de congelar o contrato |
-| 3 | O segundo fator deve ser obrigatório também para clientes? | Opcional, com teto de R$ 1.000,00 por dia para quem não ligar | Obrigatório: o cadastro ganha um passo, e o teto deixa de existir |
+| 3 | O segundo fator deve ser obrigatório também para clientes? | Opcional. Quem não liga movimenta até R$ 1.000,00 por dia, e quem liga ou troca continua nesse teto por 24 horas. **O risco aceito:** quem descobrir a senha de um cliente sem segundo fator entra, movimenta até esse valor por dia, pode ligar o próprio segundo fator e deixar o dono da conta para fora; depois de 24 horas, chega ao limite diário. [Detalhes](seguranca.md#o-que-consegue-quem-descobriu-só-a-senha) | Obrigatório: a senha sozinha deixa de abrir qualquer conta. O cadastro ganha um passo e pede um aplicativo no celular, e quem perder aparelho e códigos depende de dois administradores. O teto deixa de existir, menos nas 24 horas depois de uma troca |
 
 ## Suposições
 
 Mudar qualquer uma destas é barato e não altera a estrutura.
 
 - **Valores:** limite de R$ 5.000,00 por pessoa por dia; código acima de R$ 1.000,00 no dia; duas aprovações de estorno acima de R$ 1.000,00; depósito de até R$ 10.000,00 por pessoa por dia.
-- **Prazos:** 90 dias para pedir estorno, 7 para decidir, 24 horas para a segunda pessoa confirmar.
-- "Limite de movimentação" é o que **sai** para outras pessoas. Depósito tem teto próprio e estorno não conta.
+- **Prazos:** 90 dias para pedir estorno, 7 para decidir, 24 horas para a segunda pessoa confirmar, 24 horas de teto depois de ligar ou trocar o segundo fator, 24 horas para pagar uma cobrança.
+- **Depósito pedido e não pago gasta o teto do dia.** Devolvê-lo permitiria passar do teto, porque um pagamento pode ser avisado depois da recusa.
+- "Limite de movimentação" é o que **sai** para outras pessoas. É uma interpretação do pedido. Depósito tem teto próprio e estorno não conta.
 - O bloqueio é por carteira, não por pessoa. O cliente não bloqueia a própria carteira.
 - Só real, sem conversão. O cliente cria quantas carteiras quiser; o cadastro não cria nenhuma. Carteiras não podem ser renomeadas nem excluídas, e repetir uma criação sem resposta pode gerar duas.
 - O destino de uma transferência é informado pelo id da carteira, e a tela mostra o nome do dono antes de confirmar.
 - **O histórico não filtra por período, e o extrato não mostra saldo inicial e final.** O pedido não os menciona. Se fizer falta, é um acréscimo pequeno.
-- As regras de suspeita alertam e nunca bloqueiam. Seus valores não têm dado real que os justifique.
+- As regras de suspeita alertam e nunca bloqueiam, no máximo uma vez por regra, pessoa e dia. Seus valores não têm dado real que os justifique.
+- **Alertas automáticos dependem da observabilidade, que é opcional.** Sem ela, o aviso é rodar `make verify`.
 - Administradores nascem só no terminal, e são necessários dois.
 - Dias são contados em America/Sao_Paulo. Interface só em português. Avisos só dentro da aplicação.
 - **Meta de carga:** a [proposta](etapas.md#meta-de-carga) depende da sua confirmação.
@@ -35,7 +37,7 @@ Mudar qualquer uma destas é barato e não altera a estrutura.
 | O quê | Onde fica | Quando está disponível |
 |---|---|---|
 | Toda transação, concluída ou rejeitada; depósitos, estornos, atos de administrador com motivo | Banco do core **e** diário da auditoria | Sempre |
-| Entradas, falhas de login, trocas de senha e segundo fator, consultas de administrador a clientes | Diário da auditoria | Sempre |
+| Entradas, falhas de login, trocas de senha e segundo fator, criação de carteira, consultas de administrador a clientes | Evento no core **e** diário da auditoria | Sempre |
 | Pedidos recusados antes de gravar, como formato inválido | Log do container | Até o container ser removido |
 | Caminho da requisição passo a passo e métricas | Observabilidade | Só do período em que ela esteve ligada |
 
@@ -45,6 +47,7 @@ Mudar qualquer uma destas é barato e não altera a estrutura.
 
 | Risco | Efeito | Como tratamos |
 |---|---|---|
+| Publicação de eventos parada por horas | Nesse período, uma adulteração pelo dono do banco não deixa rastro | [Declarado](auditoria-e-risco.md#a-janela-sem-auditoria); alerta em 60 s, ou `make verify` |
 | Mais peças que o uso exige | Mais o que manter, configurar e quebrar | É o objetivo de prática. O dinheiro não depende de nenhuma delas: com tudo fora, menos o core, transferências funcionam |
 | Muita regra em gatilhos do banco | Quem lê só o Go não vê parte do comportamento | [ADR 003](adr/003-ledger.md), comentários no esquema e testes que atacam o banco direto |
 | Um só publicador de eventos | Uma mensagem que não se consegue publicar para a fila de todas | Preferível a uma lacuna. Alerta em 60 s |

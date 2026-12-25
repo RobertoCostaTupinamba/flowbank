@@ -109,7 +109,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </div>
 <p>Fora do modelo: quem controla a máquina, o Docker ou a pasta <code>secrets/</code>. Contra esse, nenhum controle deste projeto vale.</p>
 <h2 id="fronteiras-de-confiança">Fronteiras de confiança</h2>
-<figure><a href="diagrams/12-fronteiras-de-confianca.svg"><img src="diagrams/12-fronteiras-de-confianca.svg" alt="Fronteiras de confiança" width="864"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+<figure><a href="diagrams/12-fronteiras-de-confianca.svg"><img src="diagrams/12-fronteiras-de-confianca.svg" alt="Fronteiras de confiança" width="836"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
   cli[&quot;`**Navegador do cliente**`&quot;]
   adm[&quot;`**Navegador do administrador**`&quot;]
   prov[&quot;`**provider**
@@ -133,6 +133,8 @@ não confia no core`&quot;]
 dono do recurso`&quot;| api
   adm ==&gt;|&quot;`**2** o mesmo e
 segundo fator`&quot;| admin
+  cli ==&gt;|&quot;`**7** endereço
+secreto da cobrança`&quot;| prov
   prov ==&gt;|&quot;`**4** assinatura, prazo,
 pedido e valor`&quot;| worker
   api --&gt;|&quot;`**3**`&quot;| db
@@ -196,6 +198,11 @@ pedido e valor`&quot;| worker
 <td><code>audit</code> e <code>core-worker</code></td>
 <td>Cada um confere a prova do outro</td>
 </tr>
+<tr>
+<td>7. Navegador → <code>provider</code></td>
+<td><code>provider</code></td>
+<td>Token da cobrança, situação dela, conta com saldo, origem da página</td>
+</tr>
 </tbody></table>
 </div>
 <h2 id="ameaças-e-controles">Ameaças e controles</h2>
@@ -215,7 +222,7 @@ pedido e valor`&quot;| worker
 <td>Adivinhar senha, inclusive em paralelo</td>
 <td>Contagem antes da conferência, por IP e e-mail</td>
 <td>Banco</td>
-<td>50 palpites simultâneos: no máximo 5 conferidos</td>
+<td>50 palpites simultâneos para um e-mail: no máximo 5 conferidos. Uma senha em muitos e-mails <a href="seguranca.html#limite-de-tentativas">não é limitada</a></td>
 <td>6.3.1</td>
 </tr>
 <tr>
@@ -229,7 +236,7 @@ pedido e valor`&quot;| worker
 <td>Descobrir quem é cliente</td>
 <td>Mesma resposta e mesmo tempo no login</td>
 <td><code>core-api</code></td>
-<td>Comparar corpo e tempo de e-mail existente e inexistente</td>
+<td>200 tentativas com e-mail existente e 200 com inexistente, alternadas e abaixo do limite de tentativas: corpo idêntico, e medianas de tempo com menos de 10% de diferença</td>
 <td>6.3.8, em parte</td>
 </tr>
 <tr>
@@ -245,6 +252,13 @@ pedido e valor`&quot;| worker
 <td>Arquivo de segredo</td>
 <td>Copiar o segredo cifrado para outra conta: não abre</td>
 <td>11.3</td>
+</tr>
+<tr>
+<td>Ligar ou trocar o segundo fator com a senha roubada para movimentar mais</td>
+<td>Teto de R$ 1.000,00 por 24 horas depois de ligar, religar ou trocar; troca exige senha e código</td>
+<td><code>core-api</code></td>
+<td>Ligar e transferir R$ 1.000,01 com 23 h 59 min: 403 <code>second_factor_too_new</code>; com 24 h: 201. Trocar com código de recuperação e sem a senha: 401. Entrar com código de recuperação e tentar ação sensível: 403</td>
+<td>6.4.4</td>
 </tr>
 <tr>
 <td>Pular o segundo fator</td>
@@ -263,7 +277,7 @@ pedido e valor`&quot;| worker
 <tr>
 <td>Sessão roubada e transferência</td>
 <td>Código recente acima de R$ 1.000,00 no dia; limite diário</td>
-<td>Banco, no limite</td>
+<td><code>core-api</code>, no código; banco, no limite</td>
 <td>Transferir com sessão válida e código de 6 minutos atrás: 403</td>
 <td>7.5.3</td>
 </tr>
@@ -345,9 +359,9 @@ pedido e valor`&quot;| worker
 </tr>
 <tr>
 <td>Esgotar o sistema</td>
-<td>Limites por conta, 64 KiB por corpo, prazos, 4 hashes simultâneos</td>
+<td>Limites de login, cadastro e consulta; 64 KiB por corpo; prazos; 4 hashes simultâneos. Transferências não têm limite de quantidade</td>
 <td>Todos</td>
-<td>Rajada em login, cadastro e consulta; os outros usuários seguem</td>
+<td>200 logins por segundo durante 60 s enquanto 10 pessoas transferem: 95% das transferências em até 1 s, nenhuma perdida</td>
 <td>2.4.1, 15.1.3</td>
 </tr>
 </tbody></table>
@@ -388,8 +402,22 @@ pedido e valor`&quot;| worker
 <td>Desligar a proteção de uma conta para tomá-la</td>
 <td>Segunda pessoa; o administrador não define senha nem código; a pessoa é avisada</td>
 <td>Banco</td>
-<td>Apagar o segundo fator e tentar entrar sem a senha</td>
+<td>Um só administrador pede e confirma: recusado. Com dois: sessões da pessoa encerradas, aviso na próxima entrada, teto de R$ 1.000,00 de volta e, sem a senha, nada de entrar</td>
 <td>6.4.4</td>
+</tr>
+<tr>
+<td>Usar um pedido antigo para desfazer uma proteção nova</td>
+<td>Um em aberto por alvo e tipo, cancelado por proteção mais nova, vencido em 24 horas</td>
+<td>Banco</td>
+<td>Regra 14</td>
+<td>2.3.5</td>
+</tr>
+<tr>
+<td>Copiar as senhas cifradas dos clientes para quebrá-las fora</td>
+<td><code>core_admin</code> não lê essa coluna; só a de administradores, por uma função</td>
+<td>Banco</td>
+<td>Com o papel dele, ler a senha de cliente: recusado</td>
+<td>8.2.3</td>
 </tr>
 <tr>
 <td>Espionar clientes</td>
@@ -448,10 +476,31 @@ pedido e valor`&quot;| worker
 </tr>
 <tr>
 <td>Usar o core para alcançar a rede interna</td>
-<td>O core só chama um endereço fixo, da configuração</td>
+<td>O core só chama um endereço fixo, da configuração, e não segue redirecionamento</td>
 <td><code>core-worker</code></td>
-<td>Não há entrada de usuário em endereço</td>
+<td>Provedor falso responde 302 para um endereço interno: nenhuma chamada chega lá, e o depósito continua <code>requested</code></td>
 <td>13.2.4</td>
+</tr>
+<tr>
+<td>Abrir a cobrança de outra pessoa</td>
+<td>Token de 256 bits no endereço, guardado como hash</td>
+<td><code>provider</code></td>
+<td>Token trocado em um caractere: 404, igual ao inexistente. Quem recebe o endereço pode pagar por ela, como em um boleto: é aceito</td>
+<td>8.2.2</td>
+</tr>
+<tr>
+<td>Pagar duas vezes, ou pagar cobrança encerrada</td>
+<td>Situações finais no banco do provedor</td>
+<td><code>provider</code></td>
+<td>20 pagamentos ao mesmo tempo: um débito na conta fictícia. Cobrança vencida: recusada</td>
+<td>2.3.3</td>
+</tr>
+<tr>
+<td>Outro site mandar pagar</td>
+<td>Conferência de origem; a página não pode ser aberta dentro de outra</td>
+<td><code>provider</code></td>
+<td><code>POST</code> com <code>Origin</code> de outro endereço: 403</td>
+<td>3.5.1</td>
 </tr>
 </tbody></table>
 </div>
@@ -544,7 +593,7 @@ pedido e valor`&quot;| worker
 <tr>
 <td>6.3.3 para clientes</td>
 <td>Em parte</td>
-<td>Segundo fator opcional, compensado pelo teto de R$ 1.000,00 por dia</td>
+<td>Segundo fator opcional, compensado pelo teto de R$ 1.000,00 por dia. Veja <a href="seguranca.html#o-que-consegue-quem-descobriu-só-a-senha">o que a senha sozinha permite</a></td>
 </tr>
 <tr>
 <td>7.5.2, ver cada sessão aberta</td>

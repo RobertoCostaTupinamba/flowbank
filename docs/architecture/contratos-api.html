@@ -75,13 +75,13 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>200</td>
 </tr>
 <tr>
-<td><code>PUT /me/password</code> · <code>PUT /me/daily-limit</code></td>
+<td><code>PUT /me/password</code> 🔐 · <code>PUT /me/daily-limit</code></td>
 <td>Troca a senha · baixa o limite</td>
 <td>204 · 200</td>
 </tr>
 <tr>
-<td><code>POST /me/second-factor</code> · <code>.../confirm</code> · <code>DELETE</code></td>
-<td>Gera o segredo · liga · desliga</td>
+<td><code>POST /me/second-factor</code> · <code>.../confirm</code> · <code>DELETE</code> 🔐</td>
+<td>Gera o segredo, para ligar ou trocar · passa a valer · desliga</td>
 <td>200 · 200 · 204</td>
 </tr>
 <tr>
@@ -141,7 +141,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>🔑 exige o cabeçalho <code>Idempotency-Key</code>. 🔐 pede um código. Fora do prefixo: <code>GET /healthz</code> (processo de pé) e <code>GET /readyz</code> (banco responde), ambos sem corpo.</p>
+<p>🔑 exige o cabeçalho <code>Idempotency-Key</code>. 🔐 pede um código do aplicativo; código de recuperação não serve. A troca de senha só o pede a quem tem segundo fator. Trocar o segundo fator pede a senha e um código, do aplicativo ou de recuperação. Fora do prefixo: <code>GET /healthz</code> (processo de pé) e <code>GET /readyz</code> (banco responde), ambos sem corpo.</p>
 <h2 id="rotas-do-administrador">Rotas do administrador</h2>
 <p>Toda escrita exige código dos últimos 5 minutos; sem ele, 403 <code>step_up_required</code>.</p>
 <div class="table"><table>
@@ -157,7 +157,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><code>GET /customers?q=</code> · <code>GET /customers/{id}</code> · <code>.../transactions</code></td>
-<td>Busca <strong>exata</strong> por e-mail ou id. Cada consulta é auditada</td>
+<td>Busca <strong>exata</strong> por e-mail ou id. Cada consulta é auditada, com quem consultou e quem foi consultado</td>
 </tr>
 <tr>
 <td><code>GET /deposits?status=</code></td>
@@ -169,7 +169,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><code>POST /actions/{id}/confirm</code> · <code>.../deny</code></td>
-<td>A segunda pessoa confirma ou recusa. Quem pediu só pode desistir</td>
+<td>A segunda pessoa confirma ou recusa. Quem pediu só pode desistir. <a href="seguranca.html#pedidos-que-esperam-outra-pessoa">Regras</a></td>
 </tr>
 <tr>
 <td><code>GET /reversal-requests</code> · <code>POST .../approve</code> · <code>.../deny</code></td>
@@ -217,7 +217,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>401</td>
 <td><code>invalid_code</code></td>
-<td>Código errado, vencido ou já usado, sem dizer qual</td>
+<td>Código errado, vencido, já usado, ou de recuperação onde só serve o do aplicativo, sem dizer qual. A mensagem manda esperar o próximo código. Também ao confirmar um segundo fator que ninguém pediu</td>
 </tr>
 <tr>
 <td>403</td>
@@ -236,8 +236,13 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>403</td>
+<td><code>second_factor_too_new</code></td>
+<td>O mesmo, com segundo fator ligado ou trocado há menos de 24 horas. <code>GET /me</code> diz quando o teto acaba</td>
+</tr>
+<tr>
+<td>403</td>
 <td><code>second_person_required</code></td>
-<td>Administrador confirmando o próprio pedido</td>
+<td>Administrador confirmando o próprio pedido ou concluindo alerta sobre si mesmo</td>
 </tr>
 <tr>
 <td>404</td>
@@ -257,12 +262,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>409</td>
 <td><code>already_decided</code></td>
-<td>Pedido, ato ou alerta já concluído ou vencido</td>
+<td>Pedido, ato ou alerta já concluído, cancelado ou vencido, mesmo que ainda apareça como pendente</td>
 </tr>
 <tr>
 <td>409</td>
-<td><code>second_factor_enabled</code></td>
-<td>Já está ligado</td>
+<td><code>action_exists</code></td>
+<td>Já há pedido em aberto do mesmo tipo para o mesmo alvo</td>
 </tr>
 <tr>
 <td>422</td>
@@ -282,7 +287,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>422</td>
 <td><code>not_reversible</code></td>
-<td>Não é transferência concluída, passou de 90 dias, ou quem pede é o recebedor</td>
+<td>Não é transferência concluída, passou de 90 dias, quem pede é o recebedor, ou as duas carteiras são da mesma pessoa</td>
 </tr>
 <tr>
 <td>422</td>
@@ -306,7 +311,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p><strong>Ordem das verificações</strong> nas rotas com 🔑: <code>cross_origin</code>, 401, 400, 422 <code>validation_failed</code>, repetição ou <code>idempotency_key_reused</code>, 404, <code>not_reversible</code>, <code>reversal_exists</code>, <code>wallet_frozen</code>, <code>insufficient_funds</code>, limite diário, <code>second_factor_required</code>, <code>step_up_required</code>. A primeira que falhar responde.</p>
+<p><strong>Ordem das verificações</strong> nas rotas com 🔑: <code>cross_origin</code>, 401, 400, 422 <code>validation_failed</code>, repetição ou <code>idempotency_key_reused</code>, 404, <code>not_reversible</code>, <code>reversal_exists</code>, <code>wallet_frozen</code>, <code>insufficient_funds</code>, limite diário, <code>second_factor_required</code>, <code>second_factor_too_new</code>, <code>step_up_required</code>. A primeira que falhar responde. O código fica por último de propósito: não se pede código para o que já seria recusado.</p>
+<p><strong>Códigos do banco.</strong> <code>FB001</code>, limite: em depósito, 422 <code>daily_deposit_limit_exceeded</code>; em transferência, <a href="regras-financeiras.html#limite-ou-dia-que-muda-no-meio">refazer</a>. <code>FB002</code>: 422 <code>not_reversible</code>. <code>FB003</code>: 409 <code>already_decided</code>. <code>FB004</code>, alvo que não serve: 422 <code>validation_failed</code>, com o campo.</p>
 <p><strong>Um campo ou vários.</strong> <code>fields</code> traz de uma vez todos os campos fora da regra. A exceção é o erro de tipo: o decodificador do Go para no primeiro, então ele vem sozinho.</p>
 <p><strong>404 em transferências.</strong> A resposta é a mesma para &quot;não existe&quot; e &quot;é de outro&quot;, inclusive na origem. No destino, 404 significa que o id não é de nenhuma carteira.</p>
 <p><strong>Implementação do 400 e do 422.</strong> O código gerado entrega os dois casos ao mesmo tratador de erro. <code>json.UnmarshalTypeError</code> com <code>Field</code> preenchido e <code>InvalidParamFormatError</code> de <code>limit</code>, <code>from</code> ou <code>to</code> viram 422; o resto é 400. Campo ausente e <code>null</code> chegam como valor zero e são recusados pela validação.</p>
@@ -461,11 +467,11 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <h2 id="detalhes-por-recurso">Detalhes por recurso</h2>
 <p><strong>Transação.</strong> <code>source</code> e <code>destination</code> são descritos do ponto de vista de quem consulta. <code>reversal_requestable</code> é <code>true</code> quando o usuário da sessão pode pedir o estorno agora.</p>
 <p><strong>Histórico.</strong> Filtros se combinam com E. Ordem por <code>id</code> decrescente. Pedidos de depósito e de estorno têm listas próprias, porque ainda não são movimento de dinheiro. <code>wallet_id</code> de outra pessoa dá 404. Não há filtro por período.</p>
-<p><strong>Consulta pela chave.</strong> <code>?idempotency_key=&lt;uuid&gt;</code>, em <code>/transactions</code>, <code>/deposits</code> e <code>/reversal-requests</code>, diz o que aconteceu com um pedido que ficou sem resposta. Devolve zero ou um item e só enxerga pedidos do próprio usuário: a chave de outra pessoa dá lista vazia. O uso está na <a href="regras-financeiras.html#regra-para-o-frontend">regra para o frontend</a>.</p>
+<p><strong>Consulta pela chave.</strong> <code>?idempotency_key=&lt;uuid&gt;</code>, em <code>/transactions</code>, <code>/deposits</code> e <code>/reversal-requests</code>, diz o que aconteceu com um pedido que ficou sem resposta. Devolve zero ou um item: em <code>/transactions</code>, só transferências, porque depósito e estorno usam como chave o id do pedido. Só enxerga pedidos do próprio usuário: a chave de outra pessoa dá lista vazia. O uso está na <a href="regras-financeiras.html#regra-para-o-frontend">regra para o frontend</a>.</p>
 <p><strong>Cadastro e carteira não têm chave de idempotência.</strong> Se a resposta do cadastro se perder, repetir dá 409 <code>email_taken</code>, e a mensagem orienta: &quot;Este e-mail já tem conta. Se você acabou de se cadastrar, entre com ela.&quot; Repetir a criação de carteira pode gerar duas, sem efeito sobre dinheiro.</p>
 <p><strong>Extrato.</strong> Só lançamentos, logo não mostra transações rejeitadas. Ordem por lançamento, do mais novo para o mais antigo. Não informa saldo inicial e final do período.</p>
 <p><strong>Paginação.</strong> <code>next_cursor</code> nulo indica a última página. Itens novos não deslocam páginas já lidas. Cursor inválido dá 422.</p>
-<p><strong>Dashboard.</strong> Hoje e os 29 dias anteriores, em America/Sao_Paulo. Entradas são depósitos, transferências recebidas e estornos que devolveram dinheiro à pessoa; saídas são transferências enviadas e estornos que tiraram. Movimento entre carteiras do próprio usuário não entra em nenhum dos dois.</p>
+<p><strong>Dashboard.</strong> Hoje e os 29 dias anteriores, em America/Sao_Paulo. Os dias são os de <code>business_day</code>. Entradas são depósitos, transferências recebidas e estornos que devolveram dinheiro à pessoa; saídas são transferências enviadas e estornos que tiraram. Movimento entre carteiras do próprio usuário não entra em nenhum dos dois.</p>
 <p><strong>Notificações.</strong> Avisam o que a pessoa não acabou de fazer: transferência recebida, depósito creditado ou não, pedido e decisão de estorno (aos dois lados), bloqueio, limite e troca de credencial. <code>transaction_id</code> e <code>amount_cents</code> são nulos quando não há transação.</p>
 <p><strong>Depósito.</strong> Depois do 202, a tela consulta o pedido a cada 2 segundos até aparecer <code>payment_url</code>, e a cada 5 enquanto estiver aberta.</p>
 <p><strong>Atualização.</strong> A tela consulta a cada 15 segundos e ao voltar o foco para a janela. Aviso novo recarrega também saldo, extrato, histórico e dashboard, para que &quot;Você recebeu R$ 15,00&quot; nunca apareça ao lado do saldo antigo.</p>

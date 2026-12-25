@@ -8,16 +8,18 @@ CREATE TABLE journal (
   body        text NOT NULL,                -- texto exato recebido, inclusive se for inválido
   received_at timestamptz NOT NULL,
   prev_hash   bytea NOT NULL CHECK (octet_length(prev_hash) = 32),
-  hash        bytea NOT NULL CHECK (octet_length(hash) = 32)  -- SHA-256(prev_hash || position || event_id || body)
+  hash        bytea NOT NULL CHECK (octet_length(hash) = 32)  -- bytes exatos em auditoria-e-risco.md
 );
 
 CREATE TABLE checkpoints (
-  position  bigint PRIMARY KEY REFERENCES journal,
+  position  bigint NOT NULL REFERENCES journal,
+  signed_at timestamptz NOT NULL,  -- assinada também: sem eventos novos, a posição se repete e a hora não
   head_hash bytea NOT NULL,
-  signature bytea NOT NULL CHECK (octet_length(signature) = 64),  -- Ed25519 sobre position || head_hash
-  signed_at timestamptz NOT NULL DEFAULT now()
+  signature bytea NOT NULL CHECK (octet_length(signature) = 64),  -- Ed25519; bytes exatos em auditoria-e-risco.md
+  PRIMARY KEY (position, signed_at)
 );
 
+-- Só divergência real. Atraso é contado em comparisons e some sozinho quando o que faltava chega.
 CREATE TABLE findings (
   id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   check_name  text NOT NULL,
@@ -31,7 +33,8 @@ CREATE TABLE comparisons (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   finished_at   timestamptz NOT NULL DEFAULT now(),
   up_to_seq     bigint NOT NULL,
-  finding_count int NOT NULL
+  finding_count int NOT NULL,
+  delay_count   int NOT NULL
 );
 
 CREATE FUNCTION forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$

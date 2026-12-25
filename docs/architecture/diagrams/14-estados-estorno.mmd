@@ -3,7 +3,7 @@ stateDiagram-v2
   state "Pendente" as pend
   state "Aprovado e estornado" as apr
   state "Negado" as neg
-  state "Vencido" as ven
+  state "Vencido: pode pedir de novo nos 90 dias" as ven
   [*] --> pend: quem enviou pede, com motivo, em até 90 dias
   note left of pend
     Continua pendente se falta outra aprovação ou se quem recebeu está sem saldo
@@ -11,7 +11,7 @@ stateDiagram-v2
   pend --> apr: última aprovação, com saldo
   pend --> neg: um administrador nega, com motivo
   pend --> ven: 7 dias sem decisão
-  ven --> [*]: pode pedir de novo nos 90 dias
+  ven --> [*]
   apr --> [*]
   neg --> [*]
   classDef aberto fill:#fff1cc,stroke:#b7791f,color:#3d2a00

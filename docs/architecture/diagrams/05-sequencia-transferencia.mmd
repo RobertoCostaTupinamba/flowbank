@@ -8,7 +8,7 @@ sequenceDiagram
   actor Bia
   Ana->>Web: Envia R$ 1.200,00 a Bia
   Web->>API: POST /v1/transfers, com chave
-  Note over API: Confere sessão, origem e formato
+  Note over API: Confere quem é Ana e o formato do pedido
   rect rgb(232, 242, 252)
     Note over API,DB: Uma única transação do banco
     API->>DB: Trava a chave e procura repetição
@@ -16,20 +16,18 @@ sequenceDiagram
     DB-->>API: Saldo e bloqueio atuais
     API->>DB: Trava o limite de hoje de Ana
     DB-->>API: Já usado e limite
-    alt Passa de R$ 1.000,00 no dia e não há código recente
-      API->>DB: Desfaz tudo
-      API-->>Web: 403, peça o código e repita
-    else Sem saldo, bloqueada ou acima do limite
+    alt Bloqueio, saldo ou limite
       API->>DB: Grava transação rejeitada, COMMIT
-      API-->>Web: 422 com o motivo
+    else Passa de R$ 1.000,00 no dia e falta código recente
+      API->>DB: Desfaz tudo
     else Tudo certo
       API->>DB: Grava transação e dois lançamentos
-      Note right of DB: Gatilhos: saldos, limite, evento
+      Note over API,DB: Gatilhos: saldos, limite, evento
       API->>DB: COMMIT
-      Note right of DB: Confere tudo de novo
-      API-->>Web: 201 concluída
+      Note over API,DB: Confere tudo de novo
     end
   end
+  API-->>Web: Recusada com motivo, peça o código ou concluída
   Web-->>Ana: Mostra o resultado
   W->>DB: Publica o evento e cria o aviso
   Bia->>Web: Vê "Você recebeu R$ 1.200,00"

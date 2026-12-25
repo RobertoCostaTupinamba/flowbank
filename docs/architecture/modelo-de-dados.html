@@ -127,13 +127,13 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td><code>core_admin</code></td>
 <td><code>core-admin</code></td>
-<td>Atos e aprovações. Não vê o segundo fator de clientes</td>
+<td>Atos e aprovações. Não vê senha nem segundo fator de clientes; de mensagens mortas e webhooks, só conta</td>
 <td>Estorno aprovado</td>
 </tr>
 <tr>
 <td><code>core_worker</code></td>
 <td><code>core-worker</code></td>
-<td>Situação de depósitos, eventos, avisos, conferências</td>
+<td>Situação de depósitos, eventos, avisos, conferências; marcar pedidos como vencidos</td>
 <td>Depósito de um pedido</td>
 </tr>
 <tr>
@@ -152,8 +152,10 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><strong><code>transactions.id</code> é UUID v7.</strong> Cresce com o tempo e permite paginar o histórico por <code>id</code>.</li>
 <li><strong>O tipo de movimento é preso ao papel.</strong> <code>check_transaction</code> compara <code>session_user</code>, quem conectou, com o tipo. Um processo invadido continua só com o seu.</li>
 <li><strong>O evento nasce por gatilho.</strong> O Go não grava eventos de negócio. Só acessos usam uma função, <code>record_security_event</code>, que carimba o processo de origem.</li>
-<li><strong>O ato de administrador é o próprio registro.</strong> Inserir em <code>admin_actions</code> bloqueia a carteira; não há permissão para bloquear sem inserir. Os três atos que aliviam uma proteção só têm efeito quando <code>decided_by</code> é outra pessoa.</li>
+<li><strong>O ato de administrador é o próprio registro.</strong> Inserir em <code>admin_actions</code> bloqueia a carteira; não há permissão para bloquear sem inserir. Os três atos que aliviam uma proteção só têm efeito quando <code>decided_by</code> é outra pessoa, e <code>admin_actions_single</code> deixa um só em aberto por alvo e tipo.</li>
 <li><strong><code>daily_usage</code> é uma linha por pessoa e dia</strong>, e é ela que enfileira transferências da mesma pessoa.</li>
+<li><strong><code>business_day</code> é gravado, não deduzido da hora.</strong> Vem de <code>now()</code>, que é a hora do início da transação do banco e não muda durante ela: leitura, recusa e soma do limite usam o mesmo dia, mesmo passando da meia-noite. A aplicação não o escolhe.</li>
+<li><strong>Quatro funções dão a um processo só o que ele precisa.</strong> <code>admin_credentials</code> devolve o hash de senha apenas de administrador ativo; <code>has_second_factor</code>, um sim ou não; <code>lower_own_limit</code> só baixa; <code>remove_admin</code>, só pelo terminal, desativa um administrador e o que ele deixou em aberto.</li>
 <li><strong><code>seq</code> do evento é numerado na publicação, não na gravação.</strong> Numerar ao gravar faria todas as operações do sistema passarem uma por vez, ou deixaria lacunas em transações desfeitas.</li>
 <li><strong>As visões de <code>audit_export</code> são um contrato versionado.</strong> O auditor lê o banco, e não uma rota do core, porque uma aplicação comprometida poderia mentir na resposta.</li>
 <li><strong>Não há coluna de moeda nem exclusão lógica.</strong> Nada no pedido as usa.</li>

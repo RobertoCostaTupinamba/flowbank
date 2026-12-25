@@ -30,7 +30,8 @@ CREATE TABLE users (
   display_name      text NOT NULL CHECK (length(display_name) BETWEEN 1 AND 80),
   password_hash     text NOT NULL,
   daily_limit_cents bigint NOT NULL DEFAULT 500000 CHECK (daily_limit_cents BETWEEN 0 AND 100000000),
-  created_at        timestamptz NOT NULL DEFAULT now()
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  disabled_at       timestamptz CHECK (disabled_at IS NULL OR role = 'admin')  -- administrador removido; só por remove_admin
 );
 
 CREATE TABLE sessions (
@@ -38,7 +39,7 @@ CREATE TABLE sessions (
   user_id        uuid NOT NULL REFERENCES users,
   audience       text NOT NULL CHECK (audience IN ('app', 'admin')),
   stage          text NOT NULL CHECK (stage IN ('password', 'full')),  -- 'password': falta o segundo fator
-  strong_auth_at timestamptz,  -- último código aceito nesta sessão
+  strong_auth_at timestamptz,  -- último código do aplicativo aceito nesta sessão; código de recuperação não conta
   created_at     timestamptz NOT NULL DEFAULT now(),
   last_seen_at   timestamptz NOT NULL DEFAULT now(),
   expires_at     timestamptz NOT NULL
@@ -46,10 +47,13 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_user ON sessions (user_id);
 
 CREATE TABLE second_factors (
-  user_id           uuid PRIMARY KEY REFERENCES users,
-  secret_ciphertext bytea NOT NULL,  -- AES-256-GCM; a chave não fica no banco
-  confirmed_at      timestamptz,
-  last_used_step    bigint NOT NULL DEFAULT 0  -- um código só vale uma vez: o passo tem de crescer
+  user_id            uuid PRIMARY KEY REFERENCES users,
+  secret_ciphertext  bytea,        -- o que vale; AES-256-GCM, a chave não fica no banco
+  confirmed_at       timestamptz,  -- quando foi ligado ou trocado; o teto de R$ 1.000,00 vale por mais 24 horas
+  pending_ciphertext bytea,        -- o que ainda não recebeu um código correto; pedir de novo o substitui
+  last_used_step     bigint NOT NULL DEFAULT 0,  -- um código só vale uma vez: o passo tem de crescer
+  CHECK ((secret_ciphertext IS NULL) = (confirmed_at IS NULL)),
+  CHECK (secret_ciphertext IS NOT NULL OR pending_ciphertext IS NOT NULL)
 );
 
 CREATE TABLE recovery_codes (
@@ -61,9 +65,11 @@ CREATE TABLE recovery_codes (
 
 -- Contadores de tentativas de login, código e cadastro, comuns a todas as réplicas.
 CREATE TABLE auth_counters (
-  bucket            text PRIMARY KEY,
+  audience          text NOT NULL CHECK (audience IN ('app', 'admin')),  -- um processo não zera os contadores do outro
+  bucket            text NOT NULL,
   window_started_at timestamptz NOT NULL DEFAULT now(),
-  failures          int NOT NULL DEFAULT 1
+  failures          int NOT NULL DEFAULT 1,
+  PRIMARY KEY (audience, bucket)
 );
 
 -- -------------------------------------------------------------------- ledger
@@ -104,6 +110,7 @@ CREATE TABLE deposits (
   trace_id              text NOT NULL CHECK (trace_id ~ '^[0-9a-f]{32}$'),
   attempts              int NOT NULL DEFAULT 0,
   next_check_at         timestamptz NOT NULL DEFAULT now(),
+  business_day          date NOT NULL DEFAULT (now() AT TIME ZONE 'America/Sao_Paulo')::date,
   created_at            timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at            timestamptz NOT NULL DEFAULT clock_timestamp(),
   UNIQUE (user_id, idempotency_key)
@@ -125,13 +132,16 @@ CREATE TABLE transactions (
   idempotency_key         uuid NOT NULL,  -- em depósito e estorno, o id do pedido
   request_hash            bytea NOT NULL CHECK (octet_length(request_hash) = 32),
   trace_id                text NOT NULL CHECK (trace_id ~ '^[0-9a-f]{32}$'),
+  -- Dia do limite. now() não muda durante a transação do banco: o mesmo dia vale na leitura e na gravação.
+  business_day            date NOT NULL DEFAULT (now() AT TIME ZONE 'America/Sao_Paulo')::date,
   created_at              timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT different_accounts CHECK (source_account_id &lt;&gt; destination_account_id),
   CONSTRAINT rejection_has_code CHECK ((status = 'rejected') = (rejection_code IS NOT NULL)),
   CONSTRAINT only_transfers_are_rejected CHECK (status = 'completed' OR type = 'transfer'),
   CONSTRAINT deposit_has_request CHECK ((type = 'deposit') = (deposit_id IS NOT NULL)),
   CONSTRAINT reversal_has_original CHECK ((type = 'reversal') = (reverses_transaction_id IS NOT NULL)),
-  CONSTRAINT idempotency UNIQUE (initiated_by, idempotency_key)
+  -- Com o tipo: sem ele, uma transferência poderia ocupar a chave do crédito de um depósito.
+  CONSTRAINT idempotency UNIQUE (initiated_by, type, idempotency_key)
 );
 CREATE INDEX transactions_source ON transactions (source_account_id, id DESC);
 CREATE INDEX transactions_destination ON transactions (destination_account_id, id DESC);
@@ -174,7 +184,7 @@ CREATE TABLE reversal_requests (
   created_at         timestamptz NOT NULL DEFAULT clock_timestamp(),
   decided_at         timestamptz,
   UNIQUE (requested_by, idempotency_key),
-  CHECK ((status = 'denied') = (denied_by IS NOT NULL AND denial_reason IS NOT NULL))
+  CHECK (num_nonnulls(denied_by, denial_reason) = CASE status WHEN 'denied' THEN 2 ELSE 0 END)
 );
 -- Um pedido por transferência. Só um pedido vencido pode ser refeito.
 CREATE UNIQUE INDEX reversal_requests_single ON reversal_requests (transaction_id) WHERE status &lt;&gt; 'expired';
@@ -197,13 +207,13 @@ CREATE TABLE admin_actions (
   target_deposit_id uuid REFERENCES deposits,
   new_limit_cents   bigint CHECK (new_limit_cents BETWEEN 0 AND 100000000),
   reason            text NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
-  status            text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'applied', 'denied')),
+  status            text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'applied', 'denied', 'cancelled', 'expired')),
   requested_by      uuid NOT NULL REFERENCES users,
   requested_at      timestamptz NOT NULL DEFAULT clock_timestamp(),
   decided_by        uuid REFERENCES users,
   decided_at        timestamptz,
   trace_id          text NOT NULL CHECK (trace_id ~ '^[0-9a-f]{32}$'),
-  CONSTRAINT action_target CHECK (CASE
+  CONSTRAINT action_target CHECK (num_nonnulls(target_user_id, target_wallet_id, target_deposit_id) = 1 AND CASE
     WHEN kind IN ('freeze_wallet', 'unfreeze_wallet') THEN target_wallet_id IS NOT NULL
     WHEN kind = 'close_deposit' THEN target_deposit_id IS NOT NULL
     ELSE target_user_id IS NOT NULL END),
@@ -211,6 +221,9 @@ CREATE TABLE admin_actions (
   CONSTRAINT second_person CHECK (status &lt;&gt; 'applied' OR kind IN ('freeze_wallet', 'lower_limit', 'revoke_sessions', 'close_deposit')
                                   OR (decided_by IS NOT NULL AND decided_by &lt;&gt; requested_by))
 );
+-- Um pedido em aberto por alvo e tipo: um segundo, esquecido, não pode desfazer uma proteção mais nova.
+CREATE UNIQUE INDEX admin_actions_single ON admin_actions (kind, coalesce(target_user_id, target_wallet_id, target_deposit_id))
+  WHERE status = 'pending';
 
 -- ------------------------------------------------------- mensagens e avisos
 
@@ -265,15 +278,18 @@ CREATE TABLE risk_alerts (
   resolution      text CHECK (length(resolution) BETWEEN 1 AND 500),
   resolved_at     timestamptz,
   CHECK ((status = 'open') = (resolved_by IS NULL)),
-  CHECK ((status = 'open') = (resolution IS NULL))
+  CHECK ((status = 'open') = (resolution IS NULL)),
+  CONSTRAINT not_own_alert CHECK (resolved_by &lt;&gt; subject_user_id)
 );
 
 -- Prova assinada pelo serviço audit, guardada por quem é auditado.
 CREATE TABLE audit_checkpoints (
-  position    bigint PRIMARY KEY,
+  position    bigint NOT NULL,
+  signed_at   timestamptz NOT NULL,  -- faz parte da chave: sem eventos novos, a posição se repete e a hora não
   head_hash   bytea NOT NULL CHECK (octet_length(head_hash) = 32),
-  signature   bytea NOT NULL CHECK (octet_length(signature) = 64),
-  received_at timestamptz NOT NULL DEFAULT now()
+  signature   bytea NOT NULL CHECK (octet_length(signature) = 64),  -- bytes assinados: auditoria-e-risco.md
+  received_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (position, signed_at)
 );
 
 CREATE TABLE dead_messages (
@@ -332,12 +348,48 @@ CREATE TRIGGER emit AFTER INSERT OR UPDATE ON admin_actions FOR EACH ROW EXECUTE
 CREATE TRIGGER emit AFTER UPDATE ON risk_alerts FOR EACH ROW EXECUTE FUNCTION emit_event('core.alert.resolved.v1');
 
 -- Acesso, falhas e consultas de administrador não têm linha própria: entram por aqui.
-CREATE FUNCTION record_security_event(action text, subject uuid, details jsonb, trace text) RETURNS void
+-- actor é quem fez, nulo se não se sabe; subject é a conta atingida. O formato de details está em events.schema.json.
+CREATE FUNCTION record_security_event(action text, actor uuid, subject uuid, details jsonb, trace text) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
   INSERT INTO outbox_events (type, data, trace_id)
   VALUES ('core.security.recorded.v1',
-          jsonb_build_object('action', action, 'user_id', subject, 'process', session_user, 'details', details), trace)
+          jsonb_build_object('action', action, 'actor_user_id', actor, 'subject_user_id', subject,
+                             'process', session_user, 'details', details), trace)
 $$;
+
+-- ---------------------------------------------------------- regras: identidade
+
+CREATE FUNCTION is_active_admin(who uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM users WHERE id = who AND role = 'admin' AND disabled_at IS NULL)
+$$;
+
+-- core_admin não lê senha de cliente: só recebe o hash por aqui, e só de administrador ativo.
+CREATE FUNCTION admin_credentials(address text) RETURNS TABLE (id uuid, password_hash text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT u.id, u.password_hash FROM users u WHERE u.email = address AND u.role = 'admin' AND u.disabled_at IS NULL
+$$;
+
+-- core_admin não enxerga o segundo fator de clientes; precisa só saber se existe.
+CREATE FUNCTION has_second_factor(who uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM second_factors WHERE user_id = who AND confirmed_at IS NOT NULL)
+$$;
+
+-- Saída de um administrador, pelo terminal. O que ele aprovou e ainda não se completou deixa de contar.
+CREATE FUNCTION remove_admin(who uuid) RETURNS void
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  UPDATE users SET disabled_at = clock_timestamp(), password_hash = '!' WHERE id = who AND role = 'admin' AND disabled_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'no active administrator %', who USING ERRCODE = 'FB004';
+  END IF;
+  DELETE FROM sessions WHERE user_id = who;
+  DELETE FROM second_factors WHERE user_id = who;
+  DELETE FROM recovery_codes WHERE user_id = who;
+  UPDATE admin_actions SET status = 'cancelled', decided_at = clock_timestamp() WHERE requested_by = who AND status = 'pending';
+  PERFORM record_security_event('admin_removed', NULL, who, '{}', NULL);
+END $$;
 
 -- -------------------------------------------------------------- regras: dinheiro
 
@@ -373,7 +425,7 @@ BEGIN
     SELECT daily_limit_cents INTO cap FROM users WHERE id = who;
   END IF;
   INSERT INTO daily_usage AS u (user_id, day, kind, used_cents)
-  VALUES (who, (NEW.created_at AT TIME ZONE 'America/Sao_Paulo')::date, what, NEW.amount_cents)
+  VALUES (who, NEW.business_day, what, NEW.amount_cents)
   ON CONFLICT (user_id, day, kind) DO UPDATE SET used_cents = u.used_cents + EXCLUDED.used_cents
   RETURNING used_cents INTO used;
   IF used &gt; cap THEN
@@ -385,10 +437,10 @@ CREATE TRIGGER spend_limit AFTER INSERT ON transactions
   FOR EACH ROW WHEN (NEW.type = 'transfer' AND NEW.status = 'completed') EXECUTE FUNCTION spend_daily_limit();
 CREATE TRIGGER spend_limit AFTER INSERT ON deposits FOR EACH ROW EXECUTE FUNCTION spend_daily_limit();
 
--- Trava e devolve o uso de hoje, para a api responder antes de o gatilho recusar.
+-- Trava e devolve o uso de hoje, para a api responder antes de o gatilho recusar. &quot;Hoje&quot; é o mesmo dia de business_day.
 CREATE FUNCTION lock_daily_transfers(who uuid, OUT used bigint, OUT cap bigint)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE today date := (clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date;
+DECLARE today date := (now() AT TIME ZONE 'America/Sao_Paulo')::date;
 BEGIN
   INSERT INTO daily_usage (user_id, day, kind) VALUES (who, today, 'transfer') ON CONFLICT DO NOTHING;
   SELECT d.used_cents, u.daily_limit_cents INTO used, cap
@@ -459,8 +511,7 @@ BEGIN
     END IF;
     SELECT * INTO req FROM reversal_requests WHERE id = t.idempotency_key;
     IF (req.transaction_id, req.requested_by, req.status) IS DISTINCT FROM (original.id, t.initiated_by, 'approved')
-       OR (SELECT count(*) FROM reversal_approvals a JOIN users u ON u.id = a.admin_id AND u.role = 'admin'
-            WHERE a.request_id = req.id) &lt; req.required_approvals THEN
+       OR (SELECT count(*) FROM reversal_approvals WHERE request_id = req.id AND is_active_admin(admin_id)) &lt; req.required_approvals THEN
       RAISE EXCEPTION 'reversal % was not approved', t.id USING ERRCODE = 'integrity_constraint_violation';
     END IF;
   END IF;
@@ -510,9 +561,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
   SELECT t.amount_cents, CASE WHEN t.amount_cents &gt; 100000 THEN 2 ELSE 1 END
     INTO NEW.amount_cents, NEW.required_approvals
-    FROM transactions t JOIN accounts a ON a.id = t.source_account_id
+    FROM transactions t JOIN accounts a ON a.id = t.source_account_id JOIN accounts b ON b.id = t.destination_account_id
    WHERE t.id = NEW.transaction_id AND t.type = 'transfer' AND t.status = 'completed'
-     AND a.user_id = NEW.requested_by AND t.created_at &gt;= clock_timestamp() - interval '2160 hours';
+     AND a.user_id = NEW.requested_by AND b.user_id &lt;&gt; NEW.requested_by  -- entre carteiras próprias, basta transferir de volta
+     AND t.created_at &gt;= clock_timestamp() - interval '2160 hours';
   IF NOT FOUND THEN
     RAISE EXCEPTION 'transaction is not reversible by this user' USING ERRCODE = 'FB002';
   END IF;
@@ -522,40 +574,79 @@ CREATE TRIGGER open_request BEFORE INSERT ON reversal_requests FOR EACH ROW EXEC
 
 CREATE FUNCTION reversal_is_open() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE req reversal_requests;
+DECLARE
+  req  reversal_requests;
+  goal text := 'approved';
+  who  uuid;
 BEGIN
   IF TG_TABLE_NAME = 'reversal_requests' THEN
-    req := OLD;
-    IF NEW.status IN ('approved', 'denied') = (OLD.created_at &lt; clock_timestamp() - interval '7 days') THEN
-      RAISE EXCEPTION 'request % cannot become %', OLD.id, NEW.status USING ERRCODE = 'FB003';
-    END IF;
+    req := OLD; goal := NEW.status; who := NEW.denied_by;
   ELSE
     SELECT * INTO req FROM reversal_requests WHERE id = NEW.request_id FOR UPDATE;
+    who := NEW.admin_id;
   END IF;
-  IF req.status &lt;&gt; 'pending' THEN
-    RAISE EXCEPTION 'request % is already decided', req.id USING ERRCODE = 'FB003';
+  -- Vencer é tarefa do core_worker; decidir, do core_admin, sempre em nome de um administrador ativo.
+  IF session_user = (CASE goal WHEN 'expired' THEN 'core_admin' ELSE 'core_worker' END) OR (who IS NOT NULL AND NOT is_active_admin(who)) THEN
+    RAISE EXCEPTION '% cannot make a request %', session_user, goal USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF req.status &lt;&gt; 'pending' OR (goal = 'expired') &lt;&gt; (req.created_at &lt; clock_timestamp() - interval '7 days') THEN
+    RAISE EXCEPTION 'request % cannot become %', req.id, goal USING ERRCODE = 'FB003';
   END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER still_open BEFORE UPDATE ON reversal_requests FOR EACH ROW EXECUTE FUNCTION reversal_is_open();
 CREATE TRIGGER still_open BEFORE INSERT ON reversal_approvals FOR EACH ROW EXECUTE FUNCTION reversal_is_open();
 
+-- Não existe estorno aprovado e não executado. As aprovações são contadas em check_transaction, a partir do movimento.
+CREATE FUNCTION approval_moves_money() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM 1 FROM transactions WHERE type = 'reversal' AND idempotency_key = NEW.id AND reverses_transaction_id = NEW.transaction_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'request % was approved without a reversal', NEW.id USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER moves_money AFTER UPDATE ON reversal_requests
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.status = 'approved') EXECUTE FUNCTION approval_moves_money();
+
 -- Aplica o ato. Os que aliviam uma proteção ficam pendentes até outra pessoa confirmar, em até 24 horas.
 CREATE FUNCTION run_admin_action() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE late constant interval := interval '24 hours';
 BEGIN
-  IF (SELECT count(*) FROM users WHERE id IN (NEW.requested_by, NEW.decided_by) AND role = 'admin')
-     &lt;&gt; (CASE WHEN NEW.decided_by IS NULL OR NEW.decided_by = NEW.requested_by THEN 1 ELSE 2 END) THEN
-    RAISE EXCEPTION 'only administrators act' USING ERRCODE = 'insufficient_privilege';
-  END IF;
   IF TG_OP = 'INSERT' THEN
     NEW.status := CASE WHEN NEW.kind IN ('unfreeze_wallet', 'raise_limit', 'reset_second_factor') THEN 'pending' ELSE 'applied' END;
     NEW.decided_by := NULL;
     NEW.decided_at := CASE WHEN NEW.status = 'applied' THEN clock_timestamp() END;
-  ELSIF OLD.status &lt;&gt; 'pending' OR (NEW.status = 'applied' AND OLD.requested_at &lt; clock_timestamp() - interval '24 hours') THEN
-    RAISE EXCEPTION 'action % is no longer pending', OLD.id USING ERRCODE = 'FB003';
+    -- Um pedido vencido que o core_worker ainda não marcou não impede um novo.
+    UPDATE admin_actions SET status = 'expired', decided_at = clock_timestamp()
+     WHERE status = 'pending' AND kind = NEW.kind AND requested_at &lt; clock_timestamp() - late;
+    IF NEW.kind = 'raise_limit' AND NOT EXISTS
+       (SELECT FROM users WHERE id = NEW.target_user_id AND role = 'customer' AND daily_limit_cents &lt; NEW.new_limit_cents) THEN
+      RAISE EXCEPTION 'raise_limit only goes up' USING ERRCODE = 'FB004';
+    END IF;
+  ELSE
+    IF OLD.status &lt;&gt; 'pending' OR (NEW.status IN ('applied', 'expired')
+       AND (NEW.status = 'expired') &lt;&gt; (OLD.requested_at &lt; clock_timestamp() - late)) THEN
+      RAISE EXCEPTION 'action % cannot become %', OLD.id, NEW.status USING ERRCODE = 'FB003';
+    END IF;
+    -- Direto de um processo: core_admin decide e core_worker vence. Cancelar, só por outra regra deste arquivo.
+    IF pg_trigger_depth() = 1 AND NEW.status &lt;&gt; ALL (CASE session_user
+         WHEN 'core_admin' THEN ARRAY['applied', 'denied'] WHEN 'core_worker' THEN ARRAY['expired'] ELSE ARRAY[NEW.status] END) THEN
+      RAISE EXCEPTION '% cannot make an action %', session_user, NEW.status USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  IF (TG_OP = 'INSERT' AND NOT is_active_admin(NEW.requested_by))
+     OR (TG_OP = 'UPDATE' AND NEW.status IN ('applied', 'denied') AND NOT is_active_admin(NEW.decided_by)) THEN
+    RAISE EXCEPTION 'only administrators act' USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF NEW.status &lt;&gt; 'applied' THEN RETURN NEW; END IF;
+
+  -- Uma proteção nova cancela o pedido antigo de aliviá-la, antes de travar o alvo.
+  UPDATE admin_actions SET status = 'cancelled', decided_at = clock_timestamp()
+   WHERE status = 'pending' AND ((NEW.kind = 'freeze_wallet' AND kind = 'unfreeze_wallet' AND target_wallet_id = NEW.target_wallet_id)
+                              OR (NEW.kind = 'lower_limit' AND kind = 'raise_limit' AND target_user_id = NEW.target_user_id));
 
   CASE NEW.kind
     WHEN 'freeze_wallet' THEN
@@ -565,9 +656,9 @@ BEGIN
     WHEN 'lower_limit' THEN
       UPDATE users SET daily_limit_cents = NEW.new_limit_cents WHERE id = NEW.target_user_id AND daily_limit_cents &gt;= NEW.new_limit_cents;
     WHEN 'raise_limit' THEN
-      UPDATE users SET daily_limit_cents = NEW.new_limit_cents WHERE id = NEW.target_user_id AND role = 'customer';
+      UPDATE users SET daily_limit_cents = NEW.new_limit_cents WHERE id = NEW.target_user_id AND daily_limit_cents &lt; NEW.new_limit_cents;
     WHEN 'revoke_sessions' THEN
-      DELETE FROM sessions WHERE user_id = NEW.target_user_id;
+      DELETE FROM sessions WHERE user_id = NEW.target_user_id AND audience = 'app';
       RETURN NEW;  -- não ter sessão aberta não é erro
     WHEN 'close_deposit' THEN
       UPDATE deposits SET status = 'closed', updated_at = clock_timestamp() WHERE id = NEW.target_deposit_id AND status = 'under_review';
@@ -583,16 +674,31 @@ BEGIN
 END $$;
 CREATE TRIGGER run_action BEFORE INSERT OR UPDATE ON admin_actions FOR EACH ROW EXECUTE FUNCTION run_admin_action();
 
--- A própria pessoa pode baixar o seu limite; subir, só por admin_actions.
-CREATE FUNCTION limit_only_goes_down() RETURNS trigger LANGUAGE plpgsql AS $$
+-- A própria pessoa só pode baixar o seu limite, e por aqui; subir, só por admin_actions.
+CREATE FUNCTION lower_own_limit(who uuid, new_limit bigint) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
-  IF current_user &lt;&gt; 'core_owner' THEN
-    RAISE EXCEPTION 'raising the limit needs two administrators' USING ERRCODE = 'insufficient_privilege';
+  UPDATE admin_actions SET status = 'cancelled', decided_at = clock_timestamp()
+   WHERE status = 'pending' AND kind = 'raise_limit' AND target_user_id = who;
+  UPDATE users SET daily_limit_cents = new_limit WHERE id = who AND role = 'customer' AND daily_limit_cents &gt;= new_limit;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'the limit only goes down' USING ERRCODE = 'FB004';
+  END IF;
+END $$;
+
+-- Conclusão de alerta: uma vez, por administrador ativo.
+CREATE FUNCTION alert_is_open() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF OLD.status &lt;&gt; 'open' THEN
+    RAISE EXCEPTION 'alert % is already resolved', OLD.id USING ERRCODE = 'FB003';
+  END IF;
+  IF NOT is_active_admin(NEW.resolved_by) THEN
+    RAISE EXCEPTION 'only administrators resolve alerts' USING ERRCODE = 'insufficient_privilege';
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER limit_guard BEFORE UPDATE OF daily_limit_cents ON users FOR EACH ROW
-  WHEN (NEW.daily_limit_cents &gt; OLD.daily_limit_cents) EXECUTE FUNCTION limit_only_goes_down();
+CREATE TRIGGER still_open BEFORE UPDATE ON risk_alerts FOR EACH ROW EXECUTE FUNCTION alert_is_open();
 
 -- Histórico só recebe INSERT, inclusive quando quem escreve é o dono das tabelas.
 CREATE FUNCTION forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -618,10 +724,12 @@ ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE second_factors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE recovery_codes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth_counters ENABLE ROW LEVEL SECURITY;
 CREATE POLICY read_by_process ON users FOR SELECT USING (role = 'customer' OR current_user &lt;&gt; 'core_api');
 CREATE POLICY sign_up ON users FOR INSERT WITH CHECK (role = 'customer');
 CREATE POLICY change_by_process ON users FOR UPDATE USING (role = CASE current_user WHEN 'core_api' THEN 'customer' ELSE 'admin' END);
 CREATE POLICY by_process ON sessions USING (audience = CASE current_user WHEN 'core_api' THEN 'app' WHEN 'core_admin' THEN 'admin' ELSE audience END);
+CREATE POLICY by_process ON auth_counters USING (audience = CASE current_user WHEN 'core_api' THEN 'app' WHEN 'core_admin' THEN 'admin' ELSE audience END);
 CREATE POLICY by_process ON second_factors USING ((SELECT role FROM users WHERE id = user_id) = CASE current_user WHEN 'core_api' THEN 'customer' ELSE 'admin' END);
 CREATE POLICY by_process ON recovery_codes USING ((SELECT role FROM users WHERE id = user_id) = CASE current_user WHEN 'core_api' THEN 'customer' ELSE 'admin' END);
 
@@ -631,26 +739,30 @@ GRANT UPDATE (password_hash) ON users TO core_api, core_admin;
 
 GRANT SELECT ON users, accounts, deposits, transactions, ledger_entries, daily_usage, reversal_requests, notifications TO core_api;
 GRANT INSERT (email, display_name, password_hash) ON users TO core_api;
-GRANT UPDATE (daily_limit_cents) ON users TO core_api;
 GRANT INSERT (user_id, name) ON accounts TO core_api;
 GRANT INSERT (user_id, wallet_id, amount_cents, idempotency_key, request_hash, trace_id) ON deposits TO core_api;
 GRANT INSERT (transaction_id, requested_by, reason, idempotency_key, request_hash, trace_id) ON reversal_requests TO core_api;
 GRANT UPDATE (read_at) ON notifications TO core_api;
-GRANT EXECUTE ON FUNCTION lock_daily_transfers TO core_api;
+GRANT EXECUTE ON FUNCTION lock_daily_transfers, lower_own_limit TO core_api;
 
 GRANT SELECT ON accounts, deposits, transactions, ledger_entries, daily_usage, reversal_requests, reversal_approvals, admin_actions,
                 risk_alerts, audit_checkpoints, reconciliation_runs, reconciliation_findings, outbox_events TO core_admin;
-GRANT SELECT (id, role, email, display_name, daily_limit_cents, created_at, password_hash) ON users TO core_admin;
+GRANT SELECT (id, role, email, display_name, daily_limit_cents, created_at, disabled_at) ON users TO core_admin;
+GRANT EXECUTE ON FUNCTION admin_credentials, has_second_factor, is_active_admin TO core_admin;
+-- Só o que serve para contar: nem corpo nem conteúdo.
+GRANT SELECT (consumer, created_at, replayed_at) ON dead_messages TO core_admin;
+GRANT SELECT (status, received_at) ON webhook_inbox TO core_admin;
 GRANT INSERT (request_id, admin_id) ON reversal_approvals TO core_admin;
 GRANT UPDATE (status, denied_by, denial_reason, decided_at) ON reversal_requests TO core_admin;
 GRANT INSERT (kind, target_user_id, target_wallet_id, target_deposit_id, new_limit_cents, reason, requested_by, trace_id) ON admin_actions TO core_admin;
 GRANT UPDATE (status, decided_by, decided_at) ON admin_actions TO core_admin;
 GRANT UPDATE (status, resolved_by, resolution, resolved_at) ON risk_alerts TO core_admin;
 
-GRANT SELECT ON accounts, deposits, transactions, ledger_entries, reversal_requests, outbox_events, webhook_inbox, notifications,
+GRANT SELECT ON accounts, deposits, transactions, ledger_entries, daily_usage, reversal_requests, admin_actions, outbox_events, webhook_inbox, notifications,
                 risk_alerts, audit_checkpoints, dead_messages, reconciliation_runs, reconciliation_findings, auth_counters, sessions TO core_worker;
 GRANT UPDATE (status, provider_charge_id, payment_url, provider_amount_cents, attempts, next_check_at, updated_at) ON deposits TO core_worker;
-GRANT UPDATE (status, decided_at) ON reversal_requests TO core_worker;  -- só para vencer
+GRANT UPDATE (status, decided_at) ON reversal_requests, admin_actions TO core_worker;  -- só para vencer, e os gatilhos conferem
+GRANT UPDATE (replayed_at) ON dead_messages TO core_worker;
 GRANT UPDATE (seq, published_at) ON outbox_events TO core_worker;
 GRANT INSERT (webhook_id, body, signed_at, signature) ON webhook_inbox TO core_worker;
 GRANT UPDATE (status, attempts, next_attempt_at, last_error) ON webhook_inbox TO core_worker;
@@ -670,10 +782,10 @@ GRANT UPDATE (name) ON accounts TO core_api, core_admin, core_worker;
 CREATE SCHEMA audit_export;
 CREATE VIEW audit_export.transactions_v1 AS
   SELECT id, type, status, rejection_code, source_account_id, destination_account_id, amount_cents, deposit_id,
-         reverses_transaction_id, initiated_by, created_at FROM transactions;
+         reverses_transaction_id, initiated_by, business_day, created_at FROM transactions;
 CREATE VIEW audit_export.balances_v1 AS SELECT id, balance_cents, frozen_at FROM accounts;
-CREATE VIEW audit_export.checkpoints_v1 AS SELECT position, head_hash, signature FROM audit_checkpoints;
-CREATE VIEW audit_export.published_v1 AS SELECT id, seq, occurred_at FROM outbox_events;
+CREATE VIEW audit_export.checkpoints_v1 AS SELECT position, signed_at, head_hash, signature FROM audit_checkpoints;
+CREATE VIEW audit_export.published_v1 AS SELECT id, seq, occurred_at, published_at FROM outbox_events;
 GRANT USAGE ON SCHEMA audit_export TO core_auditor;
 GRANT SELECT ON ALL TABLES IN SCHEMA audit_export TO core_auditor;
 </code></pre>

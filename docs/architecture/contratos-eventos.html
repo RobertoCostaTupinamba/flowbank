@@ -54,7 +54,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><code>core.admin_action.changed.v1</code></td>
-<td>Ato pedido, aplicado ou recusado</td>
+<td>Ato pedido, aplicado, recusado, cancelado ou vencido</td>
 <td>✓</td>
 <td>✓</td>
 <td>Dono da carteira ou do limite</td>
@@ -68,7 +68,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><code>core.security.recorded.v1</code></td>
-<td>Acesso, credencial, consulta de administrador</td>
+<td>Acesso, credencial, carteira criada, consulta de administrador</td>
 <td>✓</td>
 <td>✓</td>
 <td>Troca de senha ou segundo fator</td>
@@ -89,6 +89,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
+<p>Em <code>core.security.recorded.v1</code>, <code>actor_user_id</code> é quem fez e <code>subject_user_id</code>, a conta atingida. Numa consulta, o administrador é o primeiro e o cliente é o segundo; <code>admin_browsing</code> conta pelo primeiro. Cada ação tem o seu formato de <code>details</code>, definido no esquema.</p>
 <h3 id="garantias">Garantias</h3>
 <ul>
 <li><strong>Entrega ao menos uma vez.</strong> Todo consumidor tolera repetição e reconhece o evento pelo <code>id</code>.</li>
@@ -103,7 +104,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li>Publica os não publicados, em ordem de <code>seq</code>, com <code>Nats-Msg-Id</code> igual ao <code>id</code>, esperando a confirmação de cada um.</li>
 <li>Marca <code>published_at</code>.</li>
 </ol>
-<p>Se cair entre 2 e 3, publica de novo; o broker descarta cópias por 2 minutos, e depois disso o consumidor as reconhece. Um evento com erro para a fila, em vez de ser pulado, porque pular criaria uma lacuna na auditoria.</p>
+<p>Se cair entre 1 e 2, publica ao voltar, com o número já dado. Se cair entre 2 e 3, publica de novo; o broker descarta cópias por 2 minutos, e depois disso o consumidor as reconhece. Um evento com erro para a fila, em vez de ser pulado, porque pular criaria uma lacuna na auditoria.</p>
 <h3 id="broker">Broker</h3>
 <p>NATS JetStream, com dois fluxos gravados em disco, sem prazo de retenção e com exclusão de mensagens desligada.</p>
 <div class="table"><table>
@@ -141,7 +142,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>Cada serviço se identifica com a própria chave NKey e tem lista fechada de assuntos: <code>risk</code> só publica <code>risk.alert.raised.v1</code>, <code>audit</code> só <code>audit.checkpoint.signed.v1</code>, <code>core-worker</code> só <code>core.&gt;</code>. Nenhum consegue ler pelo leitor de outro, criar ou apagar fluxos. Fluxos e leitores são criados por <code>nats-setup</code>, que roda uma vez com uma chave que nenhum serviço tem.</p>
+<p>Cada serviço se identifica com a própria chave NKey e tem lista fechada de assuntos: <code>risk</code> só publica <code>risk.alert.raised.v1</code>, <code>audit</code> só <code>audit.checkpoint.signed.v1</code>, <code>core-worker</code> só <code>core.&gt;</code>. Nenhum consegue ler pelo leitor de outro, criar ou apagar fluxos e leitores. Isso é de <code>nats-setup</code>, que roda com uma chave que nenhum serviço tem: uma vez na instalação e, se preciso, para o operador <a href="operacao.html#refazer-o-risk">refazer o <code>risk</code></a>.</p>
 <h3 id="falha-ao-consumir">Falha ao consumir</h3>
 <div class="table"><table>
 <thead>
@@ -170,7 +171,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>O broker conta a entrega <strong>ao entregar</strong>, antes de o consumidor fazer qualquer coisa. Por isso um evento que derruba o processo também chega ao fim: após oito quedas, na nona entrega, o consumidor o grava em mensagens mortas sem processá-lo, e o alerta dispara. Enquanto isso os outros passam. Depois de corrigir a causa, <code>flowbank &lt;serviço&gt; replay &lt;id&gt;</code> ou <code>--all-dead</code> reprocessa a partir da cópia guardada.</p>
+<p>O broker conta a entrega <strong>ao entregar</strong>, antes de o consumidor fazer qualquer coisa. Por isso um evento que derruba o processo também chega ao fim: após oito quedas, na nona entrega, o consumidor o grava em mensagens mortas sem processá-lo, e o alerta dispara. Entre uma queda e outra os outros passam. A ressalva é o leitor de avisos, que roda no <code>core-worker</code>: cada queda dele interrompe também a publicação e os depósitos, até o container reiniciar. Um erro comum, que não derruba o processo, não tem esse efeito.</p>
+<p>Cada leitor guarda as suas mensagens mortas: avisos, na tabela <code>dead_messages</code> do core; <code>risk</code>, na do arquivo dele. Depois de corrigir a causa, <code>flowbank &lt;serviço&gt; replay &lt;id&gt;</code> ou <code>--all-dead</code> reprocessa a partir da cópia guardada.</p>
 <p>O <code>audit</code> é a exceção: guarda o texto recebido como está, mesmo que seja ilegível, e nunca descarta.</p>
 <h2 id="webhooks-do-provedor">Webhooks do provedor</h2>
 <p>Seguem a especificação <a href="https://www.standardwebhooks.com/">Standard Webhooks</a>, com assinatura assimétrica <code>v2a</code>.</p>
@@ -239,7 +241,7 @@ content-type: application/json
 <tr>
 <td>Consultar cobrança</td>
 <td>5 s</td>
-<td>Próxima consulta no intervalo normal</td>
+<td>Próxima consulta no intervalo normal, até uma situação final</td>
 </tr>
 <tr>
 <td>Listar pagas</td>
@@ -248,6 +250,7 @@ content-type: application/json
 </tr>
 </tbody></table>
 </div>
+<p>O endereço do provedor é fixo, na configuração, e redirecionamentos não são seguidos.</p>
 <p>Não há circuit breaker: as chamadas saem de um laço em segundo plano, sem usuário esperando, e o espaçamento já protege o provedor.</p>
 </main>
 </html>

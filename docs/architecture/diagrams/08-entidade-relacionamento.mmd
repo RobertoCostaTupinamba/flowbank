@@ -47,7 +47,8 @@ erDiagram
     uuid deposit_id FK
     uuid reverses_transaction_id FK
     uuid initiated_by FK
-    uuid idempotency_key UK
+    uuid idempotency_key UK "por pessoa e tipo"
+    date business_day "dia do limite"
     text trace_id
   }
   ledger_entries {
@@ -74,5 +75,5 @@ erDiagram
     uuid requested_by FK
     uuid decided_by FK "nunca a mesma pessoa"
     text reason
-    text status
+    text status "um pendente por alvo e tipo"
   }

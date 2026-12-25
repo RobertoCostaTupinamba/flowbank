@@ -44,6 +44,7 @@ Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe
 | 4. Provedor → core | `core-worker` | Assinatura, prazo, repetição, pedido existente, valor |
 | 5. Serviços → broker | NATS | Chave e lista de assuntos |
 | 6. Core ↔ auditoria | `audit` e `core-worker` | Cada um confere a prova do outro |
+| 7. Navegador → `provider` | `provider` | Token da cobrança, situação dela, conta com saldo, origem da página |
 
 ## Ameaças e controles
 
@@ -53,14 +54,15 @@ Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe
 
 | Ameaça | Controle | Onde fica | Teste | ASVS |
 |---|---|---|---|---|
-| Adivinhar senha, inclusive em paralelo | Contagem antes da conferência, por IP e e-mail | Banco | 50 palpites simultâneos: no máximo 5 conferidos | 6.3.1 |
+| Adivinhar senha, inclusive em paralelo | Contagem antes da conferência, por IP e e-mail | Banco | 50 palpites simultâneos para um e-mail: no máximo 5 conferidos. Uma senha em muitos e-mails [não é limitada](seguranca.md#limite-de-tentativas) | 6.3.1 |
 | Usar senhas vazadas | Lista de senhas comuns, segundo fator | `core-api` | Cadastrar com senha da lista: 422 | 6.2.4, 6.3.3 |
-| Descobrir quem é cliente | Mesma resposta e mesmo tempo no login | `core-api` | Comparar corpo e tempo de e-mail existente e inexistente | 6.3.8, em parte |
+| Descobrir quem é cliente | Mesma resposta e mesmo tempo no login | `core-api` | 200 tentativas com e-mail existente e 200 com inexistente, alternadas e abaixo do limite de tentativas: corpo idêntico, e medianas de tempo com menos de 10% de diferença | 6.3.8, em parte |
 | Reusar código do segundo fator | Intervalo só cresce | Banco | O mesmo código 20 vezes ao mesmo tempo: um aceito | 6.5.1 |
 | Ler segredos do segundo fator no banco | AES-GCM com chave fora do banco | Arquivo de segredo | Copiar o segredo cifrado para outra conta: não abre | 11.3 |
+| Ligar ou trocar o segundo fator com a senha roubada para movimentar mais | Teto de R$ 1.000,00 por 24 horas depois de ligar, religar ou trocar; troca exige senha e código | `core-api` | Ligar e transferir R$ 1.000,01 com 23 h 59 min: 403 `second_factor_too_new`; com 24 h: 201. Trocar com código de recuperação e sem a senha: 401. Entrar com código de recuperação e tentar ação sensível: 403 | 6.4.4 |
 | Pular o segundo fator | Sessão em estágio `password` só aceita código e saída | `core-api`, `core-admin` | Percorrer **todas** as rotas com sessão incompleta: 401 | 2.3.1 |
 | Fixar ou roubar sessão | Token novo a cada nível, `HttpOnly`, prazos, hash no banco | Banco | Usar o token antigo depois do código: 401 | 7.2.4, 7.3 |
-| Sessão roubada e transferência | Código recente acima de R$ 1.000,00 no dia; limite diário | Banco, no limite | Transferir com sessão válida e código de 6 minutos atrás: 403 | 7.5.3 |
+| Sessão roubada e transferência | Código recente acima de R$ 1.000,00 no dia; limite diário | `core-api`, no código; banco, no limite | Transferir com sessão válida e código de 6 minutos atrás: 403 | 7.5.3 |
 | Cookie do cliente usado no administrador | Nomes, endereços, linhas e papéis separados | Banco | Enviar o token de cliente ao `core-admin`: 401 | 3.5.4 |
 | Outro site disparar ação | `SameSite=Strict` e conferência de origem | Os três processos web | `POST` com `Origin` de outra porta: 403 | 3.5.1 |
 
@@ -75,7 +77,7 @@ Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe
 | Pedir estorno do que recebeu ou de transferência alheia | Só quem enviou | Banco | Os dois casos: 404 ou 422 | 8.2.2 |
 | Dois clientes combinados contra um terceiro via estorno | Administrador vê os dois lados; duas pessoas acima de R$ 1.000,00 | Pessoa | Não há teste automático; é julgamento humano | 2.3.5 |
 | Texto malicioso em descrição, nome ou motivo | React escapa; CSP; o administrador vê como texto | Navegador | Gravar `<img onerror>` em cada campo e abrir as **três** aplicações | 1.2, 3.4 |
-| Esgotar o sistema | Limites por conta, 64 KiB por corpo, prazos, 4 hashes simultâneos | Todos | Rajada em login, cadastro e consulta; os outros usuários seguem | 2.4.1, 15.1.3 |
+| Esgotar o sistema | Limites de login, cadastro e consulta; 64 KiB por corpo; prazos; 4 hashes simultâneos. Transferências não têm limite de quantidade | Todos | 200 logins por segundo durante 60 s enquanto 10 pessoas transferem: 95% das transferências em até 1 s, nenhuma perdida | 2.4.1, 15.1.3 |
 
 ### Administrador malicioso ou com conta tomada
 
@@ -84,7 +86,9 @@ Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe
 | Mover dinheiro ou mudar saldo | Nenhuma rota; papel `core_admin` só cria estorno aprovado | Banco | Com o papel dele, criar transferência e depósito: falha | 8.2.1 |
 | Aprovar o próprio pedido ou decidir sozinho | Segunda pessoa | Banco | Regra 14 | 2.3.5 |
 | Criar outro administrador | Só pelo terminal | Banco | Com todos os papéis, inserir e promover: falha | 8.2.1 |
-| Desligar a proteção de uma conta para tomá-la | Segunda pessoa; o administrador não define senha nem código; a pessoa é avisada | Banco | Apagar o segundo fator e tentar entrar sem a senha | 6.4.4 |
+| Desligar a proteção de uma conta para tomá-la | Segunda pessoa; o administrador não define senha nem código; a pessoa é avisada | Banco | Um só administrador pede e confirma: recusado. Com dois: sessões da pessoa encerradas, aviso na próxima entrada, teto de R$ 1.000,00 de volta e, sem a senha, nada de entrar | 6.4.4 |
+| Usar um pedido antigo para desfazer uma proteção nova | Um em aberto por alvo e tipo, cancelado por proteção mais nova, vencido em 24 horas | Banco | Regra 14 | 2.3.5 |
+| Copiar as senhas cifradas dos clientes para quebrá-las fora | `core_admin` não lê essa coluna; só a de administradores, por uma função | Banco | Com o papel dele, ler a senha de cliente: recusado | 8.2.3 |
 | Espionar clientes | Busca exata, 60 por minuto, cada consulta auditada, regra `admin_browsing` | `core-admin`, `audit` | 31 consultas em uma hora: um alerta e 31 linhas no diário | 16.3 |
 | Apagar rastros | Atos só recebem `INSERT` e decisão; diário fora do alcance | Outro serviço | Regra 15 | 16.4.2 |
 
@@ -96,7 +100,10 @@ Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe
 | Webhook repetido | `webhook-id` único, depósito com estado final, prazo de 5 minutos | Banco | Regra 13 | 2.3.1 |
 | Provedor comprometido cria saldo | Só credita o que foi pedido, uma vez, no valor pedido, até R$ 10.000,00 por pessoa por dia | Banco | Assinar pagamento de pedido inexistente e de outro valor | 2.3.2 |
 | Endereço de pagamento malicioso (`javascript:`, outro site) | Só aceita o prefixo configurado | `core-worker` | Provedor falso devolve endereço ruim: pedido não avança | 1.2.2 |
-| Usar o core para alcançar a rede interna | O core só chama um endereço fixo, da configuração | `core-worker` | Não há entrada de usuário em endereço | 13.2.4 |
+| Usar o core para alcançar a rede interna | O core só chama um endereço fixo, da configuração, e não segue redirecionamento | `core-worker` | Provedor falso responde 302 para um endereço interno: nenhuma chamada chega lá, e o depósito continua `requested` | 13.2.4 |
+| Abrir a cobrança de outra pessoa | Token de 256 bits no endereço, guardado como hash | `provider` | Token trocado em um caractere: 404, igual ao inexistente. Quem recebe o endereço pode pagar por ela, como em um boleto: é aceito | 8.2.2 |
+| Pagar duas vezes, ou pagar cobrança encerrada | Situações finais no banco do provedor | `provider` | 20 pagamentos ao mesmo tempo: um débito na conta fictícia. Cobrança vencida: recusada | 2.3.3 |
+| Outro site mandar pagar | Conferência de origem; a página não pode ser aberta dentro de outra | `provider` | `POST` com `Origin` de outro endereço: 403 | 3.5.1 |
 
 ### Entre serviços
 
@@ -117,7 +124,7 @@ Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe
 | 12.1 e 12.2, TLS com o navegador | Fora | Só 127.0.0.1. Exigiria instalar uma autoridade certificadora na máquina do dono |
 | 6.4.3, recuperação de senha | Fora | Não há canal para provar identidade |
 | 6.3.8 no cadastro | Fora | Revela e-mail já usado; esconder exige e-mail |
-| 6.3.3 para clientes | Em parte | Segundo fator opcional, compensado pelo teto de R$ 1.000,00 por dia |
+| 6.3.3 para clientes | Em parte | Segundo fator opcional, compensado pelo teto de R$ 1.000,00 por dia. Veja [o que a senha sozinha permite](seguranca.md#o-que-consegue-quem-descobriu-só-a-senha) |
 | 7.5.2, ver cada sessão aberta | Em parte | A pessoa encerra todas as outras, sem lista |
 | 13.3.1, cofre de segredos | Em parte | Arquivos por container. Um cofre seria mais um serviço para uma máquina só |
 | V5 arquivos, V9 tokens autocontidos, V10 OAuth, V17 WebRTC | Não se aplicam | Não existem no sistema |

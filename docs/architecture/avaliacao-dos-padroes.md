@@ -19,8 +19,8 @@ Cada item da seção Arquitetura dos [requisitos](../requirements.md), reavaliad
 | Consistência transacional | **Adotado** | Tudo que envolve dinheiro |
 | Consistência eventual | **Nas bordas** | Depósito, aviso, auditoria e risco. Nunca em saldo, limite ou bloqueio |
 | Saga | **Recusado** | O depósito tem passos em dois serviços, mas só o último move dinheiro no core, então não há o que desfazer: há repetir e conferir. O estorno é uma transação só |
-| Retries e backoff | **Adotado** | Cliente com a mesma chave, transação após deadlock, chamada ao provedor, webhook e consumo de evento |
-| Dead Letter Queue | **Adotado** | Cada consumidor guarda as suas mensagens mortas, com alerta e comando para reprocessar |
+| Retries e backoff | **Adotado** | Cliente com a mesma chave, transação após deadlock ou limite que mudou no meio, chamada ao provedor, webhook e consumo de evento |
+| Dead Letter Queue | **Adotado** | Avisos guardam as suas no banco do core, e o `risk`, no arquivo dele, com métrica própria e comando para reprocessar. O `audit` não tem: guarda tudo como chegou |
 | Circuit breaker | **Recusado** | A única chamada externa sai de um laço em segundo plano que já espaça as tentativas |
 | Reconciliação | **Adotado, em três níveis** | Interna, core × diário e core × provedor |
 | Auditoria e rastreabilidade | **Adotado, em serviço próprio** | Diário encadeado e provas assinadas. [ADR 015](adr/015-auditoria-independente.md) |

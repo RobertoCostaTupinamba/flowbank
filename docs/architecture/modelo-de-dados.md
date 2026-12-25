@@ -35,8 +35,8 @@ Cada módulo escreve só nas suas tabelas. Ler tabelas de outro por `JOIN` é pe
 |---|---|---|---|
 | `core_owner` | Migração e comandos de administrador no terminal | Tudo; é o dono | |
 | `core_api` | `core-api` | Cadastros, sessões e pedidos de clientes. Não enxerga administradores | Transferência |
-| `core_admin` | `core-admin` | Atos e aprovações. Não vê o segundo fator de clientes | Estorno aprovado |
-| `core_worker` | `core-worker` | Situação de depósitos, eventos, avisos, conferências | Depósito de um pedido |
+| `core_admin` | `core-admin` | Atos e aprovações. Não vê senha nem segundo fator de clientes; de mensagens mortas e webhooks, só conta | Estorno aprovado |
+| `core_worker` | `core-worker` | Situação de depósitos, eventos, avisos, conferências; marcar pedidos como vencidos | Depósito de um pedido |
 | `core_auditor` | `audit` | Ler quatro visões, sem nome, e-mail nem texto livre | |
 
 Nenhum papel da aplicação altera saldo, transação, lançamento ou uso diário, desliga gatilho, escolhe `id` ou data de transação, nem grava evento direto.
@@ -48,8 +48,10 @@ Nenhum papel da aplicação altera saldo, transação, lançamento ou uso diári
 - **`transactions.id` é UUID v7.** Cresce com o tempo e permite paginar o histórico por `id`.
 - **O tipo de movimento é preso ao papel.** `check_transaction` compara `session_user`, quem conectou, com o tipo. Um processo invadido continua só com o seu.
 - **O evento nasce por gatilho.** O Go não grava eventos de negócio. Só acessos usam uma função, `record_security_event`, que carimba o processo de origem.
-- **O ato de administrador é o próprio registro.** Inserir em `admin_actions` bloqueia a carteira; não há permissão para bloquear sem inserir. Os três atos que aliviam uma proteção só têm efeito quando `decided_by` é outra pessoa.
+- **O ato de administrador é o próprio registro.** Inserir em `admin_actions` bloqueia a carteira; não há permissão para bloquear sem inserir. Os três atos que aliviam uma proteção só têm efeito quando `decided_by` é outra pessoa, e `admin_actions_single` deixa um só em aberto por alvo e tipo.
 - **`daily_usage` é uma linha por pessoa e dia**, e é ela que enfileira transferências da mesma pessoa.
+- **`business_day` é gravado, não deduzido da hora.** Vem de `now()`, que é a hora do início da transação do banco e não muda durante ela: leitura, recusa e soma do limite usam o mesmo dia, mesmo passando da meia-noite. A aplicação não o escolhe.
+- **Quatro funções dão a um processo só o que ele precisa.** `admin_credentials` devolve o hash de senha apenas de administrador ativo; `has_second_factor`, um sim ou não; `lower_own_limit` só baixa; `remove_admin`, só pelo terminal, desativa um administrador e o que ele deixou em aberto.
 - **`seq` do evento é numerado na publicação, não na gravação.** Numerar ao gravar faria todas as operações do sistema passarem uma por vez, ou deixaria lacunas em transações desfeitas.
 - **As visões de `audit_export` são um contrato versionado.** O auditor lê o banco, e não uma rota do core, porque uma aplicação comprometida poderia mentir na resposta.
 - **Não há coluna de moeda nem exclusão lógica.** Nada no pedido as usa.

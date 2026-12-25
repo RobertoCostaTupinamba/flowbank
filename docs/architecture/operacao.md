@@ -45,11 +45,14 @@ Segredos são arquivos, descritos em [serviços](servicos.md#segredos). O resto 
 |---|---|---|
 | `APP_PORT`, `ADMIN_PORT`, `PROVIDER_PORT`, `GRAFANA_PORT` | 18080, 18081, 18090, 18300 | Portas publicadas |
 | `COOKIE_SECURE` | `true` | `false` no Compose local |
-| `RETRY_BASE` | `2s` | Espera inicial de eventos e webhooks. Os testes usam milissegundos |
+| `RETRY_BASE` | `2s` | Espera inicial de eventos e webhooks |
 | `RECONCILE_INTERVAL`, `AUDIT_COMPARE_INTERVAL` | `5m` | Conferências |
+| `CHECKPOINT_INTERVAL` | `1m` | Provas da auditoria |
+| `PROVIDER_POLL_FAST`, `PROVIDER_POLL_SLOW` | `2m`, `10m` | Consulta ao provedor, na primeira hora e depois |
+| `CHARGE_TTL` | `24h` | Vencimento de uma cobrança no provedor |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | vazia | Vazia desliga só o envio; o `trace_id` continua sendo gerado |
 
-Regras de negócio (limites, prazos, valores que pedem código ou segunda pessoa) **não** são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do `risk`.
+Os tempos acima existem para que os testes usem milissegundos. Regras de negócio (limites, prazos, valores que pedem código ou segunda pessoa) **não** são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do `risk`.
 
 Conexões por processo: 20 no `core-api`, 10 no `core-admin`, 8 no `core-worker`, 5 no `audit`. Quem não consegue uma em 2 s recebe 503. `/readyz` usa uma conexão própria, com limite de 1 s. Os [limites de tempo](regras-financeiras.md#limites-de-tempo) são fixados pelo programa ao abrir cada conexão.
 
@@ -65,25 +68,49 @@ Conexões por processo: 20 no `core-api`, 10 no `core-admin`, 8 no `core-worker`
 |---|---|---|
 | Transações por tipo e resultado; duração HTTP por rota | `core-api`, `core-admin` | |
 | Idade do evento não publicado mais antigo | `core-admin` | Acima de 60 s por 2 min |
-| Mensagens mortas, webhooks mortos | `core-admin` | Acima de 0 |
+| Mensagens mortas e webhooks mortos do core | `core-admin`, que só conta: não lê o conteúdo | Acima de 0 |
+| Mensagens mortas do `risk`; hora do último evento lido | `risk` | Acima de 0; mais de 5 min atrás do último publicado |
 | Divergências e última reconciliação interna | `core-admin` | Acima de 0; mais de 15 min atrás |
 | Depósitos em análise; depósitos sem resposta do provedor há mais de 2 h | `core-admin` | Acima de 0 |
 | Webhooks com assinatura recusada | `core-worker` | Acima de 0 em 5 min |
 | Idade da última prova recebida da auditoria | `core-admin` | Acima de 5 min |
 | Divergências, lacunas e última conferência da auditoria | `audit` | Acima de 0; mais de 15 min atrás |
+| Atrasos: evento não lido, cobrança paga e não creditada há mais de 30 min | `audit` | Acima de 0 por 10 min, com outro nome e outra cor que divergência |
 | Alertas de risco abertos há mais de 24 h | `core-admin` | Acima de 0 |
 
 O estado do `core-worker` é medido pelo `core-admin`, lendo o banco: se o próprio emitisse, a métrica sumiria quando ele parasse. Pela mesma razão, o core vigia a auditoria e a auditoria vigia o core. Todos os alertas **disparam também na ausência de dados**. Aparecem no Grafana; não há envio externo.
+
+### Conferir sem o Grafana
+
+**O Grafana é opcional, e sem ele nada avisa sozinho.** O substituto é um comando só:
+
+```
+make verify
+```
+
+Roda, nesta ordem, `flowbank core reconcile`, `flowbank audit verify`, `flowbank audit compare`, `flowbank core status` e `flowbank risk status`, mostra uma linha por conferência e sai com o pior resultado:
+
+| Saída | Significa | O que fazer |
+|---|---|---|
+| 0 | Tudo confere | Nada |
+| 3 | Atraso: evento parado há mais de 60 s, prova com mais de 5 min, cobrança paga e não creditada há mais de 30 min, mensagem morta | Ver qual processo parou. Não é adulteração, mas é a [janela](auditoria-e-risco.md#a-janela-sem-auditoria) em que uma não seria vista |
+| 2 | Não conseguiu conferir alguma coisa | Ver se todos os containers estão de pé e repetir |
+| 1 | **Divergência** | Repetir uma vez. Se continuar, seguir a tabela abaixo |
+
+Quando há mais de um, vale o de cima para baixo nesta ordem: 1, 2, 3, 0. Rotina recomendada: depois de cada dia de uso e antes de `docker compose down`. Quem quiser aviso automático liga a observabilidade.
 
 ## Quando algo dá errado
 
 | Sintoma | O que fazer |
 |---|---|
-| Mensagem morta | Ler `last_error`, corrigir a causa, `flowbank <serviço> replay <id>` |
+| Mensagem morta | Ler `last_error`, corrigir a causa, `flowbank <serviço> replay <id>`, que anota `replayed_at` |
 | Divergência interna | Ler `reconciliation_findings` e achar a causa pelo `trace_id`. Saldo derivado errado: procedimento abaixo |
-| Divergência da auditoria | **Tratar como invasão até prova em contrário.** Parar o `core-api`, guardar cópia dos dois bancos e rodar `audit show <id>`. A decisão é do dono |
+| Divergência da auditoria | 1. Rodar `make verify` de novo; se virar 0 ou 3, era atraso. 2. Se continuar 1, guardar cópia dos dois bancos e rodar `audit show <id>` para cada achado. 3. Só então tratar como possível invasão. **Parar o `core-api` é decisão do dono, com os achados na mão**; nenhum alerta manda parar sozinho |
+| Atraso da auditoria | Conferir `core-worker`, `nats` e `audit`. Quando voltarem, some sozinho |
 | Lacuna no diário | `flowbank core republish --from <seq>`. Se continuar, o evento foi apagado no core |
 | Depósito em análise | Comparar com `provider charge show <referência>`; encerrar na tela; devolver com `provider charge return <referência>` |
+| Contas fictícias sem dinheiro | `flowbank provider account fund <conta> <centavos>` |
+| `risk` recusa iniciar: arquivo vazio | [Refazer o `risk`](#refazer-o-risk) |
 | Avisos e depósitos atrasados | Conferir se `core-worker` e `nats` estão de pé ou reiniciando em laço |
 | Um processo não inicia | Ler o log. Os motivos comuns são segredo ausente e papel de banco errado |
 | Muitos 503 | Conferir `/readyz` e as travas em `pg_stat_activity` |
@@ -124,6 +151,17 @@ COMMIT;
 4. Iniciar com `docker compose start core-api core-admin core-worker` e rodar `docker compose exec core-worker flowbank core reconcile` e `docker compose exec audit flowbank audit compare`. Os dois têm de sair com 0; se um sair com 2, outra conferência estava rodando: repetir.
 
 Se o passo 3 falhar com `wallet_not_negative`, a pessoa já gastou dinheiro que não existia. Nada foi alterado (executar `ROLLBACK`). A partir daí é decisão do dono.
+
+### Refazer o risk
+
+Serve quando o arquivo do `risk` se perdeu ou quando uma regra mudou e deve valer para o passado. A posição do leitor fica no NATS: sem recriá-lo, os eventos já confirmados não voltariam.
+
+1. `docker compose stop risk`
+2. `docker compose run --rm risk flowbank risk wipe`, que apaga o arquivo.
+3. `docker compose run --rm nats-setup reset-reader risk`, que apaga e recria o leitor desde o primeiro evento. Só este container tem a chave para isso.
+4. `docker compose start risk`
+
+Alertas que já existem no core não mudam nem se repetem, porque têm o mesmo id.
 
 ## Apagar tudo
 

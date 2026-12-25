@@ -95,7 +95,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
     &quot;core.transaction.recorded.v1&quot;: {
       &quot;description&quot;: &quot;Toda transação gravada, concluída ou rejeitada. source_user_id é nulo em depósito.&quot;,
       &quot;type&quot;: &quot;object&quot;,
-      &quot;required&quot;: [&quot;id&quot;, &quot;type&quot;, &quot;status&quot;, &quot;rejection_code&quot;, &quot;source_account_id&quot;, &quot;source_user_id&quot;, &quot;destination_account_id&quot;, &quot;destination_user_id&quot;, &quot;amount_cents&quot;, &quot;deposit_id&quot;, &quot;reverses_transaction_id&quot;, &quot;initiated_by&quot;, &quot;created_at&quot;],
+      &quot;required&quot;: [&quot;id&quot;, &quot;type&quot;, &quot;status&quot;, &quot;rejection_code&quot;, &quot;source_account_id&quot;, &quot;source_user_id&quot;, &quot;destination_account_id&quot;, &quot;destination_user_id&quot;, &quot;amount_cents&quot;, &quot;deposit_id&quot;, &quot;reverses_transaction_id&quot;, &quot;initiated_by&quot;, &quot;business_day&quot;, &quot;created_at&quot;],
       &quot;properties&quot;: {
         &quot;id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
         &quot;type&quot;: { &quot;enum&quot;: [&quot;deposit&quot;, &quot;transfer&quot;, &quot;reversal&quot;] },
@@ -109,13 +109,14 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
         &quot;deposit_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
         &quot;reverses_transaction_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
         &quot;initiated_by&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
+        &quot;business_day&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date&quot;, &quot;description&quot;: &quot;Dia do limite, em America/Sao_Paulo&quot; },
         &quot;created_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; }
       }
     },
     &quot;core.deposit.changed.v1&quot;: {
       &quot;description&quot;: &quot;Pedido de depósito criado ou com nova situação.&quot;,
       &quot;type&quot;: &quot;object&quot;,
-      &quot;required&quot;: [&quot;id&quot;, &quot;user_id&quot;, &quot;wallet_id&quot;, &quot;amount_cents&quot;, &quot;status&quot;, &quot;provider_charge_id&quot;, &quot;provider_amount_cents&quot;, &quot;created_at&quot;],
+      &quot;required&quot;: [&quot;id&quot;, &quot;user_id&quot;, &quot;wallet_id&quot;, &quot;amount_cents&quot;, &quot;status&quot;, &quot;provider_charge_id&quot;, &quot;provider_amount_cents&quot;, &quot;business_day&quot;, &quot;created_at&quot;],
       &quot;properties&quot;: {
         &quot;id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
         &quot;user_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
@@ -124,6 +125,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
         &quot;status&quot;: { &quot;enum&quot;: [&quot;requested&quot;, &quot;awaiting_payment&quot;, &quot;credited&quot;, &quot;declined&quot;, &quot;expired&quot;, &quot;under_review&quot;, &quot;closed&quot;] },
         &quot;provider_charge_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;] },
         &quot;provider_amount_cents&quot;: { &quot;type&quot;: [&quot;integer&quot;, &quot;null&quot;] },
+        &quot;business_day&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date&quot; },
         &quot;created_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; }
       }
     },
@@ -155,7 +157,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
       }
     },
     &quot;core.admin_action.changed.v1&quot;: {
-      &quot;description&quot;: &quot;Ato de administrador pedido, aplicado ou recusado.&quot;,
+      &quot;description&quot;: &quot;Ato de administrador pedido, aplicado, recusado, cancelado ou vencido.&quot;,
       &quot;type&quot;: &quot;object&quot;,
       &quot;required&quot;: [&quot;id&quot;, &quot;kind&quot;, &quot;target_user_id&quot;, &quot;target_wallet_id&quot;, &quot;target_deposit_id&quot;, &quot;new_limit_cents&quot;, &quot;reason&quot;, &quot;status&quot;, &quot;requested_by&quot;, &quot;requested_at&quot;, &quot;decided_by&quot;, &quot;decided_at&quot;],
       &quot;properties&quot;: {
@@ -166,7 +168,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
         &quot;target_deposit_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
         &quot;new_limit_cents&quot;: { &quot;type&quot;: [&quot;integer&quot;, &quot;null&quot;] },
         &quot;reason&quot;: { &quot;type&quot;: &quot;string&quot; },
-        &quot;status&quot;: { &quot;enum&quot;: [&quot;pending&quot;, &quot;applied&quot;, &quot;denied&quot;] },
+        &quot;status&quot;: { &quot;enum&quot;: [&quot;pending&quot;, &quot;applied&quot;, &quot;denied&quot;, &quot;cancelled&quot;, &quot;expired&quot;] },
         &quot;requested_by&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
         &quot;requested_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; },
         &quot;decided_by&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
@@ -193,20 +195,72 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
       }
     },
     &quot;core.security.recorded.v1&quot;: {
-      &quot;description&quot;: &quot;Acesso, credencial ou consulta de administrador. user_id é nulo quando o e-mail não existe. Nunca leva e-mail, senha ou código.&quot;,
+      &quot;description&quot;: &quot;Acesso, credencial, carteira criada ou consulta de administrador. actor_user_id é quem fez, nulo quando não se sabe (login com falha, ato no terminal). subject_user_id é a conta atingida, nula quando o e-mail ou a busca não achou ninguém. Nunca leva e-mail, senha ou código.&quot;,
       &quot;type&quot;: &quot;object&quot;,
-      &quot;required&quot;: [&quot;action&quot;, &quot;user_id&quot;, &quot;process&quot;, &quot;details&quot;],
+      &quot;required&quot;: [&quot;action&quot;, &quot;actor_user_id&quot;, &quot;subject_user_id&quot;, &quot;process&quot;, &quot;details&quot;],
       &quot;properties&quot;: {
-        &quot;action&quot;: {
-          &quot;enum&quot;: [&quot;login_succeeded&quot;, &quot;login_failed&quot;, &quot;second_factor_failed&quot;, &quot;recovery_code_used&quot;, &quot;second_factor_enabled&quot;, &quot;second_factor_disabled&quot;, &quot;password_changed&quot;, &quot;logout&quot;, &quot;limit_lowered&quot;, &quot;signed_up&quot;, &quot;customer_viewed&quot;, &quot;admin_created&quot;, &quot;admin_reset&quot;]
-        },
-        &quot;user_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
-        &quot;process&quot;: { &quot;type&quot;: &quot;string&quot; },
+        &quot;action&quot;: { &quot;type&quot;: &quot;string&quot; },
+        &quot;actor_user_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;subject_user_id&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;format&quot;: &quot;uuid&quot; },
+        &quot;process&quot;: { &quot;enum&quot;: [&quot;core_api&quot;, &quot;core_admin&quot;, &quot;core_worker&quot;, &quot;core_owner&quot;] },
         &quot;details&quot;: { &quot;type&quot;: &quot;object&quot; }
-      }
+      },
+      &quot;oneOf&quot;: [
+        {
+          &quot;description&quot;: &quot;Sem details&quot;,
+          &quot;properties&quot;: {
+            &quot;action&quot;: {
+              &quot;enum&quot;: [&quot;login_succeeded&quot;, &quot;login_failed&quot;, &quot;second_factor_failed&quot;, &quot;recovery_code_used&quot;, &quot;second_factor_enabled&quot;, &quot;second_factor_disabled&quot;, &quot;password_changed&quot;, &quot;logout&quot;, &quot;signed_up&quot;, &quot;admin_created&quot;, &quot;admin_reset&quot;, &quot;admin_removed&quot;]
+            },
+            &quot;details&quot;: { &quot;maxProperties&quot;: 0 }
+          }
+        },
+        {
+          &quot;description&quot;: &quot;actor é o administrador; subject, o cliente consultado&quot;,
+          &quot;properties&quot;: {
+            &quot;action&quot;: { &quot;const&quot;: &quot;customer_viewed&quot; },
+            &quot;actor_user_id&quot;: { &quot;type&quot;: &quot;string&quot; },
+            &quot;details&quot;: {
+              &quot;required&quot;: [&quot;view&quot;],
+              &quot;properties&quot;: { &quot;view&quot;: { &quot;enum&quot;: [&quot;search&quot;, &quot;profile&quot;, &quot;transactions&quot;] } },
+              &quot;additionalProperties&quot;: false
+            }
+          }
+        },
+        {
+          &quot;properties&quot;: {
+            &quot;action&quot;: { &quot;const&quot;: &quot;second_factor_replaced&quot; },
+            &quot;details&quot;: {
+              &quot;required&quot;: [&quot;method&quot;],
+              &quot;properties&quot;: { &quot;method&quot;: { &quot;enum&quot;: [&quot;app_code&quot;, &quot;recovery_code&quot;] } },
+              &quot;additionalProperties&quot;: false
+            }
+          }
+        },
+        {
+          &quot;properties&quot;: {
+            &quot;action&quot;: { &quot;const&quot;: &quot;limit_lowered&quot; },
+            &quot;details&quot;: {
+              &quot;required&quot;: [&quot;new_limit_cents&quot;],
+              &quot;properties&quot;: { &quot;new_limit_cents&quot;: { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 0 } },
+              &quot;additionalProperties&quot;: false
+            }
+          }
+        },
+        {
+          &quot;properties&quot;: {
+            &quot;action&quot;: { &quot;const&quot;: &quot;wallet_created&quot; },
+            &quot;details&quot;: {
+              &quot;required&quot;: [&quot;wallet_id&quot;],
+              &quot;properties&quot;: { &quot;wallet_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; } },
+              &quot;additionalProperties&quot;: false
+            }
+          }
+        }
+      ]
     },
     &quot;risk.alert.raised.v1&quot;: {
-      &quot;description&quot;: &quot;Do risk para o core. O id é calculado a partir da regra, da pessoa e da janela: repetir não cria outro.&quot;,
+      &quot;description&quot;: &quot;Do risk para o core. O id é um UUID v5 da regra, da pessoa e do dia: repetir não cria outro.&quot;,
       &quot;type&quot;: &quot;object&quot;,
       &quot;required&quot;: [&quot;id&quot;, &quot;rule&quot;, &quot;subject_user_id&quot;, &quot;transaction_ids&quot;, &quot;detected_at&quot;],
       &quot;properties&quot;: {
@@ -221,11 +275,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
       }
     },
     &quot;audit.checkpoint.signed.v1&quot;: {
-      &quot;description&quot;: &quot;Do audit para o core. Assinatura Ed25519 sobre '&lt;position&gt;|' seguido dos 32 bytes de head_hash.&quot;,
+      &quot;description&quot;: &quot;Do audit para o core. Os bytes assinados estão em auditoria-e-risco.md.&quot;,
       &quot;type&quot;: &quot;object&quot;,
-      &quot;required&quot;: [&quot;position&quot;, &quot;head_hash&quot;, &quot;signature&quot;],
+      &quot;required&quot;: [&quot;position&quot;, &quot;signed_at&quot;, &quot;head_hash&quot;, &quot;signature&quot;],
       &quot;properties&quot;: {
         &quot;position&quot;: { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1 },
+        &quot;signed_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;pattern&quot;: &quot;^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$&quot; },
         &quot;head_hash&quot;: {
           &quot;type&quot;: &quot;string&quot;,
           &quot;pattern&quot;: &quot;^[0-9a-f]{64}$&quot;
@@ -272,6 +327,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
         &quot;deposit_id&quot;: null,
         &quot;reverses_transaction_id&quot;: null,
         &quot;initiated_by&quot;: &quot;019b5170-0a00-7000-8000-000000000004&quot;,
+        &quot;business_day&quot;: &quot;2026-12-24&quot;,
         &quot;created_at&quot;: &quot;2026-12-24T18:00:00.120001Z&quot;
       }
     }

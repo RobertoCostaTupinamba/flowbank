@@ -99,12 +99,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>Retries e backoff</td>
 <td><strong>Adotado</strong></td>
-<td>Cliente com a mesma chave, transação após deadlock, chamada ao provedor, webhook e consumo de evento</td>
+<td>Cliente com a mesma chave, transação após deadlock ou limite que mudou no meio, chamada ao provedor, webhook e consumo de evento</td>
 </tr>
 <tr>
 <td>Dead Letter Queue</td>
 <td><strong>Adotado</strong></td>
-<td>Cada consumidor guarda as suas mensagens mortas, com alerta e comando para reprocessar</td>
+<td>Avisos guardam as suas no banco do core, e o <code>risk</code>, no arquivo dele, com métrica própria e comando para reprocessar. O <code>audit</code> não tem: guarda tudo como chegou</td>
 </tr>
 <tr>
 <td>Circuit breaker</td>

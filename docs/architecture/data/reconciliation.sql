@@ -1,5 +1,5 @@
 -- Reconciliação interna do core: cada linha devolvida é uma divergência. Resultado vazio = tudo confere.
--- Executar em BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY, para que todas as
+-- Executado por core_worker. Executar em BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY, para que todas as
 -- verificações vejam o mesmo instante e transferências em andamento não gerem falso alarme.
 -- Entre serviços, quem confere é o audit: veja auditoria-e-risco.md.
 
@@ -52,11 +52,13 @@ SELECT 'approved_reversal', r.id, 1, 0
  WHERE r.status = 'approved' AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.reverses_transaction_id = r.transaction_id)
 
 UNION ALL
--- 8. Uso diário guardado = soma das transferências do dia para outras pessoas.
-SELECT 'daily_usage', u.user_id, coalesce(s.total, 0)::bigint, u.used_cents
-  FROM daily_usage u LEFT JOIN (
-    SELECT src.user_id, (t.created_at AT TIME ZONE 'America/Sao_Paulo')::date AS day, sum(t.amount_cents) AS total
+-- 8. Uso diário guardado = soma do dia: transferências para outras pessoas e depósitos pedidos.
+SELECT 'daily_usage_' || kind, user_id, coalesce(s.total, 0)::bigint, coalesce(u.used_cents, 0)
+  FROM daily_usage u FULL JOIN (
+    SELECT src.user_id, t.business_day AS day, 'transfer' AS kind, sum(t.amount_cents) AS total
       FROM transactions t JOIN accounts src ON src.id = t.source_account_id JOIN accounts dst ON dst.id = t.destination_account_id
      WHERE t.type = 'transfer' AND t.status = 'completed' AND src.user_id <> dst.user_id
-     GROUP BY 1, 2) s USING (user_id, day)
- WHERE u.kind = 'transfer' AND u.used_cents <> coalesce(s.total, 0);
+     GROUP BY 1, 2
+     UNION ALL
+    SELECT user_id, business_day, 'deposit', sum(amount_cents) FROM deposits GROUP BY 1, 2) s USING (user_id, day, kind)
+ WHERE coalesce(u.used_cents, 0) <> coalesce(s.total, 0);

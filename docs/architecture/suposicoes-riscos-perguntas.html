@@ -15,7 +15,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <h2 id="o-que-o-dono-já-respondeu">O que o dono já respondeu</h2>
 <p>O adendo respondeu às três perguntas da primeira proposta: praticar sistemas distribuídos <strong>é</strong> um objetivo; há administradores, e o estorno passa por aprovação; tudo roda <strong>só</strong> nesta máquina.</p>
 <h2 id="perguntas-que-só-o-dono-pode-responder">Perguntas que só o dono pode responder</h2>
-<p>Sem resposta, vale o padrão, e a construção pode começar.</p>
+<p>Sem resposta, vale o padrão, e a construção pode começar. Os valores que também valem sem resposta estão no <a href="index.html#o-que-vale-se-você-não-disser-nada">índice</a>.</p>
 <div class="table"><table>
 <thead>
 <tr>
@@ -40,8 +40,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>3</td>
 <td>O segundo fator deve ser obrigatório também para clientes?</td>
-<td>Opcional, com teto de R$ 1.000,00 por dia para quem não ligar</td>
-<td>Obrigatório: o cadastro ganha um passo, e o teto deixa de existir</td>
+<td>Opcional. Quem não liga movimenta até R$ 1.000,00 por dia, e quem liga ou troca continua nesse teto por 24 horas. <strong>O risco aceito:</strong> quem descobrir a senha de um cliente sem segundo fator entra, movimenta até esse valor por dia, pode ligar o próprio segundo fator e deixar o dono da conta para fora; depois de 24 horas, chega ao limite diário. <a href="seguranca.html#o-que-consegue-quem-descobriu-só-a-senha">Detalhes</a></td>
+<td>Obrigatório: a senha sozinha deixa de abrir qualquer conta. O cadastro ganha um passo e pede um aplicativo no celular, e quem perder aparelho e códigos depende de dois administradores. O teto deixa de existir, menos nas 24 horas depois de uma troca</td>
 </tr>
 </tbody></table>
 </div>
@@ -49,13 +49,15 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p>Mudar qualquer uma destas é barato e não altera a estrutura.</p>
 <ul>
 <li><strong>Valores:</strong> limite de R$ 5.000,00 por pessoa por dia; código acima de R$ 1.000,00 no dia; duas aprovações de estorno acima de R$ 1.000,00; depósito de até R$ 10.000,00 por pessoa por dia.</li>
-<li><strong>Prazos:</strong> 90 dias para pedir estorno, 7 para decidir, 24 horas para a segunda pessoa confirmar.</li>
-<li>&quot;Limite de movimentação&quot; é o que <strong>sai</strong> para outras pessoas. Depósito tem teto próprio e estorno não conta.</li>
+<li><strong>Prazos:</strong> 90 dias para pedir estorno, 7 para decidir, 24 horas para a segunda pessoa confirmar, 24 horas de teto depois de ligar ou trocar o segundo fator, 24 horas para pagar uma cobrança.</li>
+<li><strong>Depósito pedido e não pago gasta o teto do dia.</strong> Devolvê-lo permitiria passar do teto, porque um pagamento pode ser avisado depois da recusa.</li>
+<li>&quot;Limite de movimentação&quot; é o que <strong>sai</strong> para outras pessoas. É uma interpretação do pedido. Depósito tem teto próprio e estorno não conta.</li>
 <li>O bloqueio é por carteira, não por pessoa. O cliente não bloqueia a própria carteira.</li>
 <li>Só real, sem conversão. O cliente cria quantas carteiras quiser; o cadastro não cria nenhuma. Carteiras não podem ser renomeadas nem excluídas, e repetir uma criação sem resposta pode gerar duas.</li>
 <li>O destino de uma transferência é informado pelo id da carteira, e a tela mostra o nome do dono antes de confirmar.</li>
 <li><strong>O histórico não filtra por período, e o extrato não mostra saldo inicial e final.</strong> O pedido não os menciona. Se fizer falta, é um acréscimo pequeno.</li>
-<li>As regras de suspeita alertam e nunca bloqueiam. Seus valores não têm dado real que os justifique.</li>
+<li>As regras de suspeita alertam e nunca bloqueiam, no máximo uma vez por regra, pessoa e dia. Seus valores não têm dado real que os justifique.</li>
+<li><strong>Alertas automáticos dependem da observabilidade, que é opcional.</strong> Sem ela, o aviso é rodar <code>make verify</code>.</li>
 <li>Administradores nascem só no terminal, e são necessários dois.</li>
 <li>Dias são contados em America/Sao_Paulo. Interface só em português. Avisos só dentro da aplicação.</li>
 <li><strong>Meta de carga:</strong> a <a href="etapas.html#meta-de-carga">proposta</a> depende da sua confirmação.</li>
@@ -75,8 +77,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Sempre</td>
 </tr>
 <tr>
-<td>Entradas, falhas de login, trocas de senha e segundo fator, consultas de administrador a clientes</td>
-<td>Diário da auditoria</td>
+<td>Entradas, falhas de login, trocas de senha e segundo fator, criação de carteira, consultas de administrador a clientes</td>
+<td>Evento no core <strong>e</strong> diário da auditoria</td>
 <td>Sempre</td>
 </tr>
 <tr>
@@ -102,6 +104,11 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </thead>
 <tbody><tr>
+<td>Publicação de eventos parada por horas</td>
+<td>Nesse período, uma adulteração pelo dono do banco não deixa rastro</td>
+<td><a href="auditoria-e-risco.html#a-janela-sem-auditoria">Declarado</a>; alerta em 60 s, ou <code>make verify</code></td>
+</tr>
+<tr>
 <td>Mais peças que o uso exige</td>
 <td>Mais o que manter, configurar e quebrar</td>
 <td>É o objetivo de prática. O dinheiro não depende de nenhuma delas: com tudo fora, menos o core, transferências funcionam</td>

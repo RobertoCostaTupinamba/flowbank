@@ -171,19 +171,19 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tbody><tr>
 <td><code>core-api</code></td>
 <td>Agir como qualquer cliente: transferir até o limite diário de cada um, pedir depósitos e estornos, trocar senhas de clientes, ler seus dados</td>
-<td>Criar depósito ou estorno, desbloquear, subir limite, mudar saldo, ver ou alterar contas e sessões de administrador, gravar sem gerar evento</td>
+<td>Criar depósito ou estorno, desbloquear, subir limite, mudar saldo, ver ou alterar contas, sessões e contadores de tentativa de administrador, gravar sem gerar evento</td>
 <td><code>risk</code>, pelos padrões; o próprio cliente, pelo extrato</td>
 </tr>
 <tr>
 <td><code>core-admin</code></td>
 <td>Fingir ser dois administradores e aprovar estornos <strong>pedidos por clientes</strong>, bloquear, desbloquear e mudar limites; ler dados de clientes</td>
-<td>Transferir, depositar, inventar pedido de estorno, trocar senha ou segundo fator de cliente sem deixar ato registrado</td>
+<td>Transferir, depositar, inventar pedido de estorno, ler a senha cifrada ou o segundo fator de clientes, trocar senha ou segundo fator de cliente sem deixar ato registrado</td>
 <td><code>audit</code>, que guarda cada ato; <code>risk</code>, pela quantidade</td>
 </tr>
 <tr>
 <td><code>core-worker</code></td>
 <td>Creditar depósito <strong>já pedido</strong> por um cliente e não pago; atrasar tudo; publicar eventos falsos</td>
-<td>Inventar pedido de depósito, mudar o valor dele, transferir, estornar</td>
+<td>Inventar pedido de depósito, mudar o valor dele, transferir, estornar, aprovar ou negar pedido</td>
 <td><code>audit</code>, que compara com o provedor e com o banco</td>
 </tr>
 <tr>
@@ -212,7 +212,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>Os limites desta tabela são impostos pelo banco e pelo broker, não pelo código de cada serviço, e foram <a href="evidencias.html">testados</a>.</p>
+<p>Os limites desta tabela são impostos pelo banco e pelo broker, não pelo código de cada serviço, e foram testados com a credencial de cada processo.</p>
 <h2 id="segredos">Segredos</h2>
 <p>Arquivos em <code>secrets/</code>, fora do git, criados por <code>make secrets</code> com valores aleatórios novos em cada máquina. O Compose monta cada um em <code>/run/secrets/</code> <strong>só no container que precisa</strong>. Nenhum segredo vai em variável de ambiente, imagem ou log.</p>
 <div class="table"><table>

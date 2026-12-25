@@ -10,11 +10,13 @@ Um evento é um fato já gravado. No core, ele nasce **por gatilho**, na mesma t
 | `core.deposit.changed.v1` | Depósito pedido ou com nova situação | ✓ | | Recusado, vencido ou em análise |
 | `core.reversal_request.changed.v1` | Estorno pedido ou decidido | ✓ | | Os dois lados |
 | `core.reversal_approval.recorded.v1` | Uma aprovação | ✓ | ✓ | |
-| `core.admin_action.changed.v1` | Ato pedido, aplicado ou recusado | ✓ | ✓ | Dono da carteira ou do limite |
+| `core.admin_action.changed.v1` | Ato pedido, aplicado, recusado, cancelado ou vencido | ✓ | ✓ | Dono da carteira ou do limite |
 | `core.alert.resolved.v1` | Alerta concluído | ✓ | | |
-| `core.security.recorded.v1` | Acesso, credencial, consulta de administrador | ✓ | ✓ | Troca de senha ou segundo fator |
+| `core.security.recorded.v1` | Acesso, credencial, carteira criada, consulta de administrador | ✓ | ✓ | Troca de senha ou segundo fator |
 | `risk.alert.raised.v1` | Regra disparada | | | Vira linha em `risk_alerts` |
 | `audit.checkpoint.signed.v1` | Prova assinada | | | Vira linha em `audit_checkpoints` |
+
+Em `core.security.recorded.v1`, `actor_user_id` é quem fez e `subject_user_id`, a conta atingida. Numa consulta, o administrador é o primeiro e o cliente é o segundo; `admin_browsing` conta pelo primeiro. Cada ação tem o seu formato de `details`, definido no esquema.
 
 ### Garantias
 
@@ -31,7 +33,7 @@ O `core-worker` faz, em laço, com uma trava que deixa **um só publicador** por
 2. Publica os não publicados, em ordem de `seq`, com `Nats-Msg-Id` igual ao `id`, esperando a confirmação de cada um.
 3. Marca `published_at`.
 
-Se cair entre 2 e 3, publica de novo; o broker descarta cópias por 2 minutos, e depois disso o consumidor as reconhece. Um evento com erro para a fila, em vez de ser pulado, porque pular criaria uma lacuna na auditoria.
+Se cair entre 1 e 2, publica ao voltar, com o número já dado. Se cair entre 2 e 3, publica de novo; o broker descarta cópias por 2 minutos, e depois disso o consumidor as reconhece. Um evento com erro para a fila, em vez de ser pulado, porque pular criaria uma lacuna na auditoria.
 
 ### Broker
 
@@ -44,7 +46,7 @@ NATS JetStream, com dois fluxos gravados em disco, sem prazo de retenção e com
 | `CORE` | `core.>` | `notifications`, no `core-worker` | 64 |
 | `FEEDBACK` | `risk.>`, `audit.>` | `core`, no `core-worker` | 64 |
 
-Cada serviço se identifica com a própria chave NKey e tem lista fechada de assuntos: `risk` só publica `risk.alert.raised.v1`, `audit` só `audit.checkpoint.signed.v1`, `core-worker` só `core.>`. Nenhum consegue ler pelo leitor de outro, criar ou apagar fluxos. Fluxos e leitores são criados por `nats-setup`, que roda uma vez com uma chave que nenhum serviço tem.
+Cada serviço se identifica com a própria chave NKey e tem lista fechada de assuntos: `risk` só publica `risk.alert.raised.v1`, `audit` só `audit.checkpoint.signed.v1`, `core-worker` só `core.>`. Nenhum consegue ler pelo leitor de outro, criar ou apagar fluxos e leitores. Isso é de `nats-setup`, que roda com uma chave que nenhum serviço tem: uma vez na instalação e, se preciso, para o operador [refazer o `risk`](operacao.md#refazer-o-risk).
 
 ### Falha ao consumir
 
@@ -52,7 +54,9 @@ Cada serviço se identifica com a própria chave NKey e tem lista fechada de ass
 |---|---|---|---|---|---|---|---|---|
 | Próxima em | 2 s | 4 s | 8 s | 16 s | 32 s | 64 s | 128 s | morta |
 
-O broker conta a entrega **ao entregar**, antes de o consumidor fazer qualquer coisa. Por isso um evento que derruba o processo também chega ao fim: após oito quedas, na nona entrega, o consumidor o grava em mensagens mortas sem processá-lo, e o alerta dispara. Enquanto isso os outros passam. Depois de corrigir a causa, `flowbank <serviço> replay <id>` ou `--all-dead` reprocessa a partir da cópia guardada.
+O broker conta a entrega **ao entregar**, antes de o consumidor fazer qualquer coisa. Por isso um evento que derruba o processo também chega ao fim: após oito quedas, na nona entrega, o consumidor o grava em mensagens mortas sem processá-lo, e o alerta dispara. Entre uma queda e outra os outros passam. A ressalva é o leitor de avisos, que roda no `core-worker`: cada queda dele interrompe também a publicação e os depósitos, até o container reiniciar. Um erro comum, que não derruba o processo, não tem esse efeito.
+
+Cada leitor guarda as suas mensagens mortas: avisos, na tabela `dead_messages` do core; `risk`, na do arquivo dele. Depois de corrigir a causa, `flowbank <serviço> replay <id>` ou `--all-dead` reprocessa a partir da cópia guardada.
 
 O `audit` é a exceção: guarda o texto recebido como está, mesmo que seja ilegível, e nunca descarta.
 
@@ -92,7 +96,9 @@ Só há uma API interna, a do [provedor](contracts/provider.openapi.yaml), com T
 | Chamada | Prazo | Se falhar |
 |---|---|---|
 | Criar cobrança | 5 s | Pedido fica `requested`; tenta em 2 s, dobrando até 5 minutos. A referência torna a repetição segura |
-| Consultar cobrança | 5 s | Próxima consulta no intervalo normal |
+| Consultar cobrança | 5 s | Próxima consulta no intervalo normal, até uma situação final |
 | Listar pagas | 10 s | Conferência fica "não executada" e conta como atraso |
+
+O endereço do provedor é fixo, na configuração, e redirecionamentos não são seguidos.
 
 Não há circuit breaker: as chamadas saem de um laço em segundo plano, sem usuário esperando, e o espaçamento já protege o provedor.

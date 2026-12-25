@@ -112,7 +112,7 @@ paths:
   /sessions/current/step-up:
     post:
       operationId: stepUp
-      summary: Confirma a identidade de novo; vale 5 minutos nesta sessão
+      summary: Confirma a identidade de novo, só com o código do aplicativo; vale 5 minutos nesta sessão
       tags:
         - identity
       requestBody:
@@ -120,7 +120,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CodeInput'
+              $ref: '#/components/schemas/AppCodeInput'
       responses:
         '200':
           description: Confirmada
@@ -353,6 +353,8 @@ paths:
               - pending
               - applied
               - denied
+              - cancelled
+              - expired
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -725,7 +727,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Forbidden:
-      description: step_up_required, second_person_required ou cross_origin
+      description: step_up_required, second_person_required (confirmar o próprio pedido ou concluir alerta sobre si mesmo) ou cross_origin
       content:
         application/problem+json:
           schema:
@@ -737,7 +739,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Conflict:
-      description: already_decided
+      description: already_decided ou action_exists (já há pedido em aberto do mesmo tipo para o mesmo alvo)
       content:
         application/problem+json:
           schema:
@@ -851,6 +853,16 @@ components:
           minLength: 6
           maxLength: 20
           description: Código de 6 dígitos do aplicativo ou um código de recuperação
+    AppCodeInput:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          minLength: 6
+          maxLength: 20
+          description: Código de 6 dígitos do aplicativo; código de recuperação dá invalid_code
     PasswordInput:
       type: object
       required:
@@ -903,6 +915,7 @@ components:
             - internal_error
             - step_up_required
             - already_decided
+            - action_exists
             - second_person_required
             - insufficient_funds
         fields:
@@ -1054,7 +1067,7 @@ components:
         - unfreeze_wallet
         - raise_limit
         - reset_second_factor
-      description: Os três últimos ficam pendentes até outra pessoa confirmar, em até 24 horas
+      description: Os três últimos ficam pendentes até outra pessoa confirmar, em até 24 horas; só um em aberto por alvo e tipo
     ActionInput:
       type: object
       required:
@@ -1080,6 +1093,7 @@ components:
           format: int64
           minimum: 0
           maximum: 100000000
+          description: Em raise_limit, maior que o atual; em lower_limit, menor ou igual
         reason:
           type: string
           minLength: 1
@@ -1129,6 +1143,9 @@ components:
             - pending
             - applied
             - denied
+            - cancelled
+            - expired
+          description: 'cancelled: uma proteção mais nova ou a saída de quem pediu o anulou. expired: 24 horas sem confirmação'
         requested_by:
           type: string
           format: uuid
@@ -1182,6 +1199,7 @@ components:
         required_approvals:
           type: integer
         approved_by:
+          description: Quem aprovou; não inclui administrador removido, cuja aprovação deixou de contar
           type: array
           items:
             type: string
@@ -1246,6 +1264,7 @@ components:
           type: integer
         dead_messages:
           type: integer
+          description: Eventos e webhooks parados no core; os do risk aparecem em `make verify`
         last_audit_checkpoint_at:
           type: string
           format: date-time

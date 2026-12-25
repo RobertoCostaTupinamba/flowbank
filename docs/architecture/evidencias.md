@@ -2,7 +2,29 @@
 
 Em 24/12/2026, os esquemas e os mecanismos foram postos à prova com PostgreSQL 18.7, NATS 2.15.4 e SQLite temporários, fora do repositório e do Docker. Os roteiros eram descartáveis, em JavaScript, e não fazem parte da entrega. **Isto prova o desenho, não a implementação:** o QA deve refazer tudo contra o código em Go.
 
-Os resultados são do esquema atual, salvo os marcados com **¹**, que vêm da primeira proposta e cujo mecanismo não mudou.
+Os resultados são do esquema atual, salvo os marcados com **¹**, que vêm da primeira proposta, e os marcados com **²**, da segunda. O mecanismo deles não mudou e eles não foram repetidos.
+
+Cada processo usou a sua própria credencial (`core_api`, `core_admin`, `core_worker`), inclusive na reconciliação. O dono das tabelas só aparece para montar cenários e para fazer o papel de quem tomou o banco.
+
+## O que as duas revisões encontraram
+
+O mesmo roteiro, com 36 conferências, rodou na versão revisada (commit 35aba44) e nesta. **Antes, 28 falhavam. Agora, nenhuma.**
+
+| Tentativa | Antes | Agora |
+|---|---|---|
+| Transferência com a chave igual ao id de um depósito ou de um estorno | Impedia o crédito ou o estorno | Creditado; estornado |
+| Reconciliar e registrar reprocessamento com `core_worker`; contar mensagens mortas com `core_admin` | Sem permissão | Funcionam; o conteúdo das mensagens continua fechado |
+| Marcar estorno como aprovado sem aprovação ou sem movimento; negar em nome de cliente | Aceito | Recusado |
+| Aprovar estorno pedido há 8 dias | Aceito | Recusado |
+| `core_admin` lendo a senha de clientes | Lia | Recusado; só confere a de administradores |
+| `core_api` zerando ou inflando o contador de tentativas de administradores | Conseguia | Não enxerga e não grava |
+| Segunda prova da auditoria na mesma posição | Recusada | Guardada |
+| Administrador vendo se um cliente tem segundo fator | Sempre "desligado" | Correto |
+| Administrador concluindo alerta sobre si, ou trocando conclusão já dada | Aceito | Recusado |
+| Dois pedidos iguais pendentes; pedido antigo desfazendo bloqueio ou redução mais novos; `raise_limit` para baixo | Aceito | Recusado |
+| Estorno entre carteiras da mesma pessoa | Aceito | Recusado |
+| Aprovação, ato ou pedido pendente de administrador removido | Valiam | Não contam; pedido cancelado |
+| Uso diário de depósitos adulterado | Passava na conferência | Acusado |
 
 ## Dinheiro, limite e bloqueio
 
@@ -13,7 +35,13 @@ Os resultados são do esquema atual, salvo os marcados com **¹**, que vêm da p
 | 50 transferências de R$ 3,00 com saldo de R$ 10,00, uma para cada destino | 3 concluídas, 47 rejeitadas |
 | 50 transferências simultâneas de R$ 300,00, saindo de três carteiras da mesma pessoa, limite de R$ 5.000,00 | 16 concluídas, 34 recusadas |
 | O mesmo, **sem** a conferência no código | Ainda 16; o banco recusa as outras 34 |
-| Controle: conferir o limite sem travar | Passaram R$ 7.500,00. A trava é o que resolve |
+| Controle: conferir o limite sem travar | Passaram R$ 9.000,00. A trava é o que resolve |
+| 50 de R$ 300,00 sem código recente, sem segundo fator ou com fator ligado há menos de 24 horas | 3 concluídas em cada caso (R$ 900,00); as outras pedem o código ou explicam a espera |
+| Ordem das recusas | Bloqueio, saldo, limite e, por último, código recente. Pedir o código não grava nada |
+| Limite reduzido entre a conferência e a gravação | O banco recusa, a segunda tentativa grava a recusa, e repetir a chave devolve a mesma resposta |
+| O banco recusa sempre | Desiste depois de 3 tentativas |
+| Transferência aberta às 23h59 e gravada depois da meia-noite, concluída e recusada | Vale o dia em que começou; a seguinte usa o dia novo; 0 divergências |
+| Bloqueio ou redução ao mesmo tempo que a confirmação do contrário, 60 vezes | A proteção vence sempre; nenhum deadlock |
 | Bloqueio no meio de 40 transferências | Nenhuma concluída depois dele; sem a conferência no código, o banco recusa |
 | Mesma pessoa pede e confirma o desbloqueio | Recusado; outra pessoa consegue |
 
@@ -25,7 +53,10 @@ Os resultados são do esquema atual, salvo os marcados com **¹**, que vêm da p
 | Valor diferente do pedido | Em análise, sem crédito |
 | "Pago" depois de "vencido"; "recusado" depois de "pago" | Creditado; ignorado |
 | 15 pedidos de R$ 1.000,00 no mesmo dia | 10 aceitos, o teto |
+| Webhook e consulta ao provedor ao mesmo tempo, 30 vezes | Sempre 1 crédito |
 | 10 aprovações simultâneas do mesmo estorno | 1 aprovada, 9 já decididas, 1 movimento |
+| Dois administradores aprovando ao mesmo tempo um estorno que exige dois, 30 vezes | Sempre 1 movimento |
+| Pedido vencido pelo `core-worker` | Pode ser pedido de novo |
 | Estorno acima de R$ 1.000,00 | Exige duas pessoas; a segunda aprovação da mesma é recusada |
 | Quem recebeu já gastou | Pedido continua pendente, sem saldo negativo |
 | Quem recebeu está com a carteira bloqueada | O estorno acontece |
@@ -42,7 +73,11 @@ Os resultados são do esquema atual, salvo os marcados com **¹**, que vêm da p
 | Dois publicadores, mortos 9 vezes, e o auditor, morto 10 vezes | 430 de 430 eventos no diário, em ordem e sem lacuna |
 | Mensagem que derruba o processo a cada entrega | Morta após 8 quedas; as outras 430 entregues sem aviso repetido |
 | Um serviço usando assuntos ou leitores de outro no broker | 6 de 6 tentativas recusadas; conexão anônima também |
-| Dono do banco do core apaga uma transferência inteira | Reconciliação do core: 0 diferenças. **Auditoria: acusa** |
+| Publicador parado | Aparece como atraso, não como divergência |
+| Três provas sem evento novo, cada uma entregue duas vezes | 3 guardadas, nenhum alerta falso |
+| `risk` perde o arquivo | Recusa iniciar; com o leitor refeito, relê 452 de 452 |
+| Dono do banco do core apaga uma transferência inteira, já publicada | Reconciliação do core: 0 diferenças. **Auditoria: acusa** |
+| O mesmo, **antes** da publicação | **Ninguém acusa.** É o [limite declarado](auditoria-e-risco.md) |
 | Autor trocado em uma transação; transação sem evento | A auditoria acusa as duas |
 | Diário reescrito, com todos os hashes refeitos | Acusado pelas provas guardadas no core |
 
@@ -52,11 +87,13 @@ Os resultados são do esquema atual, salvo os marcados com **¹**, que vêm da p
 |---|---|
 | Exemplos oficiais da RFC 6238 | Conferem |
 | O mesmo código 20 vezes ao mesmo tempo | 1 aceito |
+| O mesmo código de recuperação 20 vezes ao mesmo tempo | 1 aceito |
+| Troca de segundo fator abandonada no meio | O antigo continua valendo |
 | Segredo cifrado copiado para outra pessoa | Não abre |
 | 50 palpites simultâneos, limite 5 | 5 conferidos |
-| Webhook com corpo, id, chave ou destino trocado, ou com 6 minutos | Recusado |
-| Exemplo oficial da assinatura `v2a` do Standard Webhooks | Confere |
-| Troca de chave com duas assinaturas | Aceita, sem perder avisos |
+| Webhook com corpo, id, chave ou destino trocado, ou com 6 minutos ² | Recusado |
+| Exemplo oficial da assinatura `v2a` do Standard Webhooks ² | Confere |
+| Troca de chave com duas assinaturas ² | Aceita, sem perder avisos |
 
 ## Os testes falham quando a regra é quebrada?
 
@@ -67,7 +104,7 @@ Quebrei o algoritmo de propósito.
 | 3, sem travar a carteira de origem ¹ | Falha: 19 erros do banco. Com um só destino, passaria |
 | 5, sem ordem nas travas ¹ | Falha: contador de deadlocks sobe 40. Só pelo resultado, passaria |
 | 7 e 15, transação sem evento | Falha: a auditoria acusa |
-| 11, limite sem trava | Falha: R$ 7.500,00 passam |
+| 11, limite sem trava | Falha: R$ 9.000,00 passam |
 | 12, bloqueio sem conferência no código | O banco recusa, como deve |
 
 ## Quedas e espera
@@ -89,11 +126,20 @@ Quebrei o algoritmo de propósito.
 | [Procedimento de correção](operacao.md#corrigir-um-saldo-derivado), copiado do documento | De 3 divergências para 0; o histórico volta a ficar protegido |
 | O mesmo, com o dinheiro inexistente já gasto | O banco recusa e nada muda |
 
+## Provedor
+
+| Cenário | Resultado |
+|---|---|
+| Saldo negativo, centavo fracionado, segunda cobrança do mesmo depósito, pagar cobrança vencida, recusar cobrança paga | O arquivo do provedor recusa todos |
+| Comparação entre o core e o provedor | Separa o que confere, o que está a caminho, atraso, em análise e divergência |
+
 ## Contratos
 
 - Os três OpenAPI passaram no lint do Redocly, com avisos de licença, descrição de grupos e um componente sem uso; geram Go que compila e TypeScript que passa em modo estrito.
 - Nenhum valor em `float` no Go gerado.
-- 1.235 eventos reais, criados pelos gatilhos durante os testes, são válidos em `events.schema.json`.
+- 1.247 eventos reais, dos sete tipos do core, criados pelos gatilhos durante os testes, são válidos em `events.schema.json`. A prova e o alerta foram conferidos com exemplos.
+- O exemplo de assinatura em [auditoria e risco](auditoria-e-risco.md) foi gerado e conferido por código.
+- Situações, tipos e motivos de recusa que a API mostra são os mesmos do banco, comparados por programa.
 
 ## Memória e portas
 
@@ -105,6 +151,8 @@ Quebrei o algoritmo de propósito.
 - **Nada em Docker:** imagens, Compose, limites de memória e redes.
 - **Nada em Go** além do código gerado. As regras do `risk` são só texto; o arquivo de esquema executa.
 - TLS, TLS mútuo e a troca de cada segredo. O NATS foi testado com NKey, sem TLS.
+- O teto de 24 horas depois de ligar o segundo fator, a ordem das recusas e as três tentativas são do código, não do banco. Foram provados só no roteiro; os testes de cada [etapa](etapas.md) devem repeti-los no Go.
+- `make verify` com os seus códigos de saída, a separação do pacote do avaliador e o ensaio de restaurar a versão de referência. Só existem quando houver código.
 - O processo do provedor, inclusive a consulta quando o webhook não chega.
 - NATS que perde os dados e recebe tudo de novo.
 - Disco cheio e queda de energia.
