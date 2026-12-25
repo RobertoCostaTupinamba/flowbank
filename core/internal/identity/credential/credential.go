@@ -13,7 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
+	"sync"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/argon2"
@@ -34,13 +34,18 @@ var (
 	prefix = fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$", argon2.Version, memoryKiB, passes, threads)
 	b64    = base64.RawStdEncoding.Strict()
 
-	errReleased      = errors.New("credential: vaga de cálculo já devolvida")
+	errNoSlot        = errors.New("credential: sem vaga de cálculo")
 	errMalformedHash = errors.New("credential: hash de senha fora do formato")
 )
 
 // Slot é uma das 4 vagas de cálculo de senha do processo. O login pega a vaga, conta a tentativa e só então
 // confere a senha: contar quem ainda está na fila recusa pessoas com a senha certa.
-type Slot struct{ released atomic.Bool }
+//
+// Só AcquireSlot dá uma vaga; um Slot zerado não calcula. Um Slot faz um cálculo por vez.
+type Slot struct {
+	mu   sync.Mutex // seguro durante o cálculo
+	held bool
+}
 
 // AcquireSlot espera uma vaga e devolve o erro do contexto se ele terminar antes.
 func AcquireSlot(ctx context.Context) (*Slot, error) {
@@ -49,23 +54,28 @@ func AcquireSlot(ctx context.Context) (*Slot, error) {
 	}
 	select {
 	case slots <- struct{}{}:
-		return &Slot{}, nil
+		return &Slot{held: true}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 }
 
-// Release devolve a vaga. Repetir não tem efeito.
+// Release espera o cálculo em andamento, se houver, e devolve a vaga. Repetir não tem efeito.
 func (s *Slot) Release() {
-	if s.released.CompareAndSwap(false, true) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held {
+		s.held = false
 		<-slots
 	}
 }
 
 // Hash calcula o Argon2id da senha, no formato $argon2id$v=19$m=...,t=...,p=...$sal$resumo.
 func (s *Slot) Hash(password string) (string, error) {
-	if s.released.Load() {
-		return "", errReleased
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.held {
+		return "", errNoSlot
 	}
 	salt := make([]byte, saltSize)
 	if _, err := rand.Read(salt); err != nil {
@@ -75,22 +85,28 @@ func (s *Slot) Hash(password string) (string, error) {
 }
 
 // Verify confere a senha. Um hash fora do formato ou com outros parâmetros é erro, não senha errada:
-// aceitar os parâmetros que vierem do banco deixaria uma linha adulterada escolher a memória gasta.
+// aceitar os parâmetros que vierem do banco deixaria uma linha adulterada escolher a memória gasta. O erro custa
+// o mesmo cálculo que uma senha errada. Para um e-mail sem conta, chame com hash vazio e responda igual.
 func (s *Slot) Verify(hash, password string) (bool, error) {
-	if s.released.Load() {
-		return false, errReleased
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.held {
+		return false, errNoSlot
 	}
-	rest, ok := strings.CutPrefix(hash, prefix)
-	saltText, wantText, found := strings.Cut(rest, "$")
-	if !ok || !found {
-		return false, errMalformedHash
-	}
-	salt, saltErr := b64.DecodeString(saltText)
-	want, wantErr := b64.DecodeString(wantText)
-	if saltErr != nil || wantErr != nil || len(salt) != saltSize || len(want) != digestSize {
+	salt, want, ok := parse(hash)
+	if !ok {
+		digest(password, make([]byte, saltSize))
 		return false, errMalformedHash
 	}
 	return subtle.ConstantTimeCompare(digest(password, salt), want) == 1, nil
+}
+
+func parse(hash string) (salt, want []byte, ok bool) {
+	rest, known := strings.CutPrefix(hash, prefix)
+	saltText, wantText, _ := strings.Cut(rest, "$")
+	salt, saltErr := b64.DecodeString(saltText)
+	want, wantErr := b64.DecodeString(wantText)
+	return salt, want, known && saltErr == nil && wantErr == nil && len(salt) == saltSize && len(want) == digestSize
 }
 
 func digest(password string, salt []byte) []byte {

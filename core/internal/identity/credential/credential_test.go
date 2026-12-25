@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -184,6 +185,125 @@ func TestReleasedSlotCannotCompute(t *testing.T) {
 	}
 	if ok, err := s.Verify(hash, "a password"); ok || err == nil {
 		t.Errorf("Verify after Release: %v, %v", ok, err)
+	}
+}
+
+// computing conta os cálculos em andamento no processo, pelas pilhas das goroutines.
+func computing() int {
+	buf := make([]byte, 1<<20)
+	return strings.Count(string(buf[:runtime.Stack(buf, true)]), "argon2.deriveKey(")
+}
+
+func TestReleaseWaitsForTheCalculation(t *testing.T) {
+	hash, err := slot(t).Hash("a password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	for name, calculate := range map[string]func(*Slot) error{
+		"Hash":   func(s *Slot) error { _, err := s.Hash("a password"); return err },
+		"Verify": func(s *Slot) error { _, err := s.Verify(hash, "a password"); return err },
+	} {
+		for range 5 {
+			s, done := slot(t), make(chan error, 1)
+			go func() { done <- calculate(s) }()
+			for len(done) == 0 && computing() == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			seen = seen || len(done) == 0
+			s.Release()
+			if n := computing(); n != 0 {
+				t.Errorf("%s: %d calculation still running without a slot", name, n)
+			}
+			if err := <-done; err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	}
+	if !seen {
+		t.Fatal("never released during a calculation")
+	}
+}
+
+func TestSharedSlotComputesOneAtATime(t *testing.T) {
+	s, highest := slot(t), 0
+	var wg sync.WaitGroup
+	var left atomic.Int32
+	left.Store(8)
+	for range 8 {
+		wg.Go(func() {
+			defer left.Add(-1)
+			if _, err := s.Hash("a password"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	for left.Load() > 0 {
+		highest = max(highest, computing())
+		time.Sleep(time.Millisecond) // ler as pilhas para o processo inteiro
+	}
+	wg.Wait()
+	if highest != 1 {
+		t.Errorf("%d calculations together in one slot, want 1", highest)
+	}
+}
+
+// Só AcquireSlot dá uma vaga. Um Slot zerado não calcula, não solta a vaga de outro e não trava.
+func TestZeroSlotHoldsNothing(t *testing.T) {
+	hash, err := slot(t).Hash("a password") // e esta vaga segue ocupada
+	if err != nil {
+		t.Fatal(err)
+	}
+	var zero Slot
+	if _, err := zero.Hash("a password"); err == nil {
+		t.Error("Hash worked without a slot")
+	}
+	if ok, err := zero.Verify(hash, "a password"); ok || err == nil {
+		t.Errorf("Verify without a slot: %v, %v", ok, err)
+	}
+	for range 3 {
+		slot(t)
+	}
+	released := make(chan struct{})
+	go func() {
+		for range 5 { // mais do que as vagas ocupadas: travaria
+			new(Slot).Release()
+		}
+		close(released)
+	}()
+	select {
+	case <-released:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Release of a zero Slot hangs")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := AcquireSlot(ctx); err == nil {
+		t.Error("a zero Slot freed the slot of someone else")
+	}
+}
+
+// Um hash que não se lê custa o mesmo que uma senha errada; responder na hora diria que a conta não existe.
+// A memória pedida mostra o cálculo sem depender do relógio.
+func TestMalformedHashCostsTheSame(t *testing.T) {
+	s := slot(t)
+	hash, err := s.Hash("a password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, h := range map[string]string{
+		"well formed": hash, "empty": "", "disabled account": "!", "truncated": hash[:len(hash)-8],
+		"other parameters": strings.Replace(hash, "t=2", "t=1", 1),
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if ok, _ := s.Verify(h, "wrong password"); ok {
+			t.Errorf("%s: accepted", name)
+		}
+		runtime.ReadMemStats(&after)
+		if used := after.TotalAlloc - before.TotalAlloc; used < 19<<20 {
+			t.Errorf("%s: used %d bytes, want the 19 MiB of one calculation", name, used)
+		}
 	}
 }
 
