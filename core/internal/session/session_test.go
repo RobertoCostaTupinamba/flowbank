@@ -204,7 +204,18 @@ func TestSession(t *testing.T) {
 		if got := f.epoch(t, user); got != 0 {
 			t.Errorf("browser_epoch = %d, want 0", got)
 		}
-		inTx(t, f.pool["app"], func(tx pgx.Tx) error { return session.Revoke(t.Context(), tx, s) }) // sair de novo não é erro
+		f.staleRevoke(t, s)
+	})
+
+	t.Run("logout crosses a rotate", func(t *testing.T) {
+		s := f.authenticate(t, "app", f.create(t, f.AddUser(t, "customer"), "app", "full", false))
+		var token string
+		inTx(t, f.pool["app"], func(tx pgx.Tx) (err error) {
+			token, err = session.Rotate(t.Context(), tx, s, "full", true)
+			return err
+		})
+		f.staleRevoke(t, s)
+		f.authenticate(t, "app", token) // a saída não aconteceu, e quem chamou precisa saber
 	})
 
 	for audience, role := range map[string]string{"app": "customer", "admin": "admin"} {
@@ -366,6 +377,14 @@ func TestSession(t *testing.T) {
 			}
 		}
 	})
+}
+
+func (f fixture) staleRevoke(t *testing.T, s session.Session) {
+	t.Helper()
+	err := db.InTx(t.Context(), f.pool["app"], func(tx pgx.Tx) error { return session.Revoke(t.Context(), tx, s) })
+	if !errors.Is(err, session.ErrStale) {
+		t.Errorf("Revoke: got %v, want ErrStale", err)
+	}
 }
 
 // waitForLock espera alguém ficar preso em uma trava. É o que prova que as duas transações se cruzaram.
