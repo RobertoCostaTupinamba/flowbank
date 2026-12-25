@@ -77,7 +77,9 @@ type Charge struct {
 
 	// Reference Id do depósito no core
 	Reference openapi_types.UUID `json:"reference"`
-	SettledAt *time.Time         `json:"settled_at"`
+
+	// SettledAt Quando foi paga. Nulo enquanto pendente, e também se recusada ou vencida. Na devolvida, continua sendo a data do pagamento
+	SettledAt *time.Time `json:"settled_at"`
 
 	// Status paid, declined e expired são finais; expired vem 24 horas depois da criação. returned é uma paga devolvida pelo operador
 	Status ChargeStatus `json:"status"`
@@ -96,7 +98,9 @@ type CreatedCharge struct {
 
 	// Reference Id do depósito no core
 	Reference openapi_types.UUID `json:"reference"`
-	SettledAt *time.Time         `json:"settled_at"`
+
+	// SettledAt Quando foi paga. Nulo enquanto pendente, e também se recusada ou vencida. Na devolvida, continua sendo a data do pagamento
+	SettledAt *time.Time `json:"settled_at"`
 
 	// Status paid, declined e expired são finais; expired vem 24 horas depois da criação. returned é uma paga devolvida pelo operador
 	Status CreatedChargeStatus `json:"status"`
@@ -204,7 +208,7 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
-	// ListCharges Cobranças pagas a partir de um instante, da mais antiga para a mais nova
+	// ListCharges Cobranças pagas a partir de um instante, da mais antiga para a mais nova, com as que depois foram devolvidas
 	//
 	// Corresponds with GET /charges (the `ListCharges` operationId).
 	ListCharges(ctx context.Context, params *ListChargesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -229,7 +233,7 @@ type ClientInterface interface {
 	GetChargeByReference(ctx context.Context, reference openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
-// ListCharges Cobranças pagas a partir de um instante, da mais antiga para a mais nova
+// ListCharges Cobranças pagas a partir de um instante, da mais antiga para a mais nova, com as que depois foram devolvidas
 //
 // Corresponds with GET /charges (the `ListCharges` operationId).
 func (c *Client) ListCharges(ctx context.Context, params *ListChargesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -473,7 +477,7 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
-	// ListChargesWithResponse Cobranças pagas a partir de um instante, da mais antiga para a mais nova
+	// ListChargesWithResponse Cobranças pagas a partir de um instante, da mais antiga para a mais nova, com as que depois foram devolvidas
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -673,7 +677,7 @@ func (r GetChargeByReferenceResponse) ContentType() string {
 	return ""
 }
 
-// ListChargesWithResponse Cobranças pagas a partir de um instante, da mais antiga para a mais nova
+// ListChargesWithResponse Cobranças pagas a partir de um instante, da mais antiga para a mais nova, com as que depois foram devolvidas
 //
 // Returns a wrapper object for the known response body format(s).
 //

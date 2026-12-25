@@ -78,7 +78,9 @@ type Charge struct {
 
 	// Reference Id do depósito no core
 	Reference openapi_types.UUID `json:"reference"`
-	SettledAt *time.Time         `json:"settled_at"`
+
+	// SettledAt Quando foi paga. Nulo enquanto pendente, e também se recusada ou vencida. Na devolvida, continua sendo a data do pagamento
+	SettledAt *time.Time `json:"settled_at"`
 
 	// Status paid, declined e expired são finais; expired vem 24 horas depois da criação. returned é uma paga devolvida pelo operador
 	Status ChargeStatus `json:"status"`
@@ -97,7 +99,9 @@ type CreatedCharge struct {
 
 	// Reference Id do depósito no core
 	Reference openapi_types.UUID `json:"reference"`
-	SettledAt *time.Time         `json:"settled_at"`
+
+	// SettledAt Quando foi paga. Nulo enquanto pendente, e também se recusada ou vencida. Na devolvida, continua sendo a data do pagamento
+	SettledAt *time.Time `json:"settled_at"`
 
 	// Status paid, declined e expired são finais; expired vem 24 horas depois da criação. returned é uma paga devolvida pelo operador
 	Status CreatedChargeStatus `json:"status"`
@@ -133,7 +137,7 @@ type CreateChargeJSONRequestBody CreateChargeJSONBody
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// ListCharges Cobranças pagas a partir de um instante, da mais antiga para a mais nova
+	// ListCharges Cobranças pagas a partir de um instante, da mais antiga para a mais nova, com as que depois foram devolvidas
 	// (GET /charges)
 	ListCharges(w http.ResponseWriter, r *http.Request, params ListChargesParams)
 	// CreateCharge Cria a cobrança; repetir com a mesma referência devolve a existente
@@ -539,7 +543,7 @@ func (response GetChargeByReferencedefaultApplicationProblemPlusJSONResponse) Vi
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
-	// ListCharges Cobranças pagas a partir de um instante, da mais antiga para a mais nova
+	// ListCharges Cobranças pagas a partir de um instante, da mais antiga para a mais nova, com as que depois foram devolvidas
 	// (GET /charges)
 	ListCharges(ctx context.Context, request ListChargesRequestObject) (ListChargesResponseObject, error)
 	// CreateCharge Cria a cobrança; repetir com a mesma referência devolve a existente
