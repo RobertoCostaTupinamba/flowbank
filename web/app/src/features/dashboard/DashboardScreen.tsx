@@ -1,10 +1,12 @@
 import { Amount, Card, EmptyState, focusRing, ProblemAlert, QuickAction, Skeleton } from '@flowbank/shared/components'
+import { formatDateTime } from '@flowbank/shared/format'
 import { formatCents } from '@flowbank/shared/money'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { Link } from 'react-router'
 import { api } from '../../api'
 import { live, meQuery, walletsQuery } from '../../queries'
+import type { components } from '../../schema'
 import { RecentRow } from './RecentRow'
 
 const dashboardQuery = queryOptions({
@@ -90,11 +92,29 @@ export function DashboardScreen() {
               Ver histórico
             </Link>
           </section>
-          {me.data && (
-            <Card>Limite de hoje: ainda restam {formatCents(Math.max(0, me.data.daily_limit_cents - me.data.daily_used_cents))}</Card>
-          )}
+          {me.data && <TodayLimit me={me.data} now={me.dataUpdatedAt} />}
         </>
       )}
     </div>
+  )
+}
+
+// Os dois tetos contam só o que vai para outras pessoas; entre carteiras próprias não há limite.
+function TodayLimit({ me, now }: { me: components['schemas']['Me']; now: number }) {
+  const { second_factor_trusted_at: trustedAt, step_up_above_cents: ceiling } = me
+  const trusted = trustedAt !== null && Date.parse(trustedAt) <= now
+  const capped = !trusted && ceiling < me.daily_limit_cents
+  const limit = capped ? ceiling : me.daily_limit_cents
+  return (
+    <Card>
+      <p>Limite de hoje para outras pessoas: ainda restam {formatCents(Math.max(0, limit - me.daily_used_cents))}</p>
+      {capped && (
+        <p className="text-sm text-muted">
+          {trustedAt === null
+            ? `Sem o segundo fator, o teto é ${formatCents(ceiling)} por dia.`
+            : `Segundo fator recente: o teto é ${formatCents(ceiling)} por dia até ${formatDateTime(trustedAt)}.`}
+        </p>
+      )}
+    </Card>
   )
 }
