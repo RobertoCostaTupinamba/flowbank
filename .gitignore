@@ -3,6 +3,10 @@
 /.secrets-*/
 .env
 
+# Cópias que docs/architecture/operacao.md manda guardar aqui durante um incidente
+/antes.sql
+/suspeito.log
+
 # Saída de compilação e dependências
 /flowbank
 bin/

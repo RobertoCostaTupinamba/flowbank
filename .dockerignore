@@ -1,12 +1,14 @@
-# Só o que o Dockerfile compila. Segredo nenhum chega ao construtor.
-secrets/
-.secrets-*/
-.env
-.git
-docs/
-tests/
-deploy/
+# Só entra o que o Dockerfile compila. O resto, como segredos, cópias do banco e logs guardados na pasta, fica fora.
+*
+!go.mod
+!go.sum
+!audit
+!cmd
+!core
+!pkg
+!provider
+!risk
+!web
 **/node_modules
 **/dist
-compose.yaml
-Dockerfile
+**/.env*
