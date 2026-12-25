@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { ApiProblem } from '../problem'
 import { Button, focusRing } from './Button'
 import { Dialog } from './Dialog'
@@ -40,7 +41,7 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
 
   async function send(event: FormEvent) {
     event.preventDefault()
-    // O submit do React sobe até um <form> de fora, que é o da operação.
+    // Pelo portal o submit do React ainda sobe até um <form> de fora, que é o da operação.
     event.stopPropagation()
     if (!ready || inFlight.current) return
     inFlight.current = true
@@ -64,7 +65,8 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
     if (problem.status === 429) setWait(problem.retryAfter ?? 0)
   }
 
-  return (
+  // No body: um <form> dentro de outro no HTML faz o navegador recarregar a página sem enviar nada.
+  return createPortal(
     <Dialog open={open} title="Confirme sua identidade" onClose={cancel} closeLabel="Cancelar" closeDisabled={sending}>
       <form onSubmit={send} className="flex flex-col gap-3">
         <label htmlFor={id} className="font-medium">
@@ -92,6 +94,7 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
           Confirmar
         </Button>
       </form>
-    </Dialog>
+    </Dialog>,
+    document.body,
   )
 }

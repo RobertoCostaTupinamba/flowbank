@@ -19,7 +19,7 @@ npm run check        # tipos, lint, testes, build (com conferência de CSP) e np
 - Dinheiro: `parseCents` e `formatCents` de `@flowbank/shared/money`; nunca `parseFloat` ou `Number()`.
 - Componentes em `@flowbank/shared/components`. A confirmação por código é o `StepUpDialog`, de todas
   as frentes: recebe a função que envia o código e não conhece rota nem operação.
-  Monte-o **fora** do `<form>` da operação: um formulário dentro de outro não é HTML válido.
+  Ele se monta no `document.body`, então pode ser escrito dentro do `<form>` da operação.
 - Ao entrar e sair, a aplicação do cliente chama `setSessionUser` de `@flowbank/shared/session`.
 
 ## Donos do que é comum no cliente

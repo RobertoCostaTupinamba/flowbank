@@ -148,7 +148,7 @@ describe('StepUpDialog dentro do formulário de uma operação', () => {
     ['clique', (user: ReturnType<typeof userEvent.setup>) => user.click(confirm())],
     ['Enter', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Enter}')],
   ])('confirmar com %s não envia o formulário de fora', async (_name, act_) => {
-    vi.spyOn(console, 'error').mockImplementation(() => {}) // React avisa do <form> aninhado
+    const consoleError = vi.spyOn(console, 'error')
     const outer = vi.fn((event: { preventDefault: () => void }) => event.preventDefault())
     const onSubmit = vi.fn(() => Promise.resolve())
     render(
@@ -156,10 +156,13 @@ describe('StepUpDialog dentro do formulário de uma operação', () => {
         <StepUpDialog open onSubmit={onSubmit} onSuccess={vi.fn()} onCancel={vi.fn()} onUnauthenticated={vi.fn()} />
       </form>,
     )
+    // O jsdom envia o <form> aninhado; o navegador recarrega a página. Só o HTML mostra a diferença.
+    expect(document.querySelector('form form')).toBeNull()
     const user = userEvent.setup()
     await user.type(screen.getByRole('textbox', { name: 'Código de 6 dígitos' }), '123456')
     await act_(user)
     expect(onSubmit).toHaveBeenCalledOnce()
     expect(outer).not.toHaveBeenCalled()
+    expect(consoleError).not.toHaveBeenCalled()
   })
 })
