@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Provedor fictício</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>Provedor fictício de pagamentos</header>
+<main>
+<h1>{{.Title}}</h1>
+{{with .Message}}<p>{{.}}</p>{{end}}
+{{with .Amount}}<p class="amount">{{.}}</p>{{end}}
+{{with .Status}}<p class="status">{{.}}</p>{{end}}
+{{with .Warning}}<p class="warning" role="alert">{{.}}</p>{{end}}
+{{if .Accounts}}
+<form method="post">
+<label for="account">Pagar com</label>
+<select id="account" name="account">
+{{range .Accounts}}<option value="{{.ID}}">{{.Name}}</option>
+{{end}}</select>
+<button name="action" value="pay">Pagar</button>
+<button name="action" value="decline" class="secondary">Recusar</button>
+</form>
+{{end}}
+</main>
+<footer>Outra empresa, separada do FlowBank. Nenhum dinheiro é de verdade.</footer>
+</body>
+</html>

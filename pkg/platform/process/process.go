@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -111,6 +113,11 @@ func validPort(port string, lowest uint64) bool {
 	return err == nil && n >= lowest
 }
 
+func validIPv6(host string) bool {
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.Is6()
+}
+
 // WebhookDestination lê o destino que entra na assinatura dos webhooks, o mesmo no provider e no core-worker. O ponto
 // separa os campos assinados, e por isso não pode aparecer nele.
 func WebhookDestination() (string, error) {
@@ -120,6 +127,35 @@ func WebhookDestination() (string, error) {
 	}
 	if value == "" || strings.Contains(value, ".") {
 		return "", fmt.Errorf("WEBHOOK_DESTINATION=%s: use um nome sem ponto, igual no provider e no core-worker", Quote(value))
+	}
+	return value, nil
+}
+
+// Interval lê uma duração de name. Um erro impede o início: com um valor que não se lê, ou perto de zero, um laço não
+// pararia nunca.
+func Interval(name string, fallback time.Duration) (time.Duration, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback, nil
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil || d < time.Millisecond {
+		return 0, fmt.Errorf("%s=%s: use uma duração de 1ms ou mais, como 2s", name, Quote(value))
+	}
+	return d, nil
+}
+
+// ProviderPage lê onde a pessoa abre a página de pagamento, o mesmo no provider, que monta o endereço, e no
+// core-worker, que só aceita endereços que comecem por ele. É só esquema, nome e porta, sem barra no fim. O erro não
+// repete o valor: um link de pagamento copiado inteiro leva o token.
+func ProviderPage() (string, error) {
+	value := cmp.Or(os.Getenv("PROVIDER_PAGE_URL"), "http://provider.localhost:18090")
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" ||
+		value != u.Scheme+"://"+u.Host || // sobrou caminho, consulta, fragmento ou usuário
+		strings.HasSuffix(u.Host, ":") || u.Port() != "" && !validPort(u.Port(), 1) ||
+		strings.ContainsAny(u.Host, "[]") && !validIPv6(u.Hostname()) {
+		return "", errors.New("PROVIDER_PAGE_URL: use só http ou https, nome e porta, sem barra no fim, como http://provider.localhost:18090")
 	}
 	return value, nil
 }

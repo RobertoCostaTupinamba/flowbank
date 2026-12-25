@@ -58,9 +58,12 @@ func TestErrorsDoNotRepeatAPassword(t *testing.T) {
 		},
 		"host":        func() (string, error) { return HostAddr("SOME_ADDR", "x:1") },
 		"destination": WebhookDestination,
+		"page":        ProviderPage,
+		"interval":    func() (string, error) { _, err := Interval("SOME_ADDR", time.Second); return "", err },
 	} {
 		t.Setenv("SOME_ADDR", value)
 		t.Setenv("WEBHOOK_DESTINATION", value)
+		t.Setenv("PROVIDER_PAGE_URL", value)
 		if got, err := read(); err == nil || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: got %q, %v; want an error without the password", name, got, err)
 		}
@@ -80,6 +83,43 @@ func TestWebhookDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, err := WebhookDestination(); err != nil || got != "flowbank-local" {
+		t.Errorf("without the variable: %q, %v; want the default", got, err)
+	}
+}
+
+func TestInterval(t *testing.T) {
+	for value, want := range map[string]time.Duration{"": time.Minute, "1ms": time.Millisecond, "2h": 2 * time.Hour, "999us": 0, "0": 0, "-5s": 0, "5": 0, "soon": 0} {
+		t.Setenv("SOME_INTERVAL", value)
+		got, err := Interval("SOME_INTERVAL", time.Minute)
+		if got != want || (err == nil) != (want > 0) || err != nil && (!strings.Contains(err.Error(), "SOME_INTERVAL") || !strings.Contains(err.Error(), value)) {
+			t.Errorf("%q gives %v, %v; want %v, or an error with the variable and its value", value, got, err, want)
+		}
+	}
+}
+
+func TestProviderPage(t *testing.T) {
+	for value, ok := range map[string]bool{
+		"http://provider.localhost:18090": true, "https://pay.example.com": true, "http://127.0.0.1:1": true, "http://[::1]:18090": true,
+		"http://x/": false, "http://x/pay": false, "http://x?": false, "http://x?a=1": false, "http://x#a": false, "http://x#": false,
+		"http://user@x": false, "javascript:alert(1)": false, "ftp://x": false, "//x": false, "x:80": false, "x": false,
+		"http://": false, "http://:80": false, "http://x:": false, "http://x:0": false, "http://x:65536": false, "http://x:http": false, " http://x": false,
+		"http://a]b:9000": false, "http://a[b": false, "http://[127.0.0.1]": false, "http://[x]:80": false, "http://::1": false,
+	} {
+		t.Setenv("PROVIDER_PAGE_URL", value)
+		got, err := ProviderPage()
+		if ok && (err != nil || got != value) || !ok && (err == nil || got != "" || !strings.Contains(err.Error(), "PROVIDER_PAGE_URL")) {
+			t.Errorf("%q gives %q, %v; accepted: %v", value, got, err, ok)
+		}
+	}
+	// Um link de pagamento copiado inteiro leva o token, e o erro vai para o log.
+	for _, value := range []string{"http://x/pay/hunter2", "http://x?token=hunter2", "http://ana:hunter2@x", "http://x/%zz/hunter2"} {
+		t.Setenv("PROVIDER_PAGE_URL", value)
+		if _, err := ProviderPage(); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%q: got %v; want an error without the value", value, err)
+		}
+	}
+	t.Setenv("PROVIDER_PAGE_URL", "")
+	if got, err := ProviderPage(); err != nil || got != "http://provider.localhost:18090" {
 		t.Errorf("without the variable: %q, %v; want the default", got, err)
 	}
 }

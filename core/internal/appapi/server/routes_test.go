@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -13,6 +12,7 @@ import (
 
 	adminserver "flowbank/core/internal/adminapi/server"
 	appserver "flowbank/core/internal/appapi/server"
+	"flowbank/core/internal/coretest"
 	"flowbank/core/internal/session/sessiontest"
 	"flowbank/core/internal/web"
 )
@@ -24,6 +24,7 @@ var pathParam = regexp.MustCompile(`\{\w+\}`)
 // Os dois contratos ficam em um só teste para subir um só banco.
 func TestEveryOperationIsWired(t *testing.T) {
 	db := sessiontest.Start(t)
+	coretest.Keys(t)
 	for audience, tc := range map[string]struct {
 		contract, role string
 		operations     int
@@ -41,7 +42,16 @@ func TestEveryOperationIsWired(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h := web.Handler(audience, api, nil, pool)
+		routes, ok := api.(*http.ServeMux)
+		if !ok {
+			t.Fatalf("%s: the routes are a %T", audience, api)
+		}
+		// No lugar das operações: confere a rota que atenderia o pedido, sem depender do que ela faz.
+		h := web.Handler(audience, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, pattern := routes.Handler(r)
+			w.Header().Set("Route", pattern)
+			w.WriteHeader(http.StatusNoContent)
+		}), nil, pool)
 		full, half := db.Login(t, audience, "full"), db.Login(t, audience, "password")
 		problem := contract.Components.Schemas["Problem"].Value
 
@@ -51,38 +61,25 @@ func TestEveryOperationIsWired(t *testing.T) {
 				operations++
 				t.Run(audience+" "+operation.OperationID, func(t *testing.T) {
 					target := "/v1" + pathParam.ReplaceAllString(path, id)
-					body := ""
-					if operation.RequestBody != nil {
-						body = "{}" // quem confere os campos é o tratador
-					}
-					header := http.Header{}
-					query := ""
-					for _, p := range operation.Parameters {
-						switch {
-						case p.Value.In == "header":
-							header.Set(p.Value.Name, id)
-						case p.Value.In == "query" && p.Value.Required:
-							query = "?" + p.Value.Name + "=abc"
-						}
-					}
 					// Sem "security: []", a operação herda a exigência de sessão do contrato.
 					public := operation.Security != nil && len(*operation.Security) == 0
 					withoutFactor := operation.OperationID == "submitSecondFactor" || operation.OperationID == "logout"
 					for name, cookie := range map[string]*http.Cookie{"no session": nil, "without the second factor": half, "session": full} {
-						want := http.StatusUnauthorized
-						if public || cookie == full || cookie == half && withoutFactor {
-							want = http.StatusNotImplemented
-						}
-						r := httptest.NewRequestWithContext(t.Context(), method, target+query, strings.NewReader(body))
-						r.Header = header.Clone()
+						r := httptest.NewRequestWithContext(t.Context(), method, target, nil)
 						if cookie != nil {
 							r.AddCookie(cookie)
 						}
 						w := httptest.NewRecorder()
 						h.ServeHTTP(w, r)
+						if public || cookie == full || cookie == half && withoutFactor {
+							if got, want := w.Header().Get("Route"), method+" /v1"+path; w.Code != http.StatusNoContent || got != want {
+								t.Errorf("%s: %s %s: got %d and the route %q, want %q", name, method, target, w.Code, got, want)
+							}
+							continue
+						}
 						kind, raw := w.Header().Get("Content-Type"), w.Body.Bytes()
-						if w.Code != want || kind != "application/problem+json" {
-							t.Errorf("%s: %s %s: got %d %s %s, want %d", name, method, target, w.Code, kind, raw, want)
+						if w.Code != http.StatusUnauthorized || kind != "application/problem+json" {
+							t.Errorf("%s: %s %s: got %d %s %s, want 401", name, method, target, w.Code, kind, raw)
 						}
 						var value any
 						if err := json.Unmarshal(raw, &value); err != nil {

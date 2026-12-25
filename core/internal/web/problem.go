@@ -40,11 +40,18 @@ func (p Problem) Error() string { return p.Code + ": " + p.Title }
 // ErrNotImplemented responde pelas operações que ainda não existem. O contrato não tem um código próprio para isto.
 var ErrNotImplemented = Problem{Status: http.StatusNotImplemented, Code: "internal_error", Title: "Esta operação ainda não está disponível."}
 
+// Usados por mais de um módulo.
+var (
+	// ErrNotFound: não existe ou é de outra pessoa, sem dizer qual dos dois.
+	ErrNotFound = Problem{Status: http.StatusNotFound, Code: "not_found", Title: "Não encontrado."}
+	// ErrStepUpRequired: falta um código do aplicativo dos últimos 5 minutos.
+	ErrStepUpRequired = Problem{Status: http.StatusForbidden, Code: "step_up_required", Title: "Digite o código do aplicativo para continuar."}
+)
+
 var (
 	errInvalidRequest  = Problem{Status: http.StatusBadRequest, Code: "invalid_request", Title: "Não foi possível entender o pedido."}
 	errUnauthenticated = Problem{Status: http.StatusUnauthorized, Code: "unauthenticated", Title: "Entre na sua conta para continuar."}
 	errCrossOrigin     = Problem{Status: http.StatusForbidden, Code: "cross_origin", Title: "Pedido recusado: veio de outro site."}
-	errNotFound        = Problem{Status: http.StatusNotFound, Code: "not_found", Title: "Não encontrado."}
 	errInternal        = Problem{Status: http.StatusInternalServerError, Code: "internal_error",
 		Title: "Algo deu errado. Não sabemos se a operação foi concluída; confira antes de tentar de novo."}
 	errUnavailable = Problem{Status: http.StatusServiceUnavailable, Code: "temporarily_unavailable", RetryAfter: time.Second,
@@ -54,6 +61,15 @@ var (
 // Invalid é o 422 validation_failed, com todos os campos fora da regra de uma vez.
 func Invalid(fields ...Field) Problem {
 	return Problem{Status: http.StatusUnprocessableEntity, Code: "validation_failed", Title: "Confira os campos indicados.", Fields: fields}
+}
+
+// NotFoundIn é o ErrNotFound de depósito e transferência: fields são os campos das carteiras que não foram achadas.
+func NotFoundIn(fields ...string) Problem {
+	p := ErrNotFound
+	for _, name := range fields {
+		p.Fields = append(p.Fields, Field{name, "Carteira não encontrada."})
+	}
+	return p
 }
 
 // WriteError responde com o Problem que houver em err. Sessão que deixou de valer é 401, banco fora ou prazo esgotado
@@ -111,7 +127,7 @@ func wrongField(err error) (name string) {
 }
 
 // NotFound responde 404 a uma rota ou arquivo que não existe.
-func NotFound(w http.ResponseWriter, r *http.Request) { errNotFound.write(w, r) }
+func NotFound(w http.ResponseWriter, r *http.Request) { ErrNotFound.write(w, r) }
 
 func (p Problem) write(w http.ResponseWriter, r *http.Request) {
 	body := struct {
