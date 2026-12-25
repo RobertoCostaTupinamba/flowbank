@@ -168,12 +168,17 @@ func (s *Sender) record(ctx context.Context, d delivery, failure error) error {
 	})
 }
 
-// retryAt diz quando tentar de novo depois de attempts falhas: base, dobrando até 10 min, por 24 h desde o fato.
+// retryAt diz quando tentar de novo depois de attempts falhas: base, dobrando até 10 min, por 24 h desde o fato, e nunca
+// antes do próximo segundo.
 func retryAt(attempts int, base time.Duration, now, happened time.Time) (time.Time, bool) {
 	wait := base
 	for i := 1; i < attempts && wait < maxWait; i++ {
 		wait *= 2
 	}
 	next := now.Add(min(wait, maxWait))
+	// O horário assinado tem resolução de segundos, e o Ed25519 repetiria a assinatura no mesmo segundo.
+	if second := now.Truncate(time.Second).Add(time.Second); next.Before(second) {
+		next = second
+	}
 	return next, !next.After(happened.Add(giveUp))
 }

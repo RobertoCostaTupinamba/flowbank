@@ -20,6 +20,20 @@ func TestToken(t *testing.T) {
 	}
 }
 
+// A assinatura tem resolução de segundos: a repetição nunca sai no mesmo segundo da tentativa.
+func TestRetryInAnotherSecond(t *testing.T) {
+	second := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ now, base, want time.Duration }{
+		{0, 10 * time.Millisecond, time.Second},
+		{999 * time.Millisecond, 10 * time.Millisecond, time.Second},
+		{500 * time.Millisecond, 700 * time.Millisecond, 1200 * time.Millisecond},
+	} {
+		if at, _ := retryAt(1, tc.base, second.Add(tc.now), second); at.Sub(second) != tc.want {
+			t.Errorf("%+v: %v", tc, at.Sub(second))
+		}
+	}
+}
+
 func TestRetryAt(t *testing.T) {
 	happened := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {

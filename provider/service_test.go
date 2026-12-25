@@ -674,3 +674,17 @@ func TestStaleQueue(t *testing.T) {
 		t.Errorf("%d given up without an attempt, %v; want 400", untouched, err)
 	}
 }
+
+func TestRetriesBelowASecond(t *testing.T) {
+	s := start(t, 1, "RETRY_BASE=10ms")
+	s.mu.Lock()
+	s.refuse = 2
+	s.mu.Unlock()
+	s.pay(t, s.create(t, 100), "a")
+	got := s.wait(t, 3)
+	for i := 1; i < 3; i++ {
+		if got[i].id != got[0].id || string(got[i].body) != string(got[0].body) || got[i].timestamp <= got[i-1].timestamp || got[i].signature == got[i-1].signature {
+			t.Errorf("attempt %d: id %q, at %d after %d", i+1, got[i].id, got[i].timestamp, got[i-1].timestamp)
+		}
+	}
+}
