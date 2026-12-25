@@ -318,7 +318,7 @@ describe('sair da tela com a resposta do código a caminho', () => {
       await wait(30_000) // a consulta que estava marcada não desfaz o motivo
     }
     expect(seen.posts).toHaveLength(2)
-    expect(Object.keys(localStorage)).toEqual(['flowbank.user'])
+    expect(Object.keys(localStorage)).toEqual(['flowbank.lastRequest', 'flowbank.user'])
     await click('Fechar aviso')
     expect(screen.queryByRole('region', { name: 'Operações pendentes' })).toBeNull()
   })

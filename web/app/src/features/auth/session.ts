@@ -1,5 +1,6 @@
 // O que o resto da aplicação conta ao SessionGate, que é o único lugar que decide que a sessão acabou.
 import { api } from '../../api'
+import { noteRequest } from './idle'
 import { codeOf } from './problems'
 
 export type Signal =
@@ -24,6 +25,7 @@ const finish = (request: Request) => {
 }
 api.use({
   onRequest({ request }) {
+    noteRequest()
     if (request.method !== 'GET') writing++
   },
   onResponse({ request, schemaPath }) {

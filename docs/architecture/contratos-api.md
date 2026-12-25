@@ -156,9 +156,9 @@ O id da carteira é o código que se passa a quem vai transferir. Conhecê-lo pe
 
 **Notificações.** Avisam o que a pessoa não acabou de fazer: transferência recebida, depósito creditado ou não, pedido e decisão de estorno (aos dois lados), bloqueio, limite e troca de credencial. `transaction_id` e `amount_cents` são nulos quando não há transação.
 
-**Depósito.** Depois do 202, a tela consulta o pedido a cada 2 segundos até aparecer `payment_url`, e a cada 5 enquanto estiver aberta.
+**Depósito.** Depois do 202, a tela consulta o pedido a cada 2 segundos até aparecer `payment_url`, e a cada 5 enquanto estiver aberta e em uso, como em **Atualização**.
 
-**Atualização.** A tela consulta a cada 15 segundos e ao voltar o foco para a janela. Aviso novo recarrega também saldo, extrato, histórico e dashboard, para que "Você recebeu R$ 15,00" nunca apareça ao lado do saldo antigo.
+**Atualização.** A tela consulta a cada 15 segundos e ao voltar o foco para a janela. Com a aba oculta, ou depois de 5 minutos sem teclado, ponteiro, toque ou rolagem, toda consulta automática para, inclusive a do depósito, para não [renovar a sessão sem a pessoa](seguranca.md#sessão-parada). Ao interagir, a tela se atualiza na hora e volta aos 15 segundos. Aviso novo recarrega também saldo, extrato, histórico e dashboard, para que "Você recebeu R$ 15,00" nunca apareça ao lado do saldo antigo.
 
 **Troca de usuário entre abas.** O cookie vale para todas as abas. Ao entrar ou sair, o frontend grava o id do usuário em `localStorage`; as outras abas recebem o evento `storage`, limpam o cache e recarregam. Ao voltar o foco, cada aba confere `GET /me`, para o caso de o evento ter se perdido.
 

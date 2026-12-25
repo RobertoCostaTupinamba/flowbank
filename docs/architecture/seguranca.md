@@ -15,6 +15,17 @@ As ameaças e o que cada controle cobre estão no [modelo de ameaças](modelo-de
 
 A mesma pessoa pode ter uma conta de cada tipo, com e-mails diferentes, e o sistema não tem como saber. É um limite aceito.
 
+### Sessão parada
+
+O servidor conta os 30 minutos do cliente a partir do último pedido, e a consulta automática da tela também é um pedido. Por isso ela [para](contratos-api.md) depois de 5 minutos sem interação:
+
+- **A tela não fica com o saldo à vista.** Passados 31 minutos do último pedido de qualquer aba, ela confere a sessão, já vencida, e vai para "Entrar". Conferir antes renovaria o prazo. Com uma aba só, isso dá cerca de 36 minutos depois da última interação. As abas sabem umas das outras pela hora desse pedido, que fica em `localStorage`.
+- **Voltar o foco conta como interação**, porque é a pessoa que volta, e a tela só reaparece depois de conferir a sessão. **Voltar a rede não conta**, porque acontece sem ninguém.
+- **Ao voltar de uma suspensão com a sessão vencida**, a tela esconde o conteúdo em até 1 segundo, ou no primeiro toque, antes de perguntar ao servidor.
+- **Um pedido de dinheiro em curso** segue a [regra para o frontend](regras-financeiras.md#regra-para-o-frontend) até o fim, e a pendência continua guardada para a próxima entrada.
+
+Isso protege quem esqueceu a tela aberta. Contra quem controla o navegador, o que vale é o prazo total de 12 horas.
+
 ## Administradores
 
 **Como nasce o primeiro.** `docker compose run --rm core-migrate admin create` pede e-mail, nome e senha no terminal, mostra o QR code do segundo fator e os códigos de recuperação e só grava depois de um código correto. Vale para o primeiro e para todos os outros. **Não existe caminho pela web** para criar ou promover administrador: nenhum papel da aplicação tem essa permissão no banco. Não há conta nem senha padrão. São necessários **pelo menos dois** para o sistema funcionar por completo.
