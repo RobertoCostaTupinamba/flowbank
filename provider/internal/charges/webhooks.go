@@ -134,7 +134,7 @@ func (s *Sender) send(ctx context.Context, d delivery) error {
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<10))
 	_ = response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode > 299 {
+	if response.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("resposta %d", response.StatusCode)
 	}
 	return nil

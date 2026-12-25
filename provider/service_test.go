@@ -76,7 +76,7 @@ type stack struct {
 
 	mu       sync.Mutex
 	received []delivery
-	refuse   int // quantos avisos ainda recusar
+	answers  []int // o que responder aos próximos avisos; depois, 204
 }
 
 func start(t *testing.T, keys int, env ...string) *stack {
@@ -149,9 +149,9 @@ func (s *stack) receive(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.received = append(s.received, d)
-	if s.refuse > 0 {
-		s.refuse--
-		w.WriteHeader(http.StatusInternalServerError)
+	if len(s.answers) > 0 {
+		w.WriteHeader(s.answers[0])
+		s.answers = s.answers[1:]
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -503,7 +503,7 @@ func TestExpiry(t *testing.T) {
 func TestRetries(t *testing.T) {
 	s := start(t, 1, "RETRY_BASE=1100ms")
 	s.mu.Lock()
-	s.refuse = 2
+	s.answers = []int{500, 500}
 	s.mu.Unlock()
 	s.pay(t, s.create(t, 100), "a")
 	got := s.wait(t, 3)
@@ -678,7 +678,7 @@ func TestStaleQueue(t *testing.T) {
 func TestRetriesBelowASecond(t *testing.T) {
 	s := start(t, 1, "RETRY_BASE=10ms")
 	s.mu.Lock()
-	s.refuse = 2
+	s.answers = []int{500, 500}
 	s.mu.Unlock()
 	s.pay(t, s.create(t, 100), "a")
 	got := s.wait(t, 3)
@@ -686,5 +686,19 @@ func TestRetriesBelowASecond(t *testing.T) {
 		if got[i].id != got[0].id || string(got[i].body) != string(got[0].body) || got[i].timestamp <= got[i-1].timestamp || got[i].signature == got[i-1].signature {
 			t.Errorf("attempt %d: id %q, at %d after %d", i+1, got[i].id, got[i].timestamp, got[i-1].timestamp)
 		}
+	}
+}
+
+// Só o 204 diz que o aviso foi gravado.
+func TestOnlyNoContentConfirms(t *testing.T) {
+	s := start(t, 1)
+	s.mu.Lock()
+	s.answers = []int{200, 202}
+	s.mu.Unlock()
+	s.pay(t, s.create(t, 100), "a")
+	s.wait(t, 3)
+	time.Sleep(1500 * time.Millisecond)
+	if n := len(s.deliveries()); n != 3 {
+		t.Errorf("%d deliveries, want 3: two refused and the 204", n)
 	}
 }
