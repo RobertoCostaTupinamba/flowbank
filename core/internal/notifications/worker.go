@@ -52,8 +52,9 @@ var actionKinds = map[string]string{
 }
 
 var securityKinds = map[string]string{
-	"password_changed": "security_changed", "second_factor_replaced": "security_changed",
-	"second_factor_disabled": "security_changed", "limit_lowered": "limit_changed",
+	"password_changed": "security_changed", "second_factor_enabled": "security_changed",
+	"second_factor_replaced": "security_changed", "second_factor_disabled": "security_changed",
+	"limit_lowered": "limit_changed",
 }
 
 // Handle grava os avisos do evento. A repetição é reconhecida por (event_id, user_id), que não se repete.

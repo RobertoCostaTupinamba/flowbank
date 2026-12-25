@@ -294,7 +294,7 @@ func (w *world) security(action string, actor, subject any, details string) {
 
 func TestSecurity(t *testing.T) {
 	w := start(t)
-	for _, action := range []string{"password_changed", "second_factor_replaced", "second_factor_disabled"} {
+	for _, action := range []string{"password_changed", "second_factor_enabled", "second_factor_replaced", "second_factor_disabled"} {
 		w.security(action, w.ana.ID, w.ana.ID, "{}")
 		w.want("ana security_changed")
 		w.forget()
@@ -304,7 +304,7 @@ func TestSecurity(t *testing.T) {
 	w.forget()
 
 	for _, action := range []string{"login_succeeded", "login_failed", "second_factor_failed", "recovery_code_used",
-		"second_factor_enabled", "logout", "signed_up", "wallet_created", "customer_viewed"} {
+		"logout", "signed_up", "wallet_created", "customer_viewed"} {
 		w.security(action, w.adm.ID, w.ana.ID, "{}")
 	}
 	w.security("login_failed", nil, nil, "{}")
