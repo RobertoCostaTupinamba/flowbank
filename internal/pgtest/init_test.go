@@ -44,6 +44,7 @@ func TestFailedInitNeverBecomesReady(t *testing.T) {
 	for _, db := range databases {
 		for _, tc := range []struct {
 			name   string
+			only   string                        // o banco em que o caso existe; vazio: os dois
 			secret *testcontainers.ContainerFile // no lugar do segredo de db.broken; nil: ausente
 			extra  []testcontainers.ContainerFile
 			reason string
@@ -55,7 +56,16 @@ func TestFailedInitNeverBecomesReady(t *testing.T) {
 			{name: "failure after the first role", secret: new(password(db.broken)), reason: "already exists",
 				extra: []testcontainers.ContainerFile{{Reader: strings.NewReader("CREATE ROLE " + db.broken),
 					ContainerFilePath: "/docker-entrypoint-initdb.d/00.sql", FileMode: 0o444}}},
+			// O banco e os papéis já existem quando as permissões das travas falham: falta uma das funções.
+			{name: "failure in the last step", only: "core", secret: new(password(db.broken)), reason: "pg_try_advisory_lock(integer, integer) does not exist",
+				extra: []testcontainers.ContainerFile{{Reader: strings.NewReader(`\connect template1
+					SET allow_system_table_mods = on;
+					ALTER FUNCTION pg_try_advisory_lock(integer, integer) RENAME TO gone;`),
+					ContainerFilePath: "/docker-entrypoint-initdb.d/00.sql", FileMode: 0o444}}},
 		} {
+			if tc.only != "" && tc.only != db.name {
+				continue
+			}
 			t.Run(db.name+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				files := append(tc.extra, password("postgres"))

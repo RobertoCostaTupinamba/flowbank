@@ -67,7 +67,7 @@ func (p *Publisher) lead(ctx context.Context) error {
 	limited, cancel := context.WithTimeout(ctx, sqlTimeout)
 	defer cancel()
 	var leader bool
-	err = conn.QueryRow(limited, `SELECT pg_try_advisory_lock(hashtextextended('outbox publisher', 2))`).Scan(&leader)
+	err = conn.QueryRow(limited, `SELECT pg_try_advisory_lock(1, 0)`).Scan(&leader)
 	if err == nil && !leader {
 		return late(limited, conn.Conn())
 	}
@@ -92,7 +92,8 @@ func (p *Publisher) lead(ctx context.Context) error {
 	}
 }
 
-// late avisa quem está sem a trava de que o dono dela não publica. Qualquer papel do banco pode tomá-la.
+// late avisa quem está sem a trava de que o dono dela não publica. Só core_worker a usa: é outra réplica, que
+// pode estar presa ou só atrasada.
 func late(ctx context.Context, conn *pgx.Conn) error {
 	var found bool
 	err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT FROM outbox_events

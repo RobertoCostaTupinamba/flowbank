@@ -4,6 +4,9 @@ set -Eeuo pipefail
 
 database=flowbank
 roles=(core_owner core_api core_admin core_worker core_auditor) # o primeiro é o dono do banco
+# Conexões por papel, para que um serviço não ocupe o banco de todos. Somam 92 das 97 que o PostgreSQL deixa para
+# quem não é superusuário; as outras ficam para o dono. Cabem duas cópias de core-api e de core-worker.
+declare -A connections=([core_api]=42 [core_admin]=20 [core_worker]=20 [core_auditor]=10)
 
 sql() { psql -v ON_ERROR_STOP=1 --no-psqlrc --quiet --username "$POSTGRES_USER" --dbname postgres "$@"; }
 
@@ -29,15 +32,36 @@ unset password
 for role in "${roles[@]}"; do
   # O psql lê a senha do arquivo: ela não passa por argumento nem variável de ambiente.
   # Os SET impedem que o comando, com a senha, vá para o log do servidor.
-  ROLE=$role sql -v role="$role" <<'SQL'
+  ROLE=$role sql -v role="$role" -v connections="${connections[$role]:--1}" <<'SQL'
 SET log_statement = none;
 SET log_min_duration_statement = -1;
 SET log_min_error_statement = panic;
 \set password `cat "/run/secrets/db_$ROLE"`
-CREATE ROLE :"role" LOGIN PASSWORD :'password';
+CREATE ROLE :"role" LOGIN PASSWORD :'password' CONNECTION LIMIT :connections;
 SQL
 done
 
 sql -c "CREATE DATABASE $database OWNER ${roles[0]}"
+
+# As travas nomeadas valem para o banco inteiro, e o PostgreSQL deixa todos usarem.
+# Aqui, cada papel só recebe a que usa.
+# As de um bigint e as de dois integer nunca se encontram:
+# core_api não alcança a do publicador, que é do core_worker.
+# Só o superusuário muda funções do sistema; por isso não está na migração.
+sql --dbname "$database" <<'SQL'
+DO $$
+DECLARE f regprocedure;
+BEGIN
+  FOR f IN
+    SELECT oid FROM pg_proc
+    WHERE pronamespace = 'pg_catalog'::regnamespace AND proname LIKE '%advisory%'
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO core_owner', f);  -- migrações e gatilhos
+  END LOOP;
+END $$;
+GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint) TO core_api;                -- repetição da mesma chave
+GRANT EXECUTE ON FUNCTION pg_try_advisory_lock(integer, integer) TO core_worker;    -- um só publicador
+SQL
 
 mv "$PGDATA/PG_VERSION.incomplete" "$PGDATA/PG_VERSION"

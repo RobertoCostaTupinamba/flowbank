@@ -2,6 +2,7 @@ package messaging
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.opentelemetry.io/otel"
@@ -58,6 +61,7 @@ func (e environment) create(t *testing.T, n, conns int) {
 	for range conns {
 		c := e.pg.Connect(t, "core_api")
 		wg.Go(func() {
+			defer func() { _ = c.Close(context.Background()) }() // o papel tem limite de conexões
 			for range n / conns {
 				trace := fmt.Sprintf("%x", [16]byte(uuid.New()))
 				if _, err := c.Exec(t.Context(), `SELECT record_security_event('login_failed', NULL, NULL, '{}', $1)`, trace); err != nil {
@@ -396,9 +400,10 @@ func TestPublisherStuckIsLogged(t *testing.T) {
 	log := captureLog(t)
 	e := startAll(t)
 
-	thief := e.pg.Connect(t, "core_auditor")
-	if _, err := thief.Exec(t.Context(), `SELECT pg_advisory_lock(hashtextextended('outbox publisher', 2))`); err != nil {
-		t.Fatal(err)
+	thief := e.pg.Connect(t, "core_worker") // outra réplica, presa: nenhum outro papel alcança a trava
+	var taken bool
+	if err := thief.QueryRow(t.Context(), `SELECT pg_try_advisory_lock(1, 0)`).Scan(&taken); err != nil || !taken {
+		t.Fatalf("lock taken = %v, %v", taken, err)
 	}
 	e.create(t, 1, 1)
 	defer e.replica(t)()
@@ -425,7 +430,11 @@ func TestPublisherStuckIsLogged(t *testing.T) {
 	}
 
 	// O nats.go recusa o que passa de max_payload. Pular criaria uma lacuna: a fila para e o log diz por quê.
+	// O banco não a deixa entrar: só o dono consegue tirar a regra.
 	var id string
+	if _, err := e.owner.Exec(t.Context(), `ALTER TABLE outbox_events DROP CONSTRAINT outbox_events_data_check`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.owner.Exec(t.Context(), `SELECT record_security_event('login_failed', NULL, NULL, jsonb_build_object('x', repeat('x', 1100000)), NULL)`); err != nil {
 		t.Fatal(err)
 	}
@@ -435,6 +444,81 @@ func TestPublisherStuckIsLogged(t *testing.T) {
 	eventually(t, 10*time.Second, "refusal", func() bool {
 		return log.lines("level=WARN", id, "core.security.recorded.v1", " 1100", "maximum payload") == 1
 	})
+}
+
+// O que o banco aceita, o broker tem de aceitar: um evento que não sai para a fila de todos.
+func TestEverythingStoredCanLeave(t *testing.T) {
+	e := startAll(t)
+	risk := dial(t, "risk")
+	defer e.replica(t)()
+
+	var rule string
+	if err := e.owner.QueryRow(t.Context(), `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'outbox_events_data_check'`).Scan(&rule); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rule, "<= 16384)") || risk.MaxPayload() != 1<<20 {
+		t.Errorf("the database has %s and the broker takes %d bytes: when one changes, check that 6 times the first still fits in the second, and change both here",
+			rule, risk.MaxPayload())
+	}
+
+	// O mesmo número em bigint, 1<<32, e a trava antiga do publicador: o que core_api alcança é outra família.
+	holder, err := e.pg.Connect(t, "core_api").Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holder.Exec(t.Context(), `SELECT pg_advisory_xact_lock(k) FROM unnest(ARRAY[0, 1, 4294967296, hashtextextended('outbox publisher', 2)]) k`); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.count(t, `SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE l.locktype = 'advisory' AND a.usename = 'core_api'`); got != 4 {
+		t.Fatalf("core_api holds %d locks, want 4", got)
+	}
+
+	const record = `SELECT record_security_event('login_failed', NULL, NULL, $1::jsonb, NULL)`
+	api := e.pg.Connect(t, "core_api")
+	details := func(text string) string { return `{"x": ` + text + `}` }
+	if _, err := api.Exec(t.Context(), record, details("0")); err != nil {
+		t.Fatal(err)
+	}
+	room := 16384 - e.count(t, `SELECT octet_length(data::text) - 1 FROM outbox_events`)
+	consumer, err := risk.js.Consumer(t.Context(), "CORE", "risk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive := func(what string) (m jetstream.Msg, got messages.Event) {
+		m, err := consumer.Next(jetstream.FetchMaxWait(10 * time.Second))
+		if err != nil {
+			t.Fatalf("%s did not leave: %v", what, err)
+		}
+		if err := errors.Join(json.Unmarshal(m.Data(), &got), m.Ack()); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		return m, got
+	}
+	receive("the first event")
+	lists := func(inside int) string {
+		return strings.Repeat("[", room/2) + strings.Repeat("1", inside) + strings.Repeat("]", room/2)
+	}
+	for what, text := range map[string]struct{ largest, above string }{
+		"text that grows six times": {`"` + strings.Repeat("<", room-2) + `"`, `"` + strings.Repeat("<", room-1) + `"`},
+		"nested lists":              {lists(room % 2), lists(room%2 + 1)},
+	} {
+		var refused *pgconn.PgError
+		if _, err := api.Exec(t.Context(), record, details(text.above)); !errors.As(err, &refused) || refused.Code != "23514" {
+			t.Errorf("%s: got %v one byte above the limit, want a refusal", what, err)
+		}
+		if _, err := api.Exec(t.Context(), record, details(text.largest)); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		m, event := receive(what)
+		var got, want struct{ Details any }
+		if err := errors.Join(json.Unmarshal(event.Data, &got), json.Unmarshal([]byte(`{"details": `+details(text.largest)+`}`), &want)); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s arrived changed", what)
+		}
+		t.Logf("%s: %d bytes in the broker", what, len(m.Data()))
+	}
 }
 
 // Com a fila parada, cada motivo volta ao log uma vez por minuto, mesmo que dois se alternem.

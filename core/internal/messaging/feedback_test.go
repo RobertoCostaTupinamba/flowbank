@@ -140,13 +140,13 @@ func TestFeedback(t *testing.T) {
 	t.Run("dead again after a replay", func(t *testing.T) {
 		f := &Feedback{Pool: pool}
 		id := uuid.NewString()
-		open := `SELECT count(*) FROM dead_messages WHERE event_id = $1 AND replayed_at IS NULL`
-		for range 2 {
-			if err := f.Dead(t.Context(), id, []byte("x"), "why"); err != nil {
+		open := `SELECT count(*) FROM dead_messages WHERE event_id = $1 AND replayed_at IS NULL AND last_error = $2`
+		for _, reason := range []string{"first reason", "second reason"} {
+			if err := f.Dead(t.Context(), id, []byte("x"), reason); err != nil {
 				t.Fatal(err)
 			}
-			if got := e.count(t, open, id); got != 1 {
-				t.Fatalf("%d open rows, want 1", got)
+			if got := e.count(t, open, id, reason); got != 1 {
+				t.Fatalf("%d open rows with the %s, want 1", got, reason)
 			}
 			if _, err := pool.Exec(t.Context(), `UPDATE dead_messages SET replayed_at = now() WHERE event_id = $1`, id); err != nil {
 				t.Fatal(err)

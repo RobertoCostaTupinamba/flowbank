@@ -46,7 +46,7 @@ func (f *Feedback) Handle(ctx context.Context, e messages.Event) error {
 
 // Dead guarda a mensagem em dead_messages. A coluna event_id só aceita uuid: o de uma mensagem ilegível é
 // calculado da posição e do conteúdo, para que a repetição seja a mesma linha e outra mensagem, não. A que morre de
-// novo depois de reprocessada volta a ficar em aberto, com o motivo da primeira vez.
+// novo depois de reprocessada volta a ficar em aberto, com a causa nova.
 func (f *Feedback) Dead(ctx context.Context, eventID string, raw []byte, lastErr string) error {
 	id, err := uuid.Parse(eventID)
 	if err != nil {
@@ -58,7 +58,7 @@ func (f *Feedback) Dead(ctx context.Context, eventID string, raw []byte, lastErr
 	}
 	return db.InTx(ctx, f.Pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO dead_messages (event_id, consumer, payload, last_error) VALUES ($1, $2, $3, $4)
-			ON CONFLICT (event_id, consumer) DO UPDATE SET replayed_at = NULL`, id, feedbackReader, payload, lastErr)
+			ON CONFLICT (event_id, consumer) DO UPDATE SET replayed_at = NULL, last_error = EXCLUDED.last_error`, id, feedbackReader, payload, lastErr)
 		return err
 	})
 }

@@ -219,13 +219,16 @@ CREATE TABLE outbox_events (
   id           uuid PRIMARY KEY DEFAULT uuidv7(),
   seq          bigint UNIQUE,  -- sem lacunas; atribuído na publicação, por um só publicador
   type         text NOT NULL,
-  data         jsonb NOT NULL,
-  trace_id     text,
+  -- No texto, que é o que sai: um número curto aqui pode ter mil vezes mais algarismos lá. 16 KiB também limitam os
+  -- níveis de aninhamento, que o Go recusa acima de 10.000. Um evento que não sai para a fila de todos.
+  data         jsonb NOT NULL CHECK (octet_length(data::text) <= 16384),
+  trace_id     text CHECK (trace_id ~ '^[0-9a-f]{32}$'),
   occurred_at  timestamptz NOT NULL DEFAULT clock_timestamp(),
   published_at timestamptz
 );
 CREATE INDEX outbox_subject ON outbox_events ((data->>'id'));
 CREATE INDEX outbox_unpublished ON outbox_events (seq) WHERE published_at IS NULL;
+CREATE INDEX outbox_unnumbered ON outbox_events (id) WHERE seq IS NULL;  -- numerar custa o mesmo com qualquer fila
 
 -- Webhook recebido: gravado antes de responder ao provedor, processado depois.
 CREATE TABLE webhook_inbox (
@@ -257,9 +260,9 @@ CREATE INDEX notifications_user ON notifications (user_id, id DESC);
 
 CREATE TABLE risk_alerts (
   id              uuid PRIMARY KEY,  -- vem do serviço risk; repetido não duplica
-  rule            text NOT NULL,
+  rule            text NOT NULL CHECK (length(rule) BETWEEN 1 AND 50),
   subject_user_id uuid NOT NULL REFERENCES users,
-  transaction_ids uuid[] NOT NULL DEFAULT '{}',
+  transaction_ids uuid[] NOT NULL DEFAULT '{}' CHECK (cardinality(transaction_ids) <= 100),  -- com folga no limite do evento de conclusão
   detected_at     timestamptz NOT NULL,
   status          text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed', 'confirmed')),
   resolved_by     uuid REFERENCES users,
@@ -758,7 +761,7 @@ GRANT SELECT ON accounts, deposits, transactions, ledger_entries, daily_usage, r
                 risk_alerts, audit_checkpoints, dead_messages, reconciliation_runs, reconciliation_findings, auth_counters, sessions TO core_worker;
 GRANT UPDATE (status, provider_charge_id, payment_url, provider_amount_cents, attempts, next_check_at, updated_at) ON deposits TO core_worker;
 GRANT UPDATE (status, decided_at) ON reversal_requests, admin_actions TO core_worker;  -- só para vencer, e os gatilhos conferem
-GRANT UPDATE (replayed_at) ON dead_messages TO core_worker;
+GRANT UPDATE (replayed_at, last_error) ON dead_messages TO core_worker;  -- se morre de novo, vale a causa nova
 GRANT UPDATE (seq, published_at) ON outbox_events TO core_worker;
 GRANT INSERT (webhook_id, body, signed_at, signature) ON webhook_inbox TO core_worker;
 GRANT UPDATE (status, attempts, next_attempt_at, last_error) ON webhook_inbox TO core_worker;
