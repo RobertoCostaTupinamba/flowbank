@@ -1,7 +1,7 @@
-import { focusRing, ProblemAlert, Question, TextField } from '@flowbank/shared/components'
+import { Card, focusRing, ProblemAlert, Question, TextField } from '@flowbank/shared/components'
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { api } from '../../api'
 import { fieldsOf } from './problems'
 import { useAttempt } from './useAttempt'
@@ -9,6 +9,12 @@ import { useAttempt } from './useAttempt'
 export function LoginScreen() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { state } = useLocation()
+  // Só desta chegada: sai do histórico, para não reaparecer com o botão Voltar depois de entrar.
+  const [expired] = useState(state === 'expired')
+  useEffect(() => {
+    if (expired) void navigate('/entrar', { replace: true })
+  }, [expired, navigate])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const login = useAttempt({
@@ -26,6 +32,9 @@ export function LoginScreen() {
       <title>Entrar · FlowBank</title>
       <Question title="Entrar" submitLabel="Entrar" busy={login.isPending} onSubmit={() => login.mutate()}>
         <ProblemAlert problem={login.error} />
+        {expired && !login.error && (
+          <Card role="alert">Sua sessão terminou: passou do tempo ou foi encerrada em outro aparelho. Entre de novo para continuar.</Card>
+        )}
         <TextField
           label="E-mail"
           type="email"

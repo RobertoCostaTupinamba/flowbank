@@ -56,6 +56,7 @@ describe('sem interação', () => {
     expect(since(4 * MINUTE).length).toBeGreaterThan(5)
     await pass(35 * MINUTE)
     expect(title()).toBe('Entrar')
+    expect(screen.getByRole('alert').textContent).toMatch(/Sua sessão terminou/)
     // Só a conferência do fim, que pergunta duas vezes, e já com a sessão vencida.
     expect(since(5 * MINUTE + 100).map(({ path, status }) => [path, status])).toEqual([
       ['/me', 401],

@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { useBlocker, useNavigate } from 'react-router'
 import { api } from '../../api'
 import { meQuery } from '../../queries'
-import { codeOf, fieldsOf } from '../auth/problems'
+import { codeOf, fieldsOf, wrongPassword } from '../auth/problems'
 import { useAttempt } from '../auth/useAttempt'
 import { QrCode } from './QrCode'
 
@@ -133,7 +133,7 @@ export function SecondFactorScreen() {
     <>
       {title}
       <Question title="Segundo fator" busy={start.isPending || !me} onSubmit={() => start.mutate()} onBack={() => void navigate('/seguranca')}>
-        <ProblemAlert problem={start.error} />
+        <ProblemAlert problem={wrongPassword(start.error)} />
         {replacing ? (
           <Card>
             Para trocar de aparelho ou gerar novos códigos, informe a senha e um código. <b>O código é gasto ao começar, mesmo que a troca não termine.</b>{' '}

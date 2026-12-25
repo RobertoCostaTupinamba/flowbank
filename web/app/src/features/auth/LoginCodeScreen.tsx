@@ -29,7 +29,7 @@ export function LoginCodeScreen() {
     },
     onError: (error) => {
       // A sessão pela metade acabou: recomeça pela senha.
-      if (codeOf(error) === 'unauthenticated') return navigate('/entrar', { replace: true })
+      if (codeOf(error) === 'unauthenticated') return navigate('/entrar', { replace: true, state: 'expired' })
     },
   })
   return (

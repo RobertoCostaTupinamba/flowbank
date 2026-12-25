@@ -526,3 +526,110 @@ describe('401 que não prova o fim da sessão', () => {
     expect(seen).not.toContain(true)
   })
 })
+
+describe('por que a tela "Entrar" apareceu', () => {
+  const NOTICE = 'Sua sessão terminou: passou do tempo ou foi encerrada em outro aparelho. Entre de novo para continuar.'
+  const notice = () => screen.queryByRole('alert')?.textContent
+  const expire = () => server.use(problem('get', '/wallets', 401, 'unauthenticated'), problem('get', '/me', 401, 'unauthenticated'))
+  async function expired() {
+    const app = await home()
+    expire()
+    await act(() => app.client.refetchQueries({ queryKey: ['wallets'] }))
+    await h1('Entrar')
+    return app
+  }
+  async function login({ user }: Pick<ReturnType<typeof open>, 'user'>) {
+    await user.type(screen.getByLabelText('E-mail'), 'ana@exemplo.test')
+    await user.type(screen.getByLabelText('Senha'), 'uma senha comprida')
+    await user.click(screen.getByRole('button', { name: 'Entrar' }))
+  }
+
+  it('a sessão acabou com a tela aberta: diz, sem nada da pessoa', async () => {
+    await expired()
+    expect(notice()).toBe(NOTICE)
+    expect(visible()).not.toMatch(ANA)
+  })
+
+  it('a mensagem dá lugar ao erro do login, e não volta com o botão Voltar depois de entrar', async () => {
+    const app = await expired()
+    server.use(problem('post', '/sessions', 401, 'invalid_credentials', { once: true }))
+    await login(app)
+    await waitFor(() => expect(notice()).toBe('Mensagem de invalid_credentials.'))
+    server.resetHandlers()
+    await app.user.clear(screen.getByLabelText('E-mail'))
+    await login(app)
+    await h1('Visão geral')
+    await act(() => app.router.navigate(-1))
+    await h1('Entrar')
+    expect(notice()).toBeUndefined()
+  })
+
+  it('a pessoa volta depois, com a sessão já vencida: diz', async () => {
+    localStorage.setItem('flowbank.user', me.id)
+    expire()
+    open('/')
+    await h1('Entrar')
+    expect(notice()).toBe(NOTICE)
+  })
+
+  it('a outra aba, que recarrega quando a sessão acaba nesta, também diz', async () => {
+    const { unmount } = await expired()
+    unmount()
+    open('/')
+    await h1('Entrar')
+    expect(notice()).toBe(NOTICE)
+  })
+
+  it.each(['/entrar', '/'])('quem abre %s sem ter entrado não vê', async (path) => {
+    expire()
+    open(path)
+    await h1('Entrar')
+    await pause()
+    expect(notice()).toBeUndefined()
+  })
+
+  it.each(['viva', 'já vencida'])('quem tocou em "Sair" com a sessão %s não vê, nem a outra aba', async (state) => {
+    const { user, unmount } = await home()
+    if (state === 'já vencida') server.use(problem('delete', '/sessions/current', 401, 'unauthenticated'))
+    expire()
+    await user.click(screen.getByRole('button', { name: 'Sair' }))
+    await h1('Entrar')
+    await pause()
+    expect(notice()).toBeUndefined()
+    unmount()
+    open('/')
+    await h1('Entrar')
+    expect(notice()).toBeUndefined()
+  })
+
+  it('"Sair" com a sessão já vencida não mostra, mesmo que a conferência da tela termine antes da do botão', async () => {
+    const { user } = await home()
+    let checks = 0
+    server.use(
+      problem('delete', '/sessions/current', 401, 'unauthenticated'),
+      // Cada um pergunta duas vezes, e o botão começa: a segunda pergunta dele é a terceira.
+      http.get('*/v1/me', async () => {
+        if (++checks === 3) await delay(200)
+        return unauthenticated()
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Sair' }))
+    await h1('Entrar')
+    expect(checks).toBe(4)
+    expect(notice()).toBeUndefined()
+  })
+
+  it('uma sessão que acabou antes não explica a saída de agora', async () => {
+    const app = await expired()
+    server.resetHandlers()
+    await login(app)
+    await screen.findByText(/Bruno Fictício/)
+    await app.user.click(screen.getByRole('button', { name: 'Sair' }))
+    await h1('Entrar')
+    app.unmount()
+    expire()
+    open('/')
+    await h1('Entrar')
+    expect(notice()).toBeUndefined()
+  })
+})

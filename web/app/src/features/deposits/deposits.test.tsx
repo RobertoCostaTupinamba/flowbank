@@ -89,6 +89,9 @@ describe('novo depósito', () => {
     await wait(10)
     expect(heading('Depósito recusado')).toBeTruthy()
     expect(screen.getByRole('alert').textContent).toContain(title)
+    expect(screen.queryAllByText('O limite se renova à meia-noite, no horário de Brasília.')).toHaveLength(code.includes('limit') ? 1 : 0)
+    // O que resta na tela inicial é o de transferências.
+    expect(screen.queryByText(/ainda restam/)).toBeNull()
     expect(listPending(me.id)).toEqual([])
   })
 

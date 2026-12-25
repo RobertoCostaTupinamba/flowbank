@@ -67,8 +67,13 @@ describe('trocar a senha', () => {
     expect((await within(dialog).findByRole('alert')).textContent).toContain(`Mensagem de ${code}.`)
   })
 
+  it('senha errada diz só isso: a tela não pede e-mail', async () => {
+    server.use(problem('put', '/me/password', 401, 'invalid_credentials'))
+    await change()
+    expect(await alertText()).toBe('Senha incorreta.')
+  })
+
   it.each([
-    [401, 'invalid_credentials'],
     [422, 'validation_failed'],
     [429, 'rate_limited'],
     [403, 'cross_origin'],
@@ -178,7 +183,16 @@ describe('segundo fator', () => {
   })
 
   it.each([
-    [401, 'invalid_credentials'],
+    ['ligar', undefined],
+    ['trocar', 'ABCD-EFGH'],
+  ])('%s com a senha errada diz só isso: a tela não pede e-mail', async (_name, code) => {
+    if (code) enabled()
+    server.use(problem('post', '/me/second-factor', 401, 'invalid_credentials'))
+    await start(code)
+    expect(await alertText()).toBe('Senha incorreta.')
+  })
+
+  it.each([
     [401, 'invalid_code'],
     [422, 'validation_failed'],
     [429, 'rate_limited'],
