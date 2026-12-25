@@ -16,6 +16,7 @@ import (
 	"flowbank/internal/natstest"
 	"flowbank/pkg/messages"
 	"flowbank/pkg/platform/bus"
+	"flowbank/pkg/platform/secrets"
 )
 
 // Broker é o NATS com os fluxos, os leitores e as contas de produção. De natstest.Server vêm Addr, para pôr um
@@ -23,10 +24,15 @@ import (
 //
 // Para perder os eventos: Wipe, Setup e o republish do serviço.
 //
-// Para trocar a ordem em um leitor com 64 entregas ao mesmo tempo: ligue a primeira cópia dele por um Proxy, com
-// NATS_URL. Quando Reader mostrar NumWaiting 1, chame Hold e publique o primeiro evento. Quando mostrar
-// NumAckPending 1, ligue a segunda cópia direto no broker, que recebe os seguintes, e só então chame Release. Se
-// demorar mais que RETRY_BASE, o broker entrega o primeiro também à segunda cópia.
+// Para trocar a ordem em um leitor com 64 entregas ao mesmo tempo:
+//
+//  1. Antes de NATS, t.Setenv("RETRY_BASE", "30s"). Passado esse tempo, o broker entrega o primeiro também à segunda
+//     cópia, e em uma máquina lenta os 2 s normais não bastam.
+//  2. Ligue a primeira cópia do leitor por um Proxy, com NATS_URL. Quando Reader mostrar NumWaiting 1, chame Hold e
+//     publique o primeiro evento.
+//  3. Quando Reader mostrar NumAckPending 1, ligue a segunda cópia direto no broker. Ela recebe os seguintes.
+//  4. Chame Release menos de 10 s depois de Hold: a primeira cópia recebe o primeiro evento. Passado esse tempo sem
+//     notícia do broker, ela desiste da espera, e o evento só volta depois de RETRY_BASE.
 type Broker struct {
 	*natstest.Server
 	services map[string]jetstream.JetStream
@@ -189,5 +195,22 @@ func AddSecrets(t *testing.T, files map[string][]byte) (dir string) {
 		}
 	}
 	t.Setenv("SECRETS_DIR", dir)
+	return dir
+}
+
+// OnlySecrets copia de SECRETS_DIR só os segredos pedidos para uma pasta nova, sem mudar SECRETS_DIR. Passe-a a Start
+// como "SECRETS_DIR="+dir, com o que servicos.md dá ao processo: assim, ler o segredo de outro falha como no Compose.
+func OnlySecrets(t *testing.T, names ...string) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	for _, name := range names {
+		content, err := secrets.Read(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return dir
 }

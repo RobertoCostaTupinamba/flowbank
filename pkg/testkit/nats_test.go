@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -109,6 +111,24 @@ func TestSecretsOfAllServersTogether(t *testing.T) {
 	eventually(t, "connection to NATS", nc.IsConnected)
 }
 
+func TestOnlySecrets(t *testing.T) {
+	all := testkit.AddSecrets(t, map[string][]byte{"ca.crt": []byte("a"), "db_core_api": []byte("b"), "db_core_owner": []byte("c")})
+	dir := testkit.OnlySecrets(t, "ca.crt", "db_core_api")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || entries[0].Name() != "ca.crt" || entries[1].Name() != "db_core_api" {
+		t.Errorf("got %v", entries)
+	}
+	if content, err := os.ReadFile(filepath.Join(dir, "db_core_api")); err != nil || string(content) != "b" {
+		t.Errorf("db_core_api has %q, %v", content, err)
+	}
+	if os.Getenv("SECRETS_DIR") != all { // o teste continua com todos
+		t.Error("SECRETS_DIR changed")
+	}
+}
+
 func TestPublishAgainPassesTheFilter(t *testing.T) {
 	b := testkit.NATS(t)
 	var risk inbox
@@ -139,6 +159,7 @@ func TestAuditReceivesTheChosenOrder(t *testing.T) {
 }
 
 func TestHoldingTheFirstChangesTheOrder(t *testing.T) {
+	t.Setenv("RETRY_BASE", "30s") // com os 2 s normais, uma máquina lenta receberia o primeiro duas vezes
 	b := testkit.NATS(t)
 	var risk inbox
 	direct := "tls://" + b.Addr()
