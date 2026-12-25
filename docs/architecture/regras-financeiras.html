@@ -528,7 +528,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p><strong>Comparação do pedido.</strong> <code>request_hash</code> é o SHA-256 dos campos já validados, com <code>\n</code> entre eles: <code>transfer</code>, origem, destino, valor, descrição (vazia se nula); <code>deposit</code>, carteira, valor; ou <code>reversal</code>, id da original, motivo. UUIDs em minúsculas.</p>
 <p>Nas aprovações não há chave: aprovar duas vezes já dá 409, e a tela mostra a decisão registrada.</p>
 <h3 id="regra-para-o-frontend">Regra para o frontend</h3>
-<p><strong>Guardar.</strong> A chave nasce quando a pessoa confirma a operação. Antes de enviar, o frontend grava em <code>localStorage</code>, em uma lista separada por id de usuário: chave, rota, corpo e hora do último envio. Pode haver várias pendências, cada uma com a sua chave. O botão fica desabilitado até o resultado.</p>
+<p><strong>Guardar.</strong> A chave nasce quando a pessoa confirma a operação. Antes de enviar, o frontend grava em <code>localStorage</code> uma entrada por operação, com o id do usuário e a chave no nome: chave, rota, corpo, hora e identificação do último envio. Pode haver várias pendências, cada uma com a sua chave. O botão fica desabilitado até o resultado.</p>
 <div class="table"><table>
 <thead>
 <tr>
