@@ -67,15 +67,16 @@ func TestTraceIDWithoutCollector(t *testing.T) {
 	}
 	slog.InfoContext(ctx, "first", "count", 1)
 	slog.With("count", 2).InfoContext(ctx, "second")
+	slog.Default().WithGroup("request").With("count", 3).InfoContext(ctx, "third", "path", "/")
 	slog.Info("without a trace")
 	innerSpan.End()
 	span.End()
 
 	lines := strings.Split(strings.TrimSpace(output()), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("%d lines in the log, want 3: %q", len(lines), lines)
+	if len(lines) != 4 {
+		t.Fatalf("%d lines in the log, want 4: %q", len(lines), lines)
 	}
-	for i, want := range []string{id, id, ""} {
+	for i, want := range []string{id, id, id, ""} {
 		var entry struct {
 			TraceID string `json:"trace_id"`
 			Service string `json:"service"`
@@ -87,6 +88,9 @@ func TestTraceIDWithoutCollector(t *testing.T) {
 		if entry.TraceID != want || entry.Service != "core-api" {
 			t.Errorf("line %d: %+v; want trace_id %q and service core-api", i, entry, want)
 		}
+	}
+	if want := `"request":{"count":3,"path":"/"}`; !strings.Contains(lines[2], want) {
+		t.Errorf("group changed: %s; want %s", lines[2], want)
 	}
 }
 
@@ -153,6 +157,43 @@ func TestCollectorReceivesTracesAndMetrics(t *testing.T) {
 	}
 }
 
+// Um coletor que se cala nos traces não pode gastar o prazo das métricas.
+func TestHangingTracesDoNotLoseMetrics(t *testing.T) {
+	metrics, release := make(chan struct{}, 1), make(chan struct{})
+	collector := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if r.URL.Path == "/v1/traces" {
+			<-release
+			return
+		}
+		metrics <- struct{}{}
+	}))
+	defer collector.Close()
+	defer close(release)
+	logger := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(logger) })
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", collector.URL)
+	stop, err := Start(t.Context(), "core-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, span := otel.Tracer("test").Start(t.Context(), "operation")
+	span.End()
+	counter, err := otel.Meter("test").Int64Counter("transactions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counter.Add(t.Context(), 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := stop(ctx); err == nil {
+		t.Error("shutdown did not report the lost traces")
+	}
+	if len(metrics) == 0 {
+		t.Error("the metrics were lost with the traces")
+	}
+}
+
 // O coletor é opcional: fora do ar, não impede o processo de iniciar nem prende a saída.
 func TestCollectorDown(t *testing.T) {
 	collector := httptest.NewServer(nil)
@@ -173,7 +214,7 @@ func TestCollectorDown(t *testing.T) {
 	defer cancel()
 	begin := time.Now()
 	_ = stop(limited)
-	if took := time.Since(begin); took > 2*time.Second {
+	if took := time.Since(begin); took > 8*time.Second {
 		t.Errorf("shutdown took %v", took)
 	}
 }

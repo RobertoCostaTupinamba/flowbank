@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"sync"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
@@ -21,9 +22,10 @@ import (
 )
 
 // Start prepara a telemetria global e faz do log JSON, na saída padrão, o slog.Default do processo. Sem
-// OTEL_EXPORTER_OTLP_ENDPOINT, nada é enviado, mas os traces continuam tendo id. shutdown envia o que resta.
+// OTEL_EXPORTER_OTLP_ENDPOINT, nada é enviado, mas os traces continuam tendo id. shutdown envia o que resta;
+// quem chama dá um prazo ao contexto, senão um coletor calado prende a saída.
 func Start(ctx context.Context, service string) (shutdown func(context.Context) error, err error) {
-	slog.SetDefault(slog.New(handler{slog.NewJSONHandler(os.Stdout, nil)}).With("service", service))
+	slog.SetDefault(slog.New(newHandler(slog.NewJSONHandler(os.Stdout, nil))).With("service", service))
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { slog.Warn("falha na telemetria", "error", err) }))
 
 	res := resource.NewSchemaless(semconv.ServiceName(service))
@@ -46,7 +48,13 @@ func Start(ctx context.Context, service string) (shutdown func(context.Context) 
 	otel.SetMeterProvider(meterProvider)
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 	return func(ctx context.Context) error {
-		return errors.Join(tracerProvider.Shutdown(ctx), meterProvider.Shutdown(ctx))
+		// Juntos, para que um não gaste o prazo do outro.
+		var traceErr, metricErr error
+		var wg sync.WaitGroup
+		wg.Go(func() { traceErr = tracerProvider.Shutdown(ctx) })
+		wg.Go(func() { metricErr = meterProvider.Shutdown(ctx) })
+		wg.Wait()
+		return errors.Join(traceErr, metricErr)
 	}, nil
 }
 
@@ -62,16 +70,27 @@ func TraceID(ctx context.Context) string {
 }
 
 // handler acrescenta o trace_id quando há um trace. Um sorteado no log apontaria para nada.
-type handler struct{ slog.Handler }
+type handler struct {
+	slog.Handler
+	// withRoot refaz o mesmo Handler com mais um atributo na raiz, mesmo depois de WithGroup.
+	withRoot func(slog.Attr) slog.Handler
+}
+
+func newHandler(h slog.Handler) handler {
+	return handler{h, func(a slog.Attr) slog.Handler { return h.WithAttrs([]slog.Attr{a}) }}
+}
 
 func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	if span := trace.SpanContextFromContext(ctx); span.HasTraceID() {
-		r.AddAttrs(slog.String("trace_id", span.TraceID().String()))
+		return h.withRoot(slog.String("trace_id", span.TraceID().String())).Handle(ctx, r)
 	}
 	return h.Handler.Handle(ctx, r)
 }
 
 func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return handler{h.Handler.WithAttrs(attrs)}
+	return handler{h.Handler.WithAttrs(attrs), func(a slog.Attr) slog.Handler { return h.withRoot(a).WithAttrs(attrs) }}
 }
-func (h handler) WithGroup(name string) slog.Handler { return handler{h.Handler.WithGroup(name)} }
+
+func (h handler) WithGroup(name string) slog.Handler {
+	return handler{h.Handler.WithGroup(name), func(a slog.Attr) slog.Handler { return h.withRoot(a).WithGroup(name) }}
+}
