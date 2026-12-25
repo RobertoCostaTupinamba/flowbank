@@ -73,6 +73,25 @@ func TestSituations(t *testing.T) {
 			w.want(t, id, "credited", 1, 1500)
 		})
 	}
+	// Sem pagamento, a primeira das duas fica: a segunda seria outro evento para a auditoria e outro aviso à pessoa.
+	for first, late := range map[providerclient.ChargeStatus]providerclient.ChargeStatus{"declined": "expired", "expired": "declined"} {
+		t.Run(string(late)+" after "+string(first), func(t *testing.T) {
+			id := w.charged(t, w.person(t), 1500)
+			events := func() string {
+				return w.text(t, "SELECT count(*)::text FROM outbox_events WHERE type = 'core.deposit.changed.v1' AND data->>'id' = $1", id.String())
+			}
+			w.send(t, settled(t, id, first))
+			w.until(t, id, string(first))
+			before := events()
+			webhook := settled(t, id, late)
+			w.send(t, webhook)
+			w.treated(t, webhook, "processed")
+			w.want(t, id, string(first), 0, 0)
+			if after := events(); before != "3" || after != before { // pedido, cobrança e a primeira situação
+				t.Errorf("events went from %s to %s, want 3 and no new one", before, after)
+			}
+		})
+	}
 	t.Run("webhook before the charge is stored", func(t *testing.T) {
 		w.provider.Silence() // cria a cobrança e não conta
 		defer w.provider.Answer()
