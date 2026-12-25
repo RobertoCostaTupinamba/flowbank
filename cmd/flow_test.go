@@ -26,9 +26,11 @@ const extra = `,"role":"admin","status":"closed","initiated_by":"00000000-0000-0
 
 // flow é o FlowBank no ar para três pessoas, com o que cada carteira deveria ter, calculado aqui.
 type flow struct {
+	*world
 	api      string
 	owner    *pgx.Conn
 	contract *openapi3.T
+	later    map[string]bool // operações do contrato que são da etapa 2
 	people   []*customer
 	want     map[uuid.UUID]int64 // por carteira
 	credited int64
@@ -67,6 +69,9 @@ type reply struct {
 	ReadAt        *time.Time `json:"read_at"`
 	Unread        int        `json:"unread_count"`
 	Items         []reply    `json:"items"`
+	Stage         string     `json:"stage"`
+	Secret        string     `json:"secret"`
+	RecoveryCodes []string   `json:"recovery_codes"`
 }
 
 func (f *flow) call(t *testing.T, c *customer, method, path, key, body string) (r reply) {
@@ -264,11 +269,85 @@ func startFlow(t *testing.T) *flow {
 	w.ready(t, "https://"+webhooks+"/readyz")
 	w.ready(t, "http://"+api.addr+"/readyz")
 
-	contract, err := openapi3.NewLoader().LoadFromFile("../api/app.openapi.yaml")
+	return &flow{world: w, api: "http://" + api.addr, owner: w.core.Connect(t, "core_owner"), contract: contract(t, "app"), later: laterForCustomers, want: map[uuid.UUID]int64{}}
+}
+
+func contract(t *testing.T, audience string) *openapi3.T {
+	t.Helper()
+	c, err := openapi3.NewLoader().LoadFromFile("../api/" + audience + ".openapi.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &flow{api: "http://" + api.addr, owner: w.core.Connect(t, "core_owner"), contract: contract, want: map[uuid.UUID]int64{}}
+	return c
+}
+
+func code(code string) string { return fmt.Sprintf(`{"code":%q}`, code) }
+
+// login entra só com a senha e confere em que etapa a sessão ficou.
+func (f *flow) login(t *testing.T, c *customer, stage string) {
+	t.Helper()
+	r := f.must(t, http.StatusOK, c, http.MethodPost, "/v1/sessions", "",
+		fmt.Sprintf(`{"email":"%s@example.com","password":"uma senha bem longa"%s}`, strings.ToLower(c.name), extra))
+	if r.Stage != stage {
+		t.Fatalf("%s: got %s, want the stage %s", c.name, r.raw, stage)
+	}
+}
+
+// secondFactor liga o segundo fator, entra com ele e, acima de R$ 1.000,00 no dia, só envia depois do código. Regra 11.
+func (f *flow) secondFactor(t *testing.T, c *customer, from, to uuid.UUID) {
+	const part = 60_000 // uma parte fica abaixo de R$ 1.000,00; duas passam
+	second := uuid.NewString()
+	refused := func(why string) {
+		t.Helper()
+		if r := f.must(t, http.StatusForbidden, c, http.MethodPost, "/v1/transfers", second, order(from, to, part)); r.Code != why {
+			t.Fatalf("got %s, want %s", r.raw, why)
+		}
+	}
+	f.transfer(t, c, uuid.NewString(), from, to, part)
+	refused("second_factor_required")
+
+	phone := newDevice(t, f.must(t, http.StatusOK, c, http.MethodPost, "/v1/me/second-factor", "", `{"password":"uma senha bem longa"}`).Secret)
+	recovery := f.must(t, http.StatusOK, c, http.MethodPost, "/v1/me/second-factor/confirm", "", code(phone.code(t))).RecoveryCodes
+	refused("second_factor_too_new")
+	// Simulado: as 24 horas de espera.
+	if tag, err := f.owner.Exec(t.Context(), "UPDATE second_factors SET confirmed_at = confirmed_at - interval '24 hours' WHERE user_id = $1", c.id); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("second factor of %s: %v, %v", c.name, tag, err)
+	}
+
+	leave := func() { f.must(t, http.StatusNoContent, c, http.MethodDelete, "/v1/sessions/current", "", "") }
+	leave()
+	f.login(t, c, "second_factor")
+	f.must(t, http.StatusUnauthorized, c, http.MethodGet, "/v1/wallets", "", "") // só a senha não basta
+	f.must(t, http.StatusOK, c, http.MethodPost, "/v1/sessions/current/second-factor", "", code(phone.code(t)))
+	f.must(t, http.StatusOK, c, http.MethodGet, "/v1/wallets", "", "")
+	leave()
+	// Quem entra com um código de recuperação não provou que tem o aparelho: enviar ainda pede o código.
+	f.login(t, c, "second_factor")
+	f.must(t, http.StatusOK, c, http.MethodPost, "/v1/sessions/current/second-factor", "", code(recovery[0]))
+	refused("step_up_required")
+	f.must(t, http.StatusOK, c, http.MethodPost, "/v1/sessions/current/step-up", "", code(phone.code(t)))
+	f.transfer(t, c, second, from, to, part)
+
+	f.must(t, http.StatusNoContent, c, http.MethodDelete, "/v1/me/second-factor", "", "")
+	leave()
+	f.login(t, c, "full")
+}
+
+// administrator cria o administrador pela CLI, entra com o segundo fator e chama todas as operações do contrato dele.
+func (f *flow) administrator(t *testing.T) {
+	const name = "Rita"
+	_, phone := f.createAdmin(t, "rita@example.com", name, "uma senha bem longa")
+	r := f.start(t, f.secrets(t, "core admin"), "core admin")
+	f.ready(t, "http://"+r.addr+"/readyz")
+	a := &flow{world: f.world, api: "http://" + r.addr, owner: f.owner, contract: contract(t, "admin"), later: laterForAdmins}
+	rita := &customer{name: name, cookies: map[string]string{}}
+	a.login(t, rita, "second_factor")
+	a.must(t, http.StatusUnauthorized, rita, http.MethodGet, "/v1/me", "", "")
+	a.must(t, http.StatusOK, rita, http.MethodPost, "/v1/sessions/current/second-factor", "", code(phone.code(t)))
+	a.must(t, http.StatusOK, rita, http.MethodPost, "/v1/sessions/current/step-up", "", code(phone.code(t)))
+	a.must(t, http.StatusOK, rita, http.MethodGet, "/v1/me", "", "")
+	a.implemented(t, rita)
+	a.login(t, rita, "second_factor")
 }
 
 // TestFlow é a etapa 1 inteira, pelas rotas HTTP e pela página do provedor, com os binários de verdade.
@@ -281,7 +360,7 @@ func TestFlow(t *testing.T) {
 		t.Errorf("%d ordinary customers, want 3: an extra field changed one", n)
 	}
 	f.must(t, http.StatusNoContent, bia, http.MethodDelete, "/v1/sessions/current", "", "")
-	f.must(t, http.StatusOK, bia, http.MethodPost, "/v1/sessions", "", `{"email":"bia@example.com","password":"uma senha bem longa"`+extra+`}`)
+	f.login(t, bia, "full")
 
 	a, savings, b, c := f.wallet(t, ana), f.wallet(t, ana), f.wallet(t, bia), f.wallet(t, caio)
 	f.check(t, "wallets")
@@ -321,11 +400,20 @@ func TestFlow(t *testing.T) {
 	f.moves = append(f.moves, move{"transfer", "rejected", refused.TransactionID, caio.id, 90_000, refused.TraceID, after, f.now(t)})
 	f.check(t, "rejected transfer")
 
+	duda := f.signUp(t, "Duda")
+	f.people = append(f.people, duda)
+	d := f.wallet(t, duda)
+	id, page := f.deposit(t, duda, d, 200_000)
+	f.pay(t, duda, id, d, page, 200_000)
+	f.secondFactor(t, duda, d, b)
+	f.check(t, "second factor")
+
 	t.Run("notifications", func(t *testing.T) {
 		for who, want := range map[*customer][]string{
 			ana:  {"deposit_credited", "deposit_credited", "transfer_received"}, // a própria transferência não avisa
-			bia:  {"deposit_credited", "transfer_received", "transfer_received"},
-			caio: {"deposit_credited", "transfer_received"}, // nem a recusada
+			bia:  {"deposit_credited", "transfer_received", "transfer_received", "transfer_received", "transfer_received"},
+			caio: {"deposit_credited", "transfer_received"},                    // nem a recusada
+			duda: {"deposit_credited", "security_changed", "security_changed"}, // ligou e desligou o segundo fator
 		} {
 			var got reply
 			eventually(t, 20*time.Second, "notifications of "+who.name, func() bool {
@@ -358,7 +446,11 @@ func TestFlow(t *testing.T) {
 			t.Error("Caio read the notification of Ana")
 		}
 	})
-	t.Run("operations of the stage", func(t *testing.T) { f.implemented(t, caio) })
+	t.Run("operations of the stage", func(t *testing.T) {
+		f.implemented(t, caio)
+		f.login(t, caio, "full")
+	})
+	t.Run("operations of the administrator", f.administrator)
 	f.check(t, "at the end")
 }
 
@@ -393,12 +485,14 @@ func (f *flow) traced(t *testing.T) {
 	}
 }
 
-// As operações do contrato que esta branch ainda não tem.
+// As operações da etapa 2, por contrato: continuam em 501.
 var (
-	// Etapa 2: continuam em 501.
-	laterStage = map[string]bool{"lowerDailyLimit": true, "requestReversal": true, "listReversalRequests": true}
-	// Etapa 1, tarefa 4. Quando ela entrar (parte B), apague esta lista: as cinco passam a ser exigidas.
-	secondFactor = map[string]bool{"submitSecondFactor": true, "stepUp": true, "startSecondFactor": true, "confirmSecondFactor": true, "removeSecondFactor": true}
+	laterForCustomers = map[string]bool{"lowerDailyLimit": true, "requestReversal": true, "listReversalRequests": true}
+	laterForAdmins    = map[string]bool{
+		"findCustomer": true, "getCustomer": true, "listCustomerTransactions": true, "listDeposits": true, "listActions": true,
+		"createAction": true, "confirmAction": true, "denyAction": true, "listReversalRequests": true, "approveReversal": true,
+		"denyReversal": true, "listAlerts": true, "resolveAlert": true, "getSystemStatus": true,
+	}
 )
 
 var parameter = regexp.MustCompile(`\{(\w+)\}`)
@@ -423,7 +517,7 @@ func (f *flow) foreign(t *testing.T, who *customer, ids map[string]uuid.UUID) {
 			theirs, nobodys := ask(id), ask(uuid.New())
 			want := http.StatusNotFound
 			switch {
-			case laterStage[operation.OperationID]:
+			case f.later[operation.OperationID]:
 				want = http.StatusNotImplemented // a etapa 2 troca por 404 ao tirá-la da lista
 			case operation.OperationID == "getRecipient":
 				// A única que existe para achar a carteira de outro: diz o nome do dono e mais nada.
@@ -457,13 +551,16 @@ func (f *flow) implemented(t *testing.T, who *customer) {
 	for path, item := range f.contract.Paths.Map() {
 		for method, operation := range item.Operations() {
 			name := operation.OperationID
-			if secondFactor[name] {
-				continue
+			url := "/v1" + parameter.ReplaceAllString(path, uuid.NewString())
+			for _, p := range operation.Parameters {
+				if p.Value.In == "query" && p.Value.Required { // só o e-mail da busca de clientes
+					url += "?" + p.Value.Name + "=ninguem@example.com"
+				}
 			}
 			try := func() {
-				r := f.call(t, who, method, "/v1"+parameter.ReplaceAllString(path, uuid.NewString()), uuid.NewString(), body(method))
-				if (r.status == http.StatusNotImplemented) != laterStage[name] {
-					t.Errorf("%s: got %d; stage 2: %v", name, r.status, laterStage[name])
+				r := f.call(t, who, method, url, uuid.NewString(), body(method))
+				if (r.status == http.StatusNotImplemented) != f.later[name] {
+					t.Errorf("%s: got %d %s; stage 2: %v", name, r.status, r.raw, f.later[name])
 				}
 				if r.status == http.StatusInternalServerError || r.status == http.StatusServiceUnavailable || r.Code == "unauthenticated" || r.Code == "invalid_request" {
 					t.Errorf("%s: got %d %s, the operation was not reached or broke", name, r.status, r.raw)
@@ -481,5 +578,4 @@ func (f *flow) implemented(t *testing.T, who *customer) {
 	if r := f.call(t, &customer{name: who.name, cookies: saved}, http.MethodGet, "/v1/me", "", ""); r.status != http.StatusUnauthorized {
 		t.Errorf("the session is still open after logout: %d", r.status)
 	}
-	f.must(t, http.StatusOK, who, http.MethodPost, "/v1/sessions", "", `{"email":"caio@example.com","password":"uma senha bem longa"}`)
 }
