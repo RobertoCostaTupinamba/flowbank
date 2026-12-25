@@ -359,7 +359,7 @@ describe('401 de uma conferência que cruzou com uma escrita', () => {
     server.use(http.delete('*/v1/sessions/current', () => (deletes++, unauthenticated())))
     const { user, router } = await home()
     await user.click(screen.getByRole('button', { name: 'Sair' }))
-    await screen.findByText('Sessão encerrada.')
+    expect((await screen.findByRole('alert')).textContent).toBe('Não foi possível sair. Tente de novo.')
     await pause()
     expect(deletes).toBe(2)
     expect(router.state.location.pathname).toBe('/')
@@ -369,6 +369,20 @@ describe('401 de uma conferência que cruzou com uma escrita', () => {
 })
 
 describe('401 que não prova o fim da sessão', () => {
+  it('outra aba trocou o token com a conferência a caminho: pergunta de novo e continua', async () => {
+    const { client, router } = await home()
+    let checks = 0
+    server.use(
+      http.get('*/v1/me', () => (++checks === 1 ? unauthenticated() : HttpResponse.json(me))),
+      http.get('*/v1/wallets', unauthenticated, { once: true }),
+    )
+    await act(() => client.refetchQueries({ queryKey: ['wallets'] }))
+    await waitFor(() => expect(checks).toBe(2))
+    await waitFor(() => expect(visible()).toMatch(ANA))
+    expect(router.state.location.pathname).toBe('/')
+    expect(localStorage.getItem('flowbank.user')).toBe(me.id)
+  })
+
   it('um GET /me antigo que volta 401 depois do código não derruba', async () => {
     server.use(problem('put', '/me/password', 403, 'step_up_required', { once: true }))
     const { client, router, user } = open('/seguranca')
