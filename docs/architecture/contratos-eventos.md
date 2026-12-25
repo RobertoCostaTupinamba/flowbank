@@ -96,7 +96,7 @@ content-type: application/json
 | 401 | Nenhuma assinatura válida | Tenta de novo |
 | 5xx ou 10 s sem resposta | Defeito ou core fora | Tenta de novo |
 
-- **Repetição:** 5 s, 10 s, 20 s, dobrando até 10 minutos, por 24 horas. O `webhook-id` não muda. Depois disso resta a consulta feita pelo core.
+- **Repetição:** 2 s, 4 s, 8 s, dobrando até 10 minutos, por 24 horas. A primeira espera é [`RETRY_BASE`](operacao.md#configuração). O `webhook-id` não muda. Depois disso resta a consulta feita pelo core.
 - **Destino.** `destino` é um identificador fixo do FlowBank no provedor, igual nos dois lados: `flowbank-local`. Ele não vai na mensagem, mas entra na assinatura: um aviso assinado para outro destino não serve aqui. Não pode ter ponto, que separa os campos assinados: todo aviso seria recusado. Nem ser vazio: a proteção acabaria. Nos dois casos, `provider` e `core-worker` se recusam a iniciar.
 - **Por que Ed25519, e não um segredo comum (HMAC).** Com HMAC, quem confere também consegue assinar. Com chave pública, invadir o core não permite forjar um pagamento, e a mensagem guardada serve de prova.
 - **Troca de chave.** O cabeçalho aceita várias assinaturas e o core aceita duas chaves públicas, então a troca não perde avisos.

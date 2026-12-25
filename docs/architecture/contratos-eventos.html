@@ -250,7 +250,7 @@ content-type: application/json
 </tbody></table>
 </div>
 <ul>
-<li><strong>Repetição:</strong> 5 s, 10 s, 20 s, dobrando até 10 minutos, por 24 horas. O <code>webhook-id</code> não muda. Depois disso resta a consulta feita pelo core.</li>
+<li><strong>Repetição:</strong> 2 s, 4 s, 8 s, dobrando até 10 minutos, por 24 horas. A primeira espera é <a href="operacao.html#configuração"><code>RETRY_BASE</code></a>. O <code>webhook-id</code> não muda. Depois disso resta a consulta feita pelo core.</li>
 <li><strong>Destino.</strong> <code>destino</code> é um identificador fixo do FlowBank no provedor, igual nos dois lados: <code>flowbank-local</code>. Ele não vai na mensagem, mas entra na assinatura: um aviso assinado para outro destino não serve aqui. Não pode ter ponto, que separa os campos assinados: todo aviso seria recusado. Nem ser vazio: a proteção acabaria. Nos dois casos, <code>provider</code> e <code>core-worker</code> se recusam a iniciar.</li>
 <li><strong>Por que Ed25519, e não um segredo comum (HMAC).</strong> Com HMAC, quem confere também consegue assinar. Com chave pública, invadir o core não permite forjar um pagamento, e a mensagem guardada serve de prova.</li>
 <li><strong>Troca de chave.</strong> O cabeçalho aceita várias assinaturas e o core aceita duas chaves públicas, então a troca não perde avisos.</li>
