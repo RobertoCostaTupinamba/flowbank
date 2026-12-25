@@ -121,7 +121,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Ninguém decide sozinho o que é sensível</td>
 <td>Aprovação e segunda pessoa são conferidas por restrição e gatilho</td>
 <td>Banco</td>
-<td>A mesma pessoa confirma o próprio pedido; a mesma pessoa aprova duas vezes um estorno acima de R$ 1.000,00; cliente tenta agir como administrador; administrador conclui alerta sobre si mesmo: tudo falha. Pedido de desbloqueio ou de aumento anterior a uma proteção mais nova, com mais de 24 horas ou de administrador removido: não pode ser confirmado</td>
+<td>A mesma pessoa confirma o próprio pedido; a mesma pessoa aprova duas vezes um estorno acima de R$ 1.000,00; cliente tenta agir como administrador; administrador conclui alerta sobre si mesmo: tudo falha. Pedido de desbloqueio ou de aumento anterior a uma proteção mais nova, com mais de 24 horas ou de administrador removido: não pode ser confirmado. <strong>Três corridas</strong>, com a transação do pedido ainda aberta quando a proteção roda: desbloqueio contra bloqueio novo, aumento contra limite baixado (pela pessoa e por administrador), e pedido contra remoção de quem pediu. A proteção espera, o pedido fica <code>cancelled</code> e a confirmação recebe 409. Tirar a trava faz as três falharem</td>
 </tr>
 <tr>
 <td>15</td>

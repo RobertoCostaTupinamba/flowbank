@@ -12,9 +12,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <nav aria-label="Documentos"><a href="index.html" aria-current="page">Índice</a><a href="alternativas.html">Alternativas</a><a href="servicos.html">Serviços</a><a href="avaliacao-dos-padroes.html">Padrões</a><a href="regras-financeiras.html">Regras financeiras</a><a href="modelo-de-dados.html">Dados</a><a href="contratos-api.html">API</a><a href="contratos-eventos.html">Eventos</a><a href="seguranca.html">Segurança</a><a href="modelo-de-ameacas.html">Ameaças</a><a href="auditoria-e-risco.html">Auditoria e risco</a><a href="operacao.html">Operação</a><a href="tecnologias.html">Tecnologias</a><a href="etapas.html">Etapas</a><a href="suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="adr/README.html">ADRs</a><a href="evidencias.html">Evidências</a></nav>
 <main>
 <h1 id="arquitetura-do-flowbank">Arquitetura do FlowBank</h1>
-<p><strong>Situação: proposta, aguardando a aprovação do dono.</strong> Nada foi implementado.</p>
+<p><strong>Situação: aprovada pelo dono em 24/12/2026, com todos os padrões.</strong> Nada foi implementado ainda.</p>
 <p>O FlowBank simula transferências de dinheiro entre pessoas, com administradores, provedor de pagamentos, auditoria e detecção de suspeitas. Serve também para praticar sistemas distribuídos e para ser atacado, depois de pronto, por um avaliador independente.</p>
-<p>A proposta é <strong>um núcleo financeiro que não se divide, o <code>core</code>, cercado por três serviços pequenos</strong>: <code>provider</code>, de onde o dinheiro entra; <code>audit</code>, que vigia o núcleo de fora; e <code>risk</code>, que aponta operações suspeitas. O dinheiro se move em uma só transação de um só banco. Se os outros três pararem, transferências continuam.</p>
+<p>A arquitetura é <strong>um núcleo financeiro que não se divide, o <code>core</code>, cercado por três serviços pequenos</strong>: <code>provider</code>, de onde o dinheiro entra; <code>audit</code>, que vigia o núcleo de fora; e <code>risk</code>, que aponta operações suspeitas. O dinheiro se move em uma só transação de um só banco. Se os outros três pararem, transferências continuam.</p>
 <h2 id="o-que-mudou">O que mudou</h2>
 <div class="table"><table>
 <thead>
@@ -82,14 +82,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tbody></table>
 </div>
 <p><strong>O que não mudou:</strong> centavos inteiros, partidas dobradas, travas em ordem fixa, chave de idempotência na própria transação, histórico que não se altera e resultado imediato da transferência.</p>
-<h2 id="para-decidir">Para decidir</h2>
-<ol>
-<li>Leia <a href="alternativas.html">alternativas</a>: quatro opções, do sistema único a nove serviços, e por que ficar no meio.</li>
-<li>Responda às <a href="suposicoes-riscos-perguntas.html#perguntas-que-só-o-dono-pode-responder">três perguntas</a>: se o serviço <code>risk</code> entra, se um administrador pode estornar sem ouvir quem recebeu, e se o segundo fator é obrigatório para clientes. Sem resposta, vale o padrão indicado.</li>
-<li>Passe os olhos na lista abaixo e mude o que não servir.</li>
-<li>Veja os diagramas 2, 5, 12, 13 e 15, que mostram o essencial.</li>
-</ol>
-<h3 id="o-que-vale-se-você-não-disser-nada">O que vale se você não disser nada</h3>
+<h2 id="o-que-foi-aprovado">O que foi aprovado</h2>
+<p>O serviço <code>risk</code> entra, um administrador pode estornar sem ouvir quem recebeu, e o segundo fator é opcional para clientes. São os padrões das <a href="suposicoes-riscos-perguntas.html#perguntas-respondidas-pelo-dono">três perguntas</a>. As quatro opções comparadas estão em <a href="alternativas.html">alternativas</a>, e os diagramas 2, 5, 12, 13 e 15 mostram o essencial.</p>
+<h3 id="valores-aprovados">Valores aprovados</h3>
 <div class="table"><table>
 <thead>
 <tr>
@@ -202,7 +197,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><a href="suposicoes-riscos-perguntas.html">Suposições, riscos e perguntas</a></td>
-<td>O que ainda depende do dono</td>
+<td>O que o dono respondeu e o que pode mudar sem alterar a estrutura</td>
 </tr>
 <tr>
 <td><a href="adr/README.html">Decisões (ADRs)</a></td>
@@ -972,6 +967,7 @@ pedido e valor`&quot;| worker
   P-&gt;&gt;W: E-mail e senha
   W-&gt;&gt;A: Entrar
   A-&gt;&gt;DB: Conta a tentativa antes de conferir
+  Note over A,DB: Por IP e e-mail, sempre&lt;br/&gt;Por IP, se o navegador é novo
   alt Tentativas demais
     A--&gt;&gt;W: 429, espere, mesmo com a senha certa
   else Senha ou e-mail errado
@@ -986,7 +982,7 @@ pedido e valor`&quot;| worker
       A--&gt;&gt;W: 401, no máximo 5 erros em 5 minutos
     else Certo
       A-&gt;&gt;DB: Marca como usado, troca o token
-      A--&gt;&gt;W: Sessão completa, cookie novo
+      A--&gt;&gt;W: Sessão completa, navegador conhecido
     end
   end
   Note over P,DB: Mais tarde, em uma ação sensível
@@ -996,6 +992,6 @@ pedido e valor`&quot;| worker
   W-&gt;&gt;A: Código e, em seguida, a mesma ação
 </code></pre></details></figure>
 <p>Mostra quem tem o segundo fator ligado: todo administrador e o cliente que quiser. Para os demais clientes, a sessão fica completa depois da senha.</p>
-<p><strong>O que observar.</strong> A tentativa é contada antes de a senha ser conferida, para que muitos palpites ao mesmo tempo não passem. Cada código vale uma vez. O código do login vale por 5 minutos para ações sensíveis; depois disso, elas pedem outro. Um código de recuperação deixa entrar, mas não vale para elas.</p>
+<p><strong>O que observar.</strong> A tentativa é contada antes de a senha ser conferida, para que muitos palpites ao mesmo tempo não passem. Um <a href="seguranca.html#navegador-conhecido">navegador em que a conta já entrou</a> não é barrado quando alguém tenta senhas em muitas contas do mesmo endereço. Cada código vale uma vez. O código do login vale por 5 minutos para ações sensíveis; depois disso, elas pedem outro. Um código de recuperação deixa entrar, mas não vale para elas.</p>
 </main>
 </html>

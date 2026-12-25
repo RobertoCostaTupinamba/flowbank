@@ -7,6 +7,7 @@ sequenceDiagram
   P->>W: E-mail e senha
   W->>A: Entrar
   A->>DB: Conta a tentativa antes de conferir
+  Note over A,DB: Por IP e e-mail, sempre<br/>Por IP, se o navegador é novo
   alt Tentativas demais
     A-->>W: 429, espere, mesmo com a senha certa
   else Senha ou e-mail errado
@@ -21,7 +22,7 @@ sequenceDiagram
       A-->>W: 401, no máximo 5 erros em 5 minutos
     else Certo
       A->>DB: Marca como usado, troca o token
-      A-->>W: Sessão completa, cookie novo
+      A-->>W: Sessão completa, navegador conhecido
     end
   end
   Note over P,DB: Mais tarde, em uma ação sensível

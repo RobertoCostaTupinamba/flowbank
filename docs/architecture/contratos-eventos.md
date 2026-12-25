@@ -12,7 +12,7 @@ Um evento é um fato já gravado. No core, ele nasce **por gatilho**, na mesma t
 | `core.reversal_approval.recorded.v1` | Uma aprovação | ✓ | ✓ | |
 | `core.admin_action.changed.v1` | Ato pedido, aplicado, recusado, cancelado ou vencido | ✓ | ✓ | Dono da carteira ou do limite |
 | `core.alert.resolved.v1` | Alerta concluído | ✓ | | |
-| `core.security.recorded.v1` | Acesso, credencial, carteira criada, consulta de administrador | ✓ | ✓ | Troca de senha ou segundo fator |
+| `core.security.recorded.v1` | Acesso, credencial, carteira criada, limite baixado pela própria pessoa, consulta de administrador | ✓ | ✓ | Troca de senha ou segundo fator; limite baixado |
 | `risk.alert.raised.v1` | Regra disparada | | | Vira linha em `risk_alerts` |
 | `audit.checkpoint.signed.v1` | Prova assinada | | | Vira linha em `audit_checkpoints` |
 

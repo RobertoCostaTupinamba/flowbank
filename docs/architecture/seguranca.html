@@ -103,11 +103,11 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p>Valem para desbloquear carteira, subir limite e apagar segundo fator. O banco garante:</p>
 <ul>
 <li><strong>Um em aberto por alvo e tipo.</strong> O segundo recebe 409 <code>action_exists</code>.</li>
-<li><strong>Proteção mais nova vence.</strong> Bloquear a carteira de novo cancela o desbloqueio em aberto; baixar o limite, pela própria pessoa ou por um administrador, cancela o aumento. Confirmar depois dá 409.</li>
+<li><strong>Proteção mais nova vence.</strong> Bloquear a carteira de novo cancela o desbloqueio em aberto; baixar o limite, pela própria pessoa ou por um administrador, cancela o aumento. Confirmar depois dá 409. Isso vale mesmo para um pedido que ainda está sendo gravado: pedidos e proteções do mesmo alvo passam um por vez, e a proteção espera o pedido para então cancelá-lo.</li>
 <li><strong>24 horas.</strong> Depois disso o pedido vence e não aceita confirmação. Aparece como &quot;Vencido&quot; na lista assim que o <code>core-worker</code> o marca, ou quando alguém faz outro igual.</li>
 <li><strong>Subir é subir.</strong> Um aumento para valor igual ou menor que o atual é recusado já no pedido.</li>
 </ul>
-<p><strong>Saída de um administrador.</strong> <code>admin remove</code>, no terminal, desativa a conta: apaga segundo fator, códigos e sessões e troca a senha por um valor que nenhuma digitação confere. Os pedidos dele em aberto são cancelados, e as aprovações que ainda não completaram um estorno deixam de contar. O que já foi feito continua valendo, e o histórico permanece.</p>
+<p><strong>Saída de um administrador.</strong> <code>admin remove</code>, no terminal, desativa a conta: apaga segundo fator, códigos e sessões e troca a senha por um valor que nenhuma digitação confere. Os pedidos dele em aberto são cancelados, inclusive um que esteja sendo gravado naquele instante, e as aprovações que ainda não completaram um estorno deixam de contar. O que já foi feito continua valendo, e o histórico permanece.</p>
 <h2 id="segundo-fator">Segundo fator</h2>
 <div class="table"><table>
 <thead>
@@ -134,7 +134,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Reuso de código</td>
-<td>Impossível. O banco guarda o último intervalo usado e só aceita um maior. O mesmo código enviado 20 vezes ao mesmo tempo vale uma. Digitar de novo o que ainda está na tela do aplicativo dá <code>invalid_code</code> e conta como erro; a mensagem manda esperar o próximo</td>
+<td>Impossível. O banco guarda o último intervalo usado e só aceita um maior. O mesmo código enviado 20 vezes ao mesmo tempo vale uma. Ao confirmar um aparelho novo, conta só o segredo novo: o código dele vale mesmo que o do antigo tenha sido usado no mesmo intervalo, e passa a ser o último usado. Digitar de novo o que ainda está na tela do aplicativo dá <code>invalid_code</code> e conta como erro; a mensagem manda esperar o próximo</td>
 </tr>
 <tr>
 <td>Código errado</td>
@@ -146,15 +146,15 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Ligar</td>
-<td>Exige a senha. Só vale depois de um código correto, que mostra os 10 códigos de recuperação. Pedir o segredo de novo substitui o anterior; abandonar no meio não muda nada</td>
+<td>Exige a senha. Só vale depois de um código correto, que mostra os 10 códigos de recuperação. O segredo vale 10 minutos: depois disso, confirmar dá <code>invalid_code</code>, e é preciso começar de novo. Pedir outro substitui o anterior; abandonar no meio não muda o que já valia</td>
 </tr>
 <tr>
 <td>Trocar de aparelho, ou gerar novos códigos</td>
-<td>Exige a senha <strong>e</strong> um código, do aplicativo atual ou de recuperação, que é gasto ali. O antigo vale até o novo receber um código correto. Os 10 códigos são refeitos</td>
+<td>Exige a senha <strong>e</strong> um código, do aplicativo atual ou de recuperação. <strong>O código é gasto ao começar, mesmo que a troca não termine</strong>, e a tela avisa antes. O antigo vale até o novo receber um código correto. Os 10 códigos são refeitos</td>
 </tr>
 <tr>
 <td>O que ligar, trocar e desligar causam</td>
-<td>Encerram as outras sessões e avisam a pessoa. Depois de ligar ou trocar, o teto de R$ 1.000,00 por dia vale por mais 24 horas</td>
+<td>Encerram as outras sessões, fazem os outros navegadores deixarem de ser <a href="#navegador-conhecido">conhecidos</a> e avisam a pessoa. Depois de ligar ou trocar, o teto de R$ 1.000,00 por dia vale por mais 24 horas</td>
 </tr>
 <tr>
 <td>Cliente perdeu o aparelho e tem os códigos</td>
@@ -197,12 +197,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>O dono que ficou para fora depende dos administradores: um bloqueia as carteiras na hora, dois apagam o segundo fator. Se a senha também foi trocada, não há como devolver a conta, porque <a href="#senha">não há recuperação de senha</a>. Isto é um limite aceito do segundo fator opcional, e está na <a href="suposicoes-riscos-perguntas.html#perguntas-que-só-o-dono-pode-responder">pergunta 3 ao dono</a>.</p>
+<p>O dono que ficou para fora depende dos administradores: um bloqueia as carteiras na hora, dois apagam o segundo fator. Se a senha também foi trocada, não há como devolver a conta, porque <a href="#senha">não há recuperação de senha</a>. Isto é um limite aceito do segundo fator opcional, que o dono aprovou na <a href="suposicoes-riscos-perguntas.html#perguntas-respondidas-pelo-dono">pergunta 3</a>.</p>
 <h2 id="senha">Senha</h2>
 <ul>
 <li>Argon2id com 19 MiB, 2 passagens e paralelismo 1, o mínimo recomendado pela OWASP. No máximo 4 cálculos ao mesmo tempo por processo, para que uma rajada de logins não esgote a memória.</li>
 <li>De 12 a 128 caracteres, qualquer composição, sem alterar o que foi digitado. Recusa as que estão em uma lista de senhas comuns embutida e as que contêm &quot;flowbank&quot; ou o e-mail.</li>
-<li>Trocar exige a atual e, se houver segundo fator, um código recente. Encerra as outras sessões e avisa a pessoa. Senha errada aqui, ou ao ligar o segundo fator, conta no limite de login.</li>
+<li>Trocar exige a atual e, se houver segundo fator, um código recente. Encerra as outras sessões e avisa a pessoa. Senha errada aqui, ou ao ligar o segundo fator, conta no limite de login por IP e e-mail.</li>
 <li><strong>Não há recuperação de senha esquecida</strong>, porque não há canal para provar a identidade.</li>
 </ul>
 <h2 id="sessão">Sessão</h2>
@@ -224,8 +224,13 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </thead>
 <tbody><tr>
 <td>Login, por IP + e-mail</td>
-<td>Só falhas</td>
+<td>Só falhas, de todos</td>
 <td>5 por minuto</td>
+</tr>
+<tr>
+<td>Login, por IP</td>
+<td>Só falhas, menos as de um <a href="#navegador-conhecido">navegador conhecido</a> naquela conta</td>
+<td>30 por minuto</td>
 </tr>
 <tr>
 <td>Segundo fator, por conta</td>
@@ -252,10 +257,69 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <ul>
 <li>Os contadores ficam no <strong>banco</strong>, comuns a todas as réplicas, e sobrevivem a uma reinicialização.</li>
 <li>A tentativa é contada <strong>antes</strong> de conferir a senha e descontada se der certo. Contada depois, 50 palpites simultâneos passariam todos. Conferido: com limite 5, só 5 chegam a ser verificados.</li>
+<li><strong>Conta só quem já tem uma das 4 vagas de cálculo da senha.</strong> Contando quem ainda está na fila, 100 pessoas com a senha certa, entrando juntas de navegadores novos, geravam 59 recusas falsas; assim, nenhuma.</li>
+<li><strong>Os dois contadores de login somam na mesma transação</strong>, sempre o de IP + e-mail primeiro. Se um deles passar do limite, nada é somado e a senha não é conferida: uma tentativa recusada não prejudica outra pessoa.</li>
 <li>Atingido o limite, até a senha certa recebe 429, com <code>Retry-After</code>. Se passasse, quem adivinha saberia que acertou.</li>
-<li><strong>Atrás da rede do Docker todos podem aparecer com o mesmo IP.</strong> Daí três efeitos aceitos. Não há limite de login só por IP: ele deixaria uma pessoa impedir o login de todas. Sem ele, tentar uma senha comum em muitos e-mails é contido só pelo custo do cálculo e pela lista de senhas proibidas. E quem errar de propósito a senha de alguém faz essa pessoa esperar até um minuto, e quem fizer 30 cadastros por minuto atrasa os cadastros dos outros.</li>
+<li><strong>Atrás da rede do Docker todos podem aparecer com o mesmo IP.</strong> Daí três efeitos aceitos. Enquanto alguém tenta senhas em muitas contas, quem entra por um navegador <strong>novo</strong> espera; quem já usa o sistema não percebe. Quem errar de propósito a senha de alguém faz essa pessoa esperar até um minuto, mesmo em navegador conhecido. E quem fizer 30 cadastros por minuto atrasa os cadastros dos outros.</li>
+<li><strong>O que ainda passa:</strong> uma senha comum pode ser tentada em 30 contas por minuto a partir de cada endereço. Sem o contador por IP, seriam cerca de 200 por segundo.</li>
 <li>Não há bloqueio permanente de conta, para que um atacante não tranque a vítima de vez.</li>
 </ul>
+<h3 id="navegador-conhecido">Navegador conhecido</h3>
+<p>Um cookie que diz &quot;esta conta já entrou neste navegador&quot;. Serve <strong>só</strong> para não contar no limite de login por IP. Não abre sessão, não dispensa a senha nem o segundo fator, e o limite por IP + e-mail continua valendo.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Ponto</th>
+<th>Definição</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Nome</td>
+<td><code>flowbank_app_browser</code> no cliente, <code>flowbank_admin_browser</code> no administrador</td>
+</tr>
+<tr>
+<td>Atributos</td>
+<td><code>HttpOnly</code>, <code>SameSite=Strict</code>, <code>Path=/v1/sessions</code>, <code>Max-Age</code> de 30 dias; <code>Secure</code> como no cookie de sessão</td>
+</tr>
+<tr>
+<td>Conteúdo</td>
+<td><code>v1.&lt;id da pessoa&gt;.&lt;contador&gt;.&lt;emissão, em segundos Unix&gt;.&lt;assinatura&gt;</code>. O contador é <code>users.browser_epoch</code>. Nada disso é segredo</td>
+</tr>
+<tr>
+<td>Assinatura</td>
+<td>HMAC-SHA256, em base64url sem <code>=</code>, dos bytes <code>flowbank-browser-v1\n&lt;app ou admin&gt;\n&lt;id&gt;\n&lt;contador&gt;\n&lt;emissão&gt;</code>, com <code>\n</code> como quebra de linha</td>
+</tr>
+<tr>
+<td>Chave</td>
+<td>32 bytes aleatórios. <code>browser_key_app</code> fica só no <code>core-api</code>; <code>browser_key_admin</code>, só no <code>core-admin</code></td>
+</tr>
+<tr>
+<td>Quando é emitido</td>
+<td>Sempre que uma sessão fica completa: depois da senha e, para quem tem segundo fator, também do código. No cadastro, idem. Cada login renova os 30 dias</td>
+</tr>
+<tr>
+<td>Quando é aceito</td>
+<td>A assinatura confere, o id é o da conta do e-mail digitado, o contador é o atual e a emissão tem menos de 30 dias. Fora disso, o login segue como se não houvesse cookie, sem erro diferente</td>
+</tr>
+<tr>
+<td>Quando deixa de valer</td>
+<td>Tudo que encerra as outras sessões soma 1 ao contador, na mesma transação: trocar a senha; encerrar as outras sessões; ligar, trocar ou desligar o segundo fator; um administrador encerrar as sessões; dois apagarem o segundo fator; <code>admin reset</code>. O navegador que fez a mudança recebe um cookie novo. Também: 30 dias, ou a troca da chave</td>
+</tr>
+<tr>
+<td>Sair</td>
+<td><strong>Não</strong> invalida. É ao entrar de novo que ele serve</td>
+</tr>
+<tr>
+<td>Duas contas no mesmo navegador</td>
+<td>Só a última a entrar é conhecida</td>
+</tr>
+<tr>
+<td>Se for copiado</td>
+<td>Rende 5 palpites por minuto naquela conta, o mesmo que já se tem sem ele</td>
+</tr>
+</tbody></table>
+</div>
+<p>O vínculo com a conta é indispensável: sem ele, um atacante entraria na própria conta e ficaria isento para atacar as outras.</p>
 <h2 id="navegador">Navegador</h2>
 <div class="table"><table>
 <thead>

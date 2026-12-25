@@ -1,6 +1,6 @@
 # ADR 020: Cada serviço com identidade própria, sem confiar na rede
 
-**Situação:** proposta, aguarda o dono
+**Situação:** aprovada pelo dono em 24/12/2026
 
 **Motivo:** requisito de segurança, e também prática
 

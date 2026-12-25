@@ -1,6 +1,6 @@
 # ADR 005: Chave de idempotência na própria transação
 
-**Situação:** proposta, aguarda o dono. **Revista com o adendo:** a chave passou a valer para pedidos de depósito e de estorno, que não movem dinheiro na hora.
+**Situação:** aprovada pelo dono em 24/12/2026. **Revista com o adendo:** a chave passou a valer para pedidos de depósito e de estorno, que não movem dinheiro na hora.
 
 **Contexto.** O cliente pode repetir um pedido sem saber se o anterior concluiu. Dois pedidos iguais podem chegar juntos.
 

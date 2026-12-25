@@ -1,6 +1,6 @@
 # ADR 002: Dinheiro em centavos inteiros, só em real
 
-**Situação:** proposta, aguarda o dono. **Revista com o adendo:** vale também para o provedor, a auditoria e o risco.
+**Situação:** aprovada pelo dono em 24/12/2026. **Revista com o adendo:** vale também para o provedor, a auditoria e o risco.
 
 **Contexto.** Float é proibido. O valor atravessa PostgreSQL, Go, JSON e JavaScript.
 

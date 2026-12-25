@@ -53,7 +53,7 @@ paths:
           description: Criado
           headers:
             Set-Cookie:
-              $ref: '#/components/headers/SessionCookie'
+              $ref: '#/components/headers/SessionAndBrowserCookies'
           content:
             application/json:
               schema:
@@ -73,6 +73,8 @@ paths:
       tags:
         - identity
       security: []
+      parameters:
+        - $ref: '#/components/parameters/KnownBrowser'
       requestBody:
         required: true
         content:
@@ -84,7 +86,7 @@ paths:
           description: Sessão aberta, talvez faltando o segundo fator
           headers:
             Set-Cookie:
-              $ref: '#/components/headers/SessionCookie'
+              $ref: '#/components/headers/SessionAndBrowserCookies'
           content:
             application/json:
               schema:
@@ -128,7 +130,7 @@ paths:
           description: Sessão completa
           headers:
             Set-Cookie:
-              $ref: '#/components/headers/SessionCookie'
+              $ref: '#/components/headers/SessionAndBrowserCookies'
           content:
             application/json:
               schema:
@@ -178,6 +180,9 @@ paths:
       responses:
         '204':
           description: Encerradas
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/BrowserCookie'
         '401':
           $ref: '#/components/responses/Unauthorized'
         default:
@@ -216,7 +221,7 @@ paths:
           description: Trocada
           headers:
             Set-Cookie:
-              $ref: '#/components/headers/SessionCookie'
+              $ref: '#/components/headers/SessionAndBrowserCookies'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -284,7 +289,7 @@ paths:
                   maxLength: 20
                   description: &gt;-
                     Obrigatório quando o segundo fator já está ligado: código do aplicativo atual ou um código de recuperação, que é gasto neste
-                    pedido
+                    pedido, mesmo que a troca não seja concluída
       responses:
         '200':
           description: OK
@@ -310,7 +315,7 @@ paths:
           description: Desligado
           headers:
             Set-Cookie:
-              $ref: '#/components/headers/SessionCookie'
+              $ref: '#/components/headers/SessionAndBrowserCookies'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -334,7 +339,7 @@ paths:
           description: Ligado
           headers:
             Set-Cookie:
-              $ref: '#/components/headers/SessionCookie'
+              $ref: '#/components/headers/SessionAndBrowserCookies'
           content:
             application/json:
               schema:
@@ -885,7 +890,25 @@ components:
       description: HttpOnly, SameSite=Strict, Path=/; o valor muda a cada troca de nível da sessão
       schema:
         type: string
+    SessionAndBrowserCookies:
+      description: &gt;-
+        Dois cabeçalhos Set-Cookie. O da sessão, como em SessionCookie, e flowbank_app_browser: HttpOnly, SameSite=Strict, Path=/v1/sessions,
+        Max-Age de 30 dias. Só quando a sessão fica completa, ou quando as outras sessões são encerradas. Regras em ../seguranca.md, &quot;Navegador conhecido&quot;
+      schema:
+        type: string
+    BrowserCookie:
+      description: flowbank_app_browser novo; o anterior deixou de valer
+      schema:
+        type: string
   parameters:
+    KnownBrowser:
+      name: flowbank_app_browser
+      in: cookie
+      description: &gt;-
+        Enviado pelo próprio navegador. Só isenta do limite de tentativas por IP, e só na conta que já entrou nele. Ausente ou inválido, o login
+        segue sem a isenção
+      schema:
+        type: string
     Cursor:
       name: cursor
       in: query
@@ -1221,6 +1244,7 @@ components:
       required:
         - otpauth_uri
         - secret
+        - expires_at
       properties:
         otpauth_uri:
           type: string
@@ -1228,6 +1252,10 @@ components:
         secret:
           type: string
           description: O mesmo segredo, para digitar
+        expires_at:
+          type: string
+          format: date-time
+          description: Dez minutos depois do pedido. Passado disso, confirmar dá invalid_code e é preciso começar de novo
     Wallet:
       type: object
       required:

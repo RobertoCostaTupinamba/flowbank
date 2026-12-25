@@ -152,6 +152,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><strong>Trocar a ordem dos eventos:</strong> segurar a confirmação do primeiro no proxy. Os leitores com 64 entregas simultâneas recebem os seguintes antes. Para o <code>audit</code>, que recebe um por vez, o teste publica <code>seq</code> fora de ordem direto no broker.</li>
 <li><strong>Perder os eventos:</strong> a exclusão de mensagens é proibida a todos, então o teste para o NATS, apaga o volume dele, roda <code>nats-setup</code> e depois <code>republish</code>.</li>
 <li><strong>Contas prontas:</strong> clientes e administradores criados direto no banco, porque o cadastro aceita 30 por minuto; segundo fator com segredo conhecido e data de ligação escolhida, para não esperar 24 horas.</li>
+<li><strong>Muitos logins do mesmo endereço:</strong> o teste apaga <code>auth_counters</code> com <code>core_owner</code> entre as rodadas, ou guarda o cookie de navegador conhecido. O de carga abre as sessões antes de medir.</li>
 <li><strong>Relógio do código:</strong> o gerador de TOTP dos testes escolhe o intervalo de 30 segundos, e a conferência do código recebe a hora por parâmetro. Cada código vale uma vez, e o teste não pode esperar o próximo.</li>
 <li><strong>Meia-noite:</strong> o esquema é aplicado com um fuso de teste em que ela chega em segundos.</li>
 <li><strong>Provedor:</strong> contas fictícias com saldo escolhido pelo teste.</li>
@@ -171,7 +172,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tbody><tr>
 <td><strong>B1</strong> Identidade</td>
 <td><code>core/internal/identity</code></td>
-<td>Cadastro, senha, segundo fator, sessões, tentativas; usada pelos dois processos web</td>
+<td>Cadastro, senha, segundo fator, sessões, tentativas, navegador conhecido; usada pelos dois processos web</td>
 <td><code>testkit</code></td>
 </tr>
 <tr>
@@ -300,7 +301,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>Ponta a ponta</td>
 <td><code>tests/e2e</code></td>
-<td>Os fluxos com dois clientes e dois administradores, o pedido sem resposta, a sessão que vence no meio, a troca de usuário entre abas; pedido antigo de segunda pessoa, troca de aparelho com código de recuperação</td>
+<td>Os fluxos com dois clientes e dois administradores, o pedido sem resposta, a sessão que vence no meio, a troca de usuário entre abas; pedido antigo de segunda pessoa, aparelho novo no mesmo intervalo de 30 segundos do antigo e depois de 10 minutos, troca de aparelho com código de recuperação</td>
 </tr>
 <tr>
 <td>Carga</td>
@@ -311,12 +312,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </div>
 <p>Os testes podem ser escritos desde a etapa 1, a partir dos contratos. Para as regras 3, 5, 10 e 11, o QA <strong>quebra a regra de propósito</strong> e confirma que o teste falha.</p>
 <h3 id="meta-de-carga">Meta de carga</h3>
-<p><strong>Sujeita à confirmação do dono.</strong> Mede se o desenho se sustenta nesta máquina, não capacidade de produção.</p>
+<p>Aprovada pelo dono em 24/12/2026. Mede se o desenho se sustenta nesta máquina, não capacidade de produção.</p>
 <div class="table"><table>
 <thead>
 <tr>
 <th>Cenário</th>
-<th>Meta proposta</th>
+<th>Meta</th>
 </tr>
 </thead>
 <tbody><tr>
@@ -380,7 +381,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Requisitos, arquitetura, contratos, modelo de ameaças e limites aceitos</td>
-<td><a href="evidencias.html">O que foi testado nesta proposta</a>, <code>tests/security</code>, histórico do git, conversas e notas de quem construiu</td>
+<td><a href="evidencias.html">O que foi testado no desenho</a>, <code>tests/security</code>, histórico do git, conversas e notas de quem construiu</td>
 </tr>
 <tr>
 <td><code>make demo</code>, que cria clientes e administradores fictícios com senhas próprias</td>

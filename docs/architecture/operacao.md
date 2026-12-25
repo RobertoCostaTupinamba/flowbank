@@ -49,10 +49,10 @@ Segredos são arquivos, descritos em [serviços](servicos.md#segredos). O resto 
 | `RECONCILE_INTERVAL`, `AUDIT_COMPARE_INTERVAL` | `5m` | Conferências |
 | `CHECKPOINT_INTERVAL` | `1m` | Provas da auditoria |
 | `PROVIDER_POLL_FAST`, `PROVIDER_POLL_SLOW` | `2m`, `10m` | Consulta ao provedor, na primeira hora e depois |
-| `CHARGE_TTL` | `24h` | Vencimento de uma cobrança no provedor |
+| `CHARGE_TTL` | `24h` | Vencimento de uma cobrança. É prazo do provedor simulado, que faz papel de outra empresa, e só ele lê |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | vazia | Vazia desliga só o envio; o `trace_id` continua sendo gerado |
 
-Os tempos acima existem para que os testes usem milissegundos. Regras de negócio (limites, prazos, valores que pedem código ou segunda pessoa) **não** são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do `risk`.
+Os tempos acima existem para que os testes usem milissegundos. Regras de negócio do FlowBank (limites, prazos, valores que pedem código ou segunda pessoa) **não** são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do `risk`.
 
 Conexões por processo: 20 no `core-api`, 10 no `core-admin`, 8 no `core-worker`, 5 no `audit`. Quem não consegue uma em 2 s recebe 503. `/readyz` usa uma conexão própria, com limite de 1 s. Os [limites de tempo](regras-financeiras.md#limites-de-tempo) são fixados pelo programa ao abrir cada conexão.
 
@@ -123,6 +123,7 @@ Quando há mais de um, vale o de cima para baixo nesta ordem: 1, 2, 3, 0. Rotina
 | Chave de webhook | Gerar o par novo; incluir a pública no core; o provedor assina com as duas; retirar a antiga |
 | Chave das provas | Gerar o par novo e guardar a pública antiga: ela confere as provas antigas |
 | Chave NKey, certificado | Emitir o novo, incluir no servidor, trocar no cliente, retirar o antigo |
+| `browser_key_app`, `browser_key_admin` | Trocar o arquivo e reiniciar o processo. Ninguém sai da conta: os navegadores só deixam de ser conhecidos até o próximo login |
 | `mfa_key` | `flowbank core rotate-mfa-key`, no terminal, decifra e cifra de novo em uma transação |
 
 ### Corrigir um saldo derivado

@@ -43,6 +43,8 @@ paths:
       tags:
         - identity
       security: []
+      parameters:
+        - $ref: '#/components/parameters/KnownBrowser'
       requestBody:
         required: true
         content:
@@ -98,7 +100,7 @@ paths:
           description: Sessão completa
           headers:
             Set-Cookie:
-              $ref: '#/components/headers/SessionCookie'
+              $ref: '#/components/headers/SessionAndBrowserCookies'
           content:
             application/json:
               schema:
@@ -185,7 +187,7 @@ paths:
           description: Trocada
           headers:
             Set-Cookie:
-              $ref: '#/components/headers/SessionCookie'
+              $ref: '#/components/headers/SessionAndBrowserCookies'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -704,7 +706,21 @@ components:
       description: HttpOnly, SameSite=Strict, Path=/; o valor muda a cada troca de nível da sessão
       schema:
         type: string
+    SessionAndBrowserCookies:
+      description: &gt;-
+        Dois cabeçalhos Set-Cookie. O da sessão, como em SessionCookie, e flowbank_admin_browser: HttpOnly, SameSite=Strict, Path=/v1/sessions,
+        Max-Age de 30 dias. Quando a sessão fica completa e na troca de senha. Regras em ../seguranca.md, &quot;Navegador conhecido&quot;
+      schema:
+        type: string
   parameters:
+    KnownBrowser:
+      name: flowbank_admin_browser
+      in: cookie
+      description: &gt;-
+        Enviado pelo próprio navegador. Só isenta do limite de tentativas por IP, e só na conta que já entrou nele. Ausente ou inválido, o login
+        segue sem a isenção
+      schema:
+        type: string
     Cursor:
       name: cursor
       in: query

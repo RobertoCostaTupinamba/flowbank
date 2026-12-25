@@ -141,7 +141,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>🔑 exige o cabeçalho <code>Idempotency-Key</code>. 🔐 pede um código do aplicativo; código de recuperação não serve. A troca de senha só o pede a quem tem segundo fator. Trocar o segundo fator pede a senha e um código, do aplicativo ou de recuperação. Fora do prefixo: <code>GET /healthz</code> (processo de pé) e <code>GET /readyz</code> (banco responde), ambos sem corpo.</p>
+<p>🔑 exige o cabeçalho <code>Idempotency-Key</code>. 🔐 pede um código do aplicativo; código de recuperação não serve. A troca de senha só o pede a quem tem segundo fator. Trocar o segundo fator pede a senha e um código, do aplicativo ou de recuperação, que é gasto ao começar. Fora do prefixo: <code>GET /healthz</code> (processo de pé) e <code>GET /readyz</code> (banco responde), ambos sem corpo.</p>
 <h2 id="rotas-do-administrador">Rotas do administrador</h2>
 <p>Toda escrita exige código dos últimos 5 minutos; sem ele, 403 <code>step_up_required</code>.</p>
 <div class="table"><table>
@@ -217,7 +217,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>401</td>
 <td><code>invalid_code</code></td>
-<td>Código errado, vencido, já usado, ou de recuperação onde só serve o do aplicativo, sem dizer qual. A mensagem manda esperar o próximo código. Também ao confirmar um segundo fator que ninguém pediu</td>
+<td>Código errado, vencido, já usado, ou de recuperação onde só serve o do aplicativo, sem dizer qual. A mensagem manda esperar o próximo código. Também ao confirmar um segundo fator que ninguém pediu ou cujo prazo de 10 minutos venceu</td>
 </tr>
 <tr>
 <td>403</td>
@@ -479,6 +479,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <h2 id="contrato-no-código">Contrato no código</h2>
 <ul>
 <li>Backend: um pacote por contrato. <code>oapi-codegen</code> gera tipos e a interface <code>StrictServerInterface</code>. Um método ausente não compila.</li>
+<li><strong>Dois cookies na mesma resposta.</strong> O código gerado escreve um só <code>Set-Cookie</code>. As respostas deixam <code>SetCookie</code> vazio, e um <code>StrictMiddleware</code> escreve o de sessão e o de <a href="seguranca.html#navegador-conhecido">navegador conhecido</a> com <code>http.SetCookie</code>.</li>
 <li>Frontend: <code>openapi-typescript</code> gera os tipos e <code>openapi-fetch</code> os aplica nas chamadas.</li>
 <li>Os arquivos gerados são versionados. <code>make generate</code> seguido de <code>git diff --exit-code</code> prova que estão em dia.</li>
 </ul>

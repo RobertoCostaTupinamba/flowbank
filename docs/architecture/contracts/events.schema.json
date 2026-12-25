@@ -180,7 +180,7 @@
       }
     },
     "core.security.recorded.v1": {
-      "description": "Acesso, credencial, carteira criada ou consulta de administrador. actor_user_id é quem fez, nulo quando não se sabe (login com falha, ato no terminal). subject_user_id é a conta atingida, nula quando o e-mail ou a busca não achou ninguém. Nunca leva e-mail, senha ou código.",
+      "description": "Acesso, credencial, carteira criada, limite baixado pela própria pessoa ou consulta de administrador. actor_user_id é quem fez, nulo quando não se sabe (login com falha, ato no terminal). subject_user_id é a conta atingida, nula quando o e-mail ou a busca não achou ninguém. Nunca leva e-mail, senha ou código.",
       "type": "object",
       "required": ["action", "actor_user_id", "subject_user_id", "process", "details"],
       "properties": {

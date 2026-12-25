@@ -1,6 +1,6 @@
 # ADR 013: NATS JetStream depois do outbox
 
-**Situação:** proposta, aguarda o dono. Substitui o [ADR 007](007-outbox-sem-broker.md)
+**Situação:** aprovada pelo dono em 24/12/2026. Substitui o [ADR 007](007-outbox-sem-broker.md)
 
 **Motivo:** prática, a serviço da auditoria e do risco
 

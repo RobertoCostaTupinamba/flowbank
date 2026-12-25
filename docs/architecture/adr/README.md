@@ -1,6 +1,6 @@
 # Decisões arquiteturais
 
-Todas estão em **proposta** até o dono aprovar. Como o adendo mudou os objetivos, três foram substituídas, com o motivo no topo de cada uma, e o texto original foi mantido. As revistas dizem, na primeira linha, o que mudou.
+O dono aprovou todas em 24/12/2026, menos as substituídas. Como o adendo mudou os objetivos, três foram substituídas, com o motivo no topo de cada uma, e o texto original foi mantido. As revistas dizem, na primeira linha, o que mudou.
 
 Nas novas, "Motivo" separa o que é **requisito** do dono do que é **prática** de sistemas distribuídos que ele pediu.
 

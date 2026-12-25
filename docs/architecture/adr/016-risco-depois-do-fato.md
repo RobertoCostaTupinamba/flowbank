@@ -1,6 +1,6 @@
 # ADR 016: Detecção de suspeitas depois do fato, sem bloquear
 
-**Situação:** proposta, aguarda o dono. É a pergunta 1 de [perguntas](../suposicoes-riscos-perguntas.md)
+**Situação:** aprovada pelo dono em 24/12/2026. É a resposta à pergunta 1 de [perguntas](../suposicoes-riscos-perguntas.md)
 
 **Motivo:** a detecção é requisito; o serviço separado é prática
 

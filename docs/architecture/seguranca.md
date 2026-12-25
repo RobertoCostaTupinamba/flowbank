@@ -37,11 +37,11 @@ Todo ato é uma linha em `admin_actions` ou `reversal_approvals`, com motivo, e 
 Valem para desbloquear carteira, subir limite e apagar segundo fator. O banco garante:
 
 - **Um em aberto por alvo e tipo.** O segundo recebe 409 `action_exists`.
-- **Proteção mais nova vence.** Bloquear a carteira de novo cancela o desbloqueio em aberto; baixar o limite, pela própria pessoa ou por um administrador, cancela o aumento. Confirmar depois dá 409.
+- **Proteção mais nova vence.** Bloquear a carteira de novo cancela o desbloqueio em aberto; baixar o limite, pela própria pessoa ou por um administrador, cancela o aumento. Confirmar depois dá 409. Isso vale mesmo para um pedido que ainda está sendo gravado: pedidos e proteções do mesmo alvo passam um por vez, e a proteção espera o pedido para então cancelá-lo.
 - **24 horas.** Depois disso o pedido vence e não aceita confirmação. Aparece como "Vencido" na lista assim que o `core-worker` o marca, ou quando alguém faz outro igual.
 - **Subir é subir.** Um aumento para valor igual ou menor que o atual é recusado já no pedido.
 
-**Saída de um administrador.** `admin remove`, no terminal, desativa a conta: apaga segundo fator, códigos e sessões e troca a senha por um valor que nenhuma digitação confere. Os pedidos dele em aberto são cancelados, e as aprovações que ainda não completaram um estorno deixam de contar. O que já foi feito continua valendo, e o histórico permanece.
+**Saída de um administrador.** `admin remove`, no terminal, desativa a conta: apaga segundo fator, códigos e sessões e troca a senha por um valor que nenhuma digitação confere. Os pedidos dele em aberto são cancelados, inclusive um que esteja sendo gravado naquele instante, e as aprovações que ainda não completaram um estorno deixam de contar. O que já foi feito continua valendo, e o histórico permanece.
 
 ## Segundo fator
 
@@ -51,12 +51,12 @@ Valem para desbloquear carteira, subir limite e apagar segundo fator. O banco ga
 | Para quem | Obrigatório para administrador; opcional para cliente |
 | Quando é pedido | Ao entrar e, se o último código do aplicativo nesta sessão tiver mais de 5 minutos, de novo, nas ações marcadas acima, na transferência que passa de R$ 1.000,00 no dia, ao trocar a senha e ao desligar o próprio segundo fator. O código digitado ao entrar conta como recente; o de recuperação, não |
 | Guarda do segredo | 160 bits aleatórios, cifrados com AES-256-GCM. O id da pessoa entra na cifra: copiar o segredo cifrado para outra conta não funciona. A chave está em um arquivo de segredo, fora do banco |
-| Reuso de código | Impossível. O banco guarda o último intervalo usado e só aceita um maior. O mesmo código enviado 20 vezes ao mesmo tempo vale uma. Digitar de novo o que ainda está na tela do aplicativo dá `invalid_code` e conta como erro; a mensagem manda esperar o próximo |
+| Reuso de código | Impossível. O banco guarda o último intervalo usado e só aceita um maior. O mesmo código enviado 20 vezes ao mesmo tempo vale uma. Ao confirmar um aparelho novo, conta só o segredo novo: o código dele vale mesmo que o do antigo tenha sido usado no mesmo intervalo, e passa a ser o último usado. Digitar de novo o que ainda está na tela do aplicativo dá `invalid_code` e conta como erro; a mensagem manda esperar o próximo |
 | Código errado | 5 por conta a cada 5 minutos; depois, 429 |
 | Recuperação | 10 códigos de uso único, de 80 bits, mostrados uma vez e guardados só como hash. Servem para duas coisas: entrar, e trocar o segundo fator junto com a senha. **Não** confirmam ações nem contam como código recente. A tela mostra quantos restam |
-| Ligar | Exige a senha. Só vale depois de um código correto, que mostra os 10 códigos de recuperação. Pedir o segredo de novo substitui o anterior; abandonar no meio não muda nada |
-| Trocar de aparelho, ou gerar novos códigos | Exige a senha **e** um código, do aplicativo atual ou de recuperação, que é gasto ali. O antigo vale até o novo receber um código correto. Os 10 códigos são refeitos |
-| O que ligar, trocar e desligar causam | Encerram as outras sessões e avisam a pessoa. Depois de ligar ou trocar, o teto de R$ 1.000,00 por dia vale por mais 24 horas |
+| Ligar | Exige a senha. Só vale depois de um código correto, que mostra os 10 códigos de recuperação. O segredo vale 10 minutos: depois disso, confirmar dá `invalid_code`, e é preciso começar de novo. Pedir outro substitui o anterior; abandonar no meio não muda o que já valia |
+| Trocar de aparelho, ou gerar novos códigos | Exige a senha **e** um código, do aplicativo atual ou de recuperação. **O código é gasto ao começar, mesmo que a troca não termine**, e a tela avisa antes. O antigo vale até o novo receber um código correto. Os 10 códigos são refeitos |
+| O que ligar, trocar e desligar causam | Encerram as outras sessões, fazem os outros navegadores deixarem de ser [conhecidos](#navegador-conhecido) e avisam a pessoa. Depois de ligar ou trocar, o teto de R$ 1.000,00 por dia vale por mais 24 horas |
 | Cliente perdeu o aparelho e tem os códigos | Entra com um e troca com outro. Com um só restante, não o gasta para entrar: pede a dois administradores |
 | Cliente perdeu o aparelho e os códigos | Dois administradores apagam o segundo fator. As sessões caem, a pessoa é avisada na aplicação e volta ao teto de R$ 1.000,00 por dia, até 24 horas depois de ligar outro |
 | Administrador perdeu o aparelho | `admin reset`, no terminal. Um código de recuperação deixa entrar e consultar, mas não agir. Nenhum colega consegue fazer isso pela web |
@@ -71,13 +71,13 @@ Como não há e-mail nem telefone, a prova de identidade de quem pede a remoçã
 | Cliente **com** segundo fator | Saber que a senha está certa e errar códigos de propósito, o que faz o dono esperar até 5 minutos para entrar | Ver ou mover qualquer coisa |
 | Administrador | O mesmo que na linha acima | Ver ou decidir qualquer coisa |
 
-O dono que ficou para fora depende dos administradores: um bloqueia as carteiras na hora, dois apagam o segundo fator. Se a senha também foi trocada, não há como devolver a conta, porque [não há recuperação de senha](#senha). Isto é um limite aceito do segundo fator opcional, e está na [pergunta 3 ao dono](suposicoes-riscos-perguntas.md#perguntas-que-só-o-dono-pode-responder).
+O dono que ficou para fora depende dos administradores: um bloqueia as carteiras na hora, dois apagam o segundo fator. Se a senha também foi trocada, não há como devolver a conta, porque [não há recuperação de senha](#senha). Isto é um limite aceito do segundo fator opcional, que o dono aprovou na [pergunta 3](suposicoes-riscos-perguntas.md#perguntas-respondidas-pelo-dono).
 
 ## Senha
 
 - Argon2id com 19 MiB, 2 passagens e paralelismo 1, o mínimo recomendado pela OWASP. No máximo 4 cálculos ao mesmo tempo por processo, para que uma rajada de logins não esgote a memória.
 - De 12 a 128 caracteres, qualquer composição, sem alterar o que foi digitado. Recusa as que estão em uma lista de senhas comuns embutida e as que contêm "flowbank" ou o e-mail.
-- Trocar exige a atual e, se houver segundo fator, um código recente. Encerra as outras sessões e avisa a pessoa. Senha errada aqui, ou ao ligar o segundo fator, conta no limite de login.
+- Trocar exige a atual e, se houver segundo fator, um código recente. Encerra as outras sessões e avisa a pessoa. Senha errada aqui, ou ao ligar o segundo fator, conta no limite de login por IP e e-mail.
 - **Não há recuperação de senha esquecida**, porque não há canal para provar a identidade.
 
 ## Sessão
@@ -92,7 +92,8 @@ O dono que ficou para fora depende dos administradores: um bloqueia as carteiras
 
 | Contador | Conta | Limite |
 |---|---|---|
-| Login, por IP + e-mail | Só falhas | 5 por minuto |
+| Login, por IP + e-mail | Só falhas, de todos | 5 por minuto |
+| Login, por IP | Só falhas, menos as de um [navegador conhecido](#navegador-conhecido) naquela conta | 30 por minuto |
 | Segundo fator, por conta | Só falhas | 5 a cada 5 minutos |
 | Cadastro, por IP | Toda tentativa | 30 por minuto |
 | Consulta de destinatário, por pessoa | Toda consulta | 60 por minuto |
@@ -100,9 +101,32 @@ O dono que ficou para fora depende dos administradores: um bloqueia as carteiras
 
 - Os contadores ficam no **banco**, comuns a todas as réplicas, e sobrevivem a uma reinicialização.
 - A tentativa é contada **antes** de conferir a senha e descontada se der certo. Contada depois, 50 palpites simultâneos passariam todos. Conferido: com limite 5, só 5 chegam a ser verificados.
+- **Conta só quem já tem uma das 4 vagas de cálculo da senha.** Contando quem ainda está na fila, 100 pessoas com a senha certa, entrando juntas de navegadores novos, geravam 59 recusas falsas; assim, nenhuma.
+- **Os dois contadores de login somam na mesma transação**, sempre o de IP + e-mail primeiro. Se um deles passar do limite, nada é somado e a senha não é conferida: uma tentativa recusada não prejudica outra pessoa.
 - Atingido o limite, até a senha certa recebe 429, com `Retry-After`. Se passasse, quem adivinha saberia que acertou.
-- **Atrás da rede do Docker todos podem aparecer com o mesmo IP.** Daí três efeitos aceitos. Não há limite de login só por IP: ele deixaria uma pessoa impedir o login de todas. Sem ele, tentar uma senha comum em muitos e-mails é contido só pelo custo do cálculo e pela lista de senhas proibidas. E quem errar de propósito a senha de alguém faz essa pessoa esperar até um minuto, e quem fizer 30 cadastros por minuto atrasa os cadastros dos outros.
+- **Atrás da rede do Docker todos podem aparecer com o mesmo IP.** Daí três efeitos aceitos. Enquanto alguém tenta senhas em muitas contas, quem entra por um navegador **novo** espera; quem já usa o sistema não percebe. Quem errar de propósito a senha de alguém faz essa pessoa esperar até um minuto, mesmo em navegador conhecido. E quem fizer 30 cadastros por minuto atrasa os cadastros dos outros.
+- **O que ainda passa:** uma senha comum pode ser tentada em 30 contas por minuto a partir de cada endereço. Sem o contador por IP, seriam cerca de 200 por segundo.
 - Não há bloqueio permanente de conta, para que um atacante não tranque a vítima de vez.
+
+### Navegador conhecido
+
+Um cookie que diz "esta conta já entrou neste navegador". Serve **só** para não contar no limite de login por IP. Não abre sessão, não dispensa a senha nem o segundo fator, e o limite por IP + e-mail continua valendo.
+
+| Ponto | Definição |
+|---|---|
+| Nome | `flowbank_app_browser` no cliente, `flowbank_admin_browser` no administrador |
+| Atributos | `HttpOnly`, `SameSite=Strict`, `Path=/v1/sessions`, `Max-Age` de 30 dias; `Secure` como no cookie de sessão |
+| Conteúdo | `v1.<id da pessoa>.<contador>.<emissão, em segundos Unix>.<assinatura>`. O contador é `users.browser_epoch`. Nada disso é segredo |
+| Assinatura | HMAC-SHA256, em base64url sem `=`, dos bytes `flowbank-browser-v1\n<app ou admin>\n<id>\n<contador>\n<emissão>`, com `\n` como quebra de linha |
+| Chave | 32 bytes aleatórios. `browser_key_app` fica só no `core-api`; `browser_key_admin`, só no `core-admin` |
+| Quando é emitido | Sempre que uma sessão fica completa: depois da senha e, para quem tem segundo fator, também do código. No cadastro, idem. Cada login renova os 30 dias |
+| Quando é aceito | A assinatura confere, o id é o da conta do e-mail digitado, o contador é o atual e a emissão tem menos de 30 dias. Fora disso, o login segue como se não houvesse cookie, sem erro diferente |
+| Quando deixa de valer | Tudo que encerra as outras sessões soma 1 ao contador, na mesma transação: trocar a senha; encerrar as outras sessões; ligar, trocar ou desligar o segundo fator; um administrador encerrar as sessões; dois apagarem o segundo fator; `admin reset`. O navegador que fez a mudança recebe um cookie novo. Também: 30 dias, ou a troca da chave |
+| Sair | **Não** invalida. É ao entrar de novo que ele serve |
+| Duas contas no mesmo navegador | Só a última a entrar é conhecida |
+| Se for copiado | Rende 5 palpites por minuto naquela conta, o mesmo que já se tem sem ele |
+
+O vínculo com a conta é indispensável: sem ele, um atacante entraria na própria conta e ficaria isento para atacar as outras.
 
 ## Navegador
 

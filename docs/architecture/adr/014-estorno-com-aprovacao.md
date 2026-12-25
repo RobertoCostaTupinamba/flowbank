@@ -1,6 +1,6 @@
 # ADR 014: Estorno pedido por quem enviou e aprovado por administrador
 
-**Situação:** proposta, aguarda o dono. Substitui o [ADR 008](008-estorno.md). É a pergunta 2 de [perguntas](../suposicoes-riscos-perguntas.md)
+**Situação:** aprovada pelo dono em 24/12/2026. Substitui o [ADR 008](008-estorno.md). É a resposta à pergunta 2 de [perguntas](../suposicoes-riscos-perguntas.md)
 
 **Motivo:** requisito
 

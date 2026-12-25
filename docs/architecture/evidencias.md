@@ -1,14 +1,14 @@
-# O que foi testado nesta proposta
+# O que foi testado no desenho
 
 Em 24/12/2026, os esquemas e os mecanismos foram postos à prova com PostgreSQL 18.7, NATS 2.15.4 e SQLite temporários, fora do repositório e do Docker. Os roteiros eram descartáveis, em JavaScript, e não fazem parte da entrega. **Isto prova o desenho, não a implementação:** o QA deve refazer tudo contra o código em Go.
 
-Os resultados são do esquema atual, salvo os marcados com **¹**, que vêm da primeira proposta, e os marcados com **²**, da segunda. O mecanismo deles não mudou e eles não foram repetidos.
+Os resultados são do esquema atual, salvo os marcados com **¹**, que vêm da primeira proposta, e os marcados com **²**, da segunda. O mecanismo deles não mudou e eles não foram repetidos. Os da seção [Entre serviços](#entre-serviços) são da versão que o dono aprovou, commit fc2444b: o ajuste seguinte não tocou na publicação de eventos.
 
 Cada processo usou a sua própria credencial (`core_api`, `core_admin`, `core_worker`), inclusive na reconciliação. O dono das tabelas só aparece para montar cenários e para fazer o papel de quem tomou o banco.
 
 ## O que as duas revisões encontraram
 
-O mesmo roteiro, com 36 conferências, rodou na versão revisada (commit 35aba44) e nesta. **Antes, 28 falhavam. Agora, nenhuma.**
+O mesmo roteiro, com 36 conferências, rodou na versão revisada (commit 35aba44) e na atual. **Antes, 28 falhavam. Agora, nenhuma.**
 
 | Tentativa | Antes | Agora |
 |---|---|---|
@@ -25,6 +25,21 @@ O mesmo roteiro, com 36 conferências, rodou na versão revisada (commit 35aba44
 | Estorno entre carteiras da mesma pessoa | Aceito | Recusado |
 | Aprovação, ato ou pedido pendente de administrador removido | Valiam | Não contam; pedido cancelado |
 | Uso diário de depósitos adulterado | Passava na conferência | Acusado |
+
+## Pedido e proteção ao mesmo tempo
+
+A última revisão achou uma brecha que o roteiro acima não via: um pedido **ainda não gravado** quando a proteção roda. Cada linha abre a transação do pedido, roda a proteção, grava o pedido e tenta confirmá-lo com outra pessoa.
+
+| Corrida | Em fc2444b | Agora |
+|---|---|---|
+| Desbloqueio pedido, carteira bloqueada de novo | Confirmado: a carteira ficou desbloqueada | A proteção espera, cancela o pedido, e a confirmação é recusada |
+| Pedido de um administrador que está sendo removido | Confirmado | Cancelado e recusado |
+| Aumento pedido, a própria pessoa baixa o limite | Confirmado: limite de R$ 90.000,00 | Cancelado e recusado; vale o limite baixado |
+| O mesmo, com a redução feita por um administrador | Confirmado: limite de R$ 90.000,00 | Cancelado e recusado |
+| A remoção começou antes, e o removido pede algo | Aceito | Recusado |
+| 12 conexões misturando todos esses atos por 8 segundos, sobre 4 pessoas | Pedidos antigos confirmados depois de uma proteção mais nova: 4 | **Nenhum**; nenhum deadlock, em três rodadas |
+
+Tirando só as duas travas do esquema atual, as cinco primeiras voltam a falhar. Uma proteção espera no máximo os 2 segundos em que o banco encerra uma transação parada.
 
 ## Dinheiro, limite e bloqueio
 
@@ -89,11 +104,31 @@ O mesmo roteiro, com 36 conferências, rodou na versão revisada (commit 35aba44
 | O mesmo código 20 vezes ao mesmo tempo | 1 aceito |
 | O mesmo código de recuperação 20 vezes ao mesmo tempo | 1 aceito |
 | Troca de segundo fator abandonada no meio | O antigo continua valendo |
+| Código do aparelho antigo e, no mesmo intervalo de 30 segundos, o do novo | Os dois aceitos; 20 confirmações ao mesmo tempo valem uma; o código do novo não serve de novo. Antes, o segundo era recusado |
+| Confirmar um segredo pedido há mais de 10 minutos, ou já substituído por outro pedido | Recusado; o que valia continua |
+| Baixar o próprio limite | Um evento, gravado pelo banco. Antes, nenhum |
 | Segredo cifrado copiado para outra pessoa | Não abre |
 | 50 palpites simultâneos, limite 5 | 5 conferidos |
 | Webhook com corpo, id, chave ou destino trocado, ou com 6 minutos ² | Recusado |
 | Exemplo oficial da assinatura `v2a` do Standard Webhooks ² | Confere |
 | Troca de chave com duas assinaturas ² | Aceita, sem perder avisos |
+
+## Login sob ataque
+
+O [navegador conhecido](seguranca.md#navegador-conhecido) e os dois contadores, com o SQL executado pelos papéis reais.
+
+| Cenário | Resultado |
+|---|---|
+| Uma senha tentada em 297 contas ao mesmo tempo, do mesmo endereço | 30 conferidas, 267 recebem 429 |
+| Durante o ataque: a pessoa, no navegador em que já entrou | Entra |
+| Durante o ataque: a mesma pessoa, com a senha certa, em navegador novo | 429 |
+| Durante o ataque: entrar como A com o cookie de B | 429 |
+| Cookie com id, contador, data ou assinatura trocados; de outra chave; de outro público; com data futura; de 30 dias; ilegível | 429 em todos, como se não houvesse cookie |
+| 200 palpites simultâneos no navegador conhecido da própria conta | 5 conferidos |
+| Trocar a senha, encerrar as outras sessões, administrador encerrar as sessões, dois administradores apagarem o segundo fator | O cookie antigo deixa de valer; o novo vale |
+| Sair | O cookie continua valendo |
+| 100 pessoas com a senha certa entrando juntas, de navegadores novos | 100 entram. Contando quem ainda está na fila do cálculo, 59 seriam recusadas |
+| Administrador | O mesmo comportamento, com chave e contadores próprios |
 
 ## Os testes falham quando a regra é quebrada?
 
@@ -106,6 +141,7 @@ Quebrei o algoritmo de propósito.
 | 7 e 15, transação sem evento | Falha: a auditoria acusa |
 | 11, limite sem trava | Falha: R$ 9.000,00 passam |
 | 12, bloqueio sem conferência no código | O banco recusa, como deve |
+| 14, sem as travas entre pedido e proteção | Falha: as corridas acima voltam a acontecer |
 
 ## Quedas e espera
 
@@ -137,7 +173,8 @@ Quebrei o algoritmo de propósito.
 
 - Os três OpenAPI passaram no lint do Redocly, com avisos de licença, descrição de grupos e um componente sem uso; geram Go que compila e TypeScript que passa em modo estrito.
 - Nenhum valor em `float` no Go gerado.
-- 1.247 eventos reais, dos sete tipos do core, criados pelos gatilhos durante os testes, são válidos em `events.schema.json`. A prova e o alerta foram conferidos com exemplos.
+- O login gerado em Go recebe o cookie de navegador conhecido e responde com dois `Set-Cookie`, por um `StrictMiddleware`. O teste compilou e passou.
+- 1.247 eventos reais, dos sete tipos do core, criados pelos gatilhos durante os testes de dinheiro, são válidos em `events.schema.json`. Os 5.495 das corridas, com limite baixado e administrador removido, também. A prova e o alerta foram conferidos com exemplos.
 - O exemplo de assinatura em [auditoria e risco](auditoria-e-risco.md) foi gerado e conferido por código.
 - Situações, tipos e motivos de recusa que a API mostra são os mesmos do banco, comparados por programa.
 
@@ -151,6 +188,7 @@ Quebrei o algoritmo de propósito.
 - **Nada em Docker:** imagens, Compose, limites de memória e redes.
 - **Nada em Go** além do código gerado. As regras do `risk` são só texto; o arquivo de esquema executa.
 - TLS, TLS mútuo e a troca de cada segredo. O NATS foi testado com NKey, sem TLS.
+- O login no Go e no navegador: a fila de cálculo da senha, a leitura do cookie e o encerramento de sessões junto com a troca do contador foram provados em roteiro, com um atraso no lugar do Argon2id.
 - O teto de 24 horas depois de ligar o segundo fator, a ordem das recusas e as três tentativas são do código, não do banco. Foram provados só no roteiro; os testes de cada [etapa](etapas.md) devem repeti-los no Go.
 - `make verify` com os seus códigos de saída, a separação do pacote do avaliador e o ensaio de restaurar a versão de referência. Só existem quando houver código.
 - O processo do provedor, inclusive a consulta quando o webhook não chega.

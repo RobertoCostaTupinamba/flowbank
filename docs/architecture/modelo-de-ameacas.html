@@ -219,10 +219,24 @@ pedido e valor`&quot;| worker
 </tr>
 </thead>
 <tbody><tr>
-<td>Adivinhar senha, inclusive em paralelo</td>
+<td>Adivinhar a senha de uma conta, inclusive em paralelo</td>
 <td>Contagem antes da conferência, por IP e e-mail</td>
 <td>Banco</td>
-<td>50 palpites simultâneos para um e-mail: no máximo 5 conferidos. Uma senha em muitos e-mails <a href="seguranca.html#limite-de-tentativas">não é limitada</a></td>
+<td>50 palpites simultâneos para um e-mail: no máximo 5 conferidos, também com o cookie de navegador conhecido</td>
+<td>6.3.1</td>
+</tr>
+<tr>
+<td>Tentar uma senha comum em muitas contas</td>
+<td>Contagem de falhas por IP, 30 por minuto, da qual só escapa o <a href="seguranca.html#navegador-conhecido">navegador conhecido</a> naquela conta</td>
+<td>Banco</td>
+<td>Uma senha em 297 contas ao mesmo tempo: 30 conferidas, as outras 429. No meio disso, quem já entrou naquele navegador entra; de um navegador novo, 429</td>
+<td>6.3.1</td>
+</tr>
+<tr>
+<td>Forjar ou reaproveitar o cookie de navegador conhecido</td>
+<td>Assinatura com chave de cada processo; vínculo com conta e público, contador e prazo</td>
+<td><code>core-api</code>, <code>core-admin</code></td>
+<td>Com o IP no limite, entrar como A com o cookie de B, com id, contador, data ou assinatura trocados, de 30 dias, do outro público e de antes de trocar a senha ou encerrar sessões: 429 em todos. Só o cookie, sem a senha: 401</td>
 <td>6.3.1</td>
 </tr>
 <tr>
@@ -236,7 +250,7 @@ pedido e valor`&quot;| worker
 <td>Descobrir quem é cliente</td>
 <td>Mesma resposta e mesmo tempo no login</td>
 <td><code>core-api</code></td>
-<td>200 tentativas com e-mail existente e 200 com inexistente, alternadas e abaixo do limite de tentativas: corpo idêntico, e medianas de tempo com menos de 10% de diferença</td>
+<td>200 tentativas com e-mail existente e 200 com inexistente, alternadas, com os contadores zerados a cada 20: corpo idêntico, e medianas de tempo com menos de 10% de diferença</td>
 <td>6.3.8, em parte</td>
 </tr>
 <tr>
@@ -407,9 +421,9 @@ pedido e valor`&quot;| worker
 </tr>
 <tr>
 <td>Usar um pedido antigo para desfazer uma proteção nova</td>
-<td>Um em aberto por alvo e tipo, cancelado por proteção mais nova, vencido em 24 horas</td>
+<td>Um em aberto por alvo e tipo, cancelado por proteção mais nova, vencido em 24 horas; pedidos e proteções do mesmo alvo passam um por vez</td>
 <td>Banco</td>
-<td>Regra 14</td>
+<td>Regra 14, com as três corridas</td>
 <td>2.3.5</td>
 </tr>
 <tr>

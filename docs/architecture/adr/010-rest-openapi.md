@@ -1,6 +1,6 @@
 # ADR 010: REST com o contrato escrito antes do código
 
-**Situação:** proposta, aguarda o dono. **Revista com o adendo:** são três contratos, um por público.
+**Situação:** aprovada pelo dono em 24/12/2026. **Revista com o adendo:** são três contratos, um por público.
 
 **Contexto.** Frontend, backend e testes serão feitos ao mesmo tempo, por workers que não conversam entre si.
 

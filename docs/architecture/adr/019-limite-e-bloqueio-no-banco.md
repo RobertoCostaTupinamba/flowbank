@@ -1,6 +1,6 @@
 # ADR 019: Limite diário e bloqueio garantidos no banco
 
-**Situação:** proposta, aguarda o dono
+**Situação:** aprovada pelo dono em 24/12/2026
 
 **Motivo:** requisito
 

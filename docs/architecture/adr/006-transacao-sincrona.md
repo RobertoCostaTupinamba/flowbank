@@ -1,6 +1,6 @@
 # ADR 006: Resultado imediato, sem estado pendente e sem saga
 
-**Situação:** proposta, aguarda o dono. **Revista com o adendo:** vale para transferência e para o movimento do estorno. O depósito tem estados, porque depende de outra empresa.
+**Situação:** aprovada pelo dono em 24/12/2026. **Revista com o adendo:** vale para transferência e para o movimento do estorno. O depósito tem estados, porque depende de outra empresa.
 
 **Contexto.** É comum modelar transferências com estados como pendente e processando, resolvidos por um processo em segundo plano.
 

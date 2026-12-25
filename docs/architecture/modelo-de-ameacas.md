@@ -54,9 +54,11 @@ Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe
 
 | Ameaça | Controle | Onde fica | Teste | ASVS |
 |---|---|---|---|---|
-| Adivinhar senha, inclusive em paralelo | Contagem antes da conferência, por IP e e-mail | Banco | 50 palpites simultâneos para um e-mail: no máximo 5 conferidos. Uma senha em muitos e-mails [não é limitada](seguranca.md#limite-de-tentativas) | 6.3.1 |
+| Adivinhar a senha de uma conta, inclusive em paralelo | Contagem antes da conferência, por IP e e-mail | Banco | 50 palpites simultâneos para um e-mail: no máximo 5 conferidos, também com o cookie de navegador conhecido | 6.3.1 |
+| Tentar uma senha comum em muitas contas | Contagem de falhas por IP, 30 por minuto, da qual só escapa o [navegador conhecido](seguranca.md#navegador-conhecido) naquela conta | Banco | Uma senha em 297 contas ao mesmo tempo: 30 conferidas, as outras 429. No meio disso, quem já entrou naquele navegador entra; de um navegador novo, 429 | 6.3.1 |
+| Forjar ou reaproveitar o cookie de navegador conhecido | Assinatura com chave de cada processo; vínculo com conta e público, contador e prazo | `core-api`, `core-admin` | Com o IP no limite, entrar como A com o cookie de B, com id, contador, data ou assinatura trocados, de 30 dias, do outro público e de antes de trocar a senha ou encerrar sessões: 429 em todos. Só o cookie, sem a senha: 401 | 6.3.1 |
 | Usar senhas vazadas | Lista de senhas comuns, segundo fator | `core-api` | Cadastrar com senha da lista: 422 | 6.2.4, 6.3.3 |
-| Descobrir quem é cliente | Mesma resposta e mesmo tempo no login | `core-api` | 200 tentativas com e-mail existente e 200 com inexistente, alternadas e abaixo do limite de tentativas: corpo idêntico, e medianas de tempo com menos de 10% de diferença | 6.3.8, em parte |
+| Descobrir quem é cliente | Mesma resposta e mesmo tempo no login | `core-api` | 200 tentativas com e-mail existente e 200 com inexistente, alternadas, com os contadores zerados a cada 20: corpo idêntico, e medianas de tempo com menos de 10% de diferença | 6.3.8, em parte |
 | Reusar código do segundo fator | Intervalo só cresce | Banco | O mesmo código 20 vezes ao mesmo tempo: um aceito | 6.5.1 |
 | Ler segredos do segundo fator no banco | AES-GCM com chave fora do banco | Arquivo de segredo | Copiar o segredo cifrado para outra conta: não abre | 11.3 |
 | Ligar ou trocar o segundo fator com a senha roubada para movimentar mais | Teto de R$ 1.000,00 por 24 horas depois de ligar, religar ou trocar; troca exige senha e código | `core-api` | Ligar e transferir R$ 1.000,01 com 23 h 59 min: 403 `second_factor_too_new`; com 24 h: 201. Trocar com código de recuperação e sem a senha: 401. Entrar com código de recuperação e tentar ação sensível: 403 | 6.4.4 |
@@ -87,7 +89,7 @@ Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe
 | Aprovar o próprio pedido ou decidir sozinho | Segunda pessoa | Banco | Regra 14 | 2.3.5 |
 | Criar outro administrador | Só pelo terminal | Banco | Com todos os papéis, inserir e promover: falha | 8.2.1 |
 | Desligar a proteção de uma conta para tomá-la | Segunda pessoa; o administrador não define senha nem código; a pessoa é avisada | Banco | Um só administrador pede e confirma: recusado. Com dois: sessões da pessoa encerradas, aviso na próxima entrada, teto de R$ 1.000,00 de volta e, sem a senha, nada de entrar | 6.4.4 |
-| Usar um pedido antigo para desfazer uma proteção nova | Um em aberto por alvo e tipo, cancelado por proteção mais nova, vencido em 24 horas | Banco | Regra 14 | 2.3.5 |
+| Usar um pedido antigo para desfazer uma proteção nova | Um em aberto por alvo e tipo, cancelado por proteção mais nova, vencido em 24 horas; pedidos e proteções do mesmo alvo passam um por vez | Banco | Regra 14, com as três corridas | 2.3.5 |
 | Copiar as senhas cifradas dos clientes para quebrá-las fora | `core_admin` não lê essa coluna; só a de administradores, por uma função | Banco | Com o papel dele, ler a senha de cliente: recusado | 8.2.3 |
 | Espionar clientes | Busca exata, 60 por minuto, cada consulta auditada, regra `admin_browsing` | `core-admin`, `audit` | 31 consultas em uma hora: um alerta e 31 linhas no diário | 16.3 |
 | Apagar rastros | Atos só recebem `INSERT` e decisão; diário fora do alcance | Outro serviço | Regra 15 | 16.4.2 |

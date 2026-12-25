@@ -1,6 +1,6 @@
 # ADR 012: Núcleo financeiro indivisível e três serviços ao redor
 
-**Situação:** proposta, aguarda o dono. Substitui o [ADR 001](001-monolito-modular.md)
+**Situação:** aprovada pelo dono em 24/12/2026. Substitui o [ADR 001](001-monolito-modular.md)
 
 **Motivo:** requisito para `provider` e `audit`; prática para `risk`
 

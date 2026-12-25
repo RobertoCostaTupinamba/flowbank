@@ -1,6 +1,6 @@
 # ADR 011: OpenTelemetry com um container de observabilidade
 
-**Situação:** proposta, aguarda o dono. **Revista com o adendo:** um trace passa a atravessar os serviços, e quem mede o atraso de um processo é sempre outro.
+**Situação:** aprovada pelo dono em 24/12/2026. **Revista com o adendo:** um trace passa a atravessar os serviços, e quem mede o atraso de um processo é sempre outro.
 
 **Contexto.** O pedido cita OpenTelemetry, Grafana e Prometheus. O ambiente é uma máquina de desenvolvimento.
 

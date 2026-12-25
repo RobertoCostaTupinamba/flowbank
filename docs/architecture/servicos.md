@@ -68,6 +68,7 @@ Arquivos em `secrets/`, fora do git, criados por `make secrets` com valores alea
 |---|---|
 | Senha de cada papel do banco | O processo daquele papel; `core_owner` e `audit_owner`, só os containers de migração |
 | `mfa_key`, cifra dos segredos de dois fatores | `core-api`, `core-admin` |
+| `browser_key_app` e `browser_key_admin`, assinam o cookie de [navegador conhecido](seguranca.md#navegador-conhecido) | `core-api`, a primeira; `core-admin`, a segunda |
 | Chave privada de webhook | `provider`. O `core-worker` tem só a pública |
 | Chave privada das provas | `audit`. A pública fica na página de operação |
 | Chaves NKey | Cada serviço, a sua. O NATS tem só as públicas |

@@ -1,6 +1,6 @@
 # ADR 017: Provedor com origem finita e webhook com assinatura assimétrica
 
-**Situação:** proposta, aguarda o dono
+**Situação:** aprovada pelo dono em 24/12/2026
 
 **Motivo:** requisito
 

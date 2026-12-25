@@ -1,6 +1,6 @@
 # ADR 015: Auditoria em outro serviço, com diário encadeado e provas cruzadas
 
-**Situação:** proposta, aguarda o dono
+**Situação:** aprovada pelo dono em 24/12/2026
 
 **Motivo:** requisito
 

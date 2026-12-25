@@ -1,10 +1,10 @@
 # Arquitetura do FlowBank
 
-**Situação: proposta, aguardando a aprovação do dono.** Nada foi implementado.
+**Situação: aprovada pelo dono em 24/12/2026, com todos os padrões.** Nada foi implementado ainda.
 
 O FlowBank simula transferências de dinheiro entre pessoas, com administradores, provedor de pagamentos, auditoria e detecção de suspeitas. Serve também para praticar sistemas distribuídos e para ser atacado, depois de pronto, por um avaliador independente.
 
-A proposta é **um núcleo financeiro que não se divide, o `core`, cercado por três serviços pequenos**: `provider`, de onde o dinheiro entra; `audit`, que vigia o núcleo de fora; e `risk`, que aponta operações suspeitas. O dinheiro se move em uma só transação de um só banco. Se os outros três pararem, transferências continuam.
+A arquitetura é **um núcleo financeiro que não se divide, o `core`, cercado por três serviços pequenos**: `provider`, de onde o dinheiro entra; `audit`, que vigia o núcleo de fora; e `risk`, que aponta operações suspeitas. O dinheiro se move em uma só transação de um só banco. Se os outros três pararem, transferências continuam.
 
 ## O que mudou
 
@@ -22,14 +22,11 @@ A proposta é **um núcleo financeiro que não se divide, o `core`, cercado por 
 
 **O que não mudou:** centavos inteiros, partidas dobradas, travas em ordem fixa, chave de idempotência na própria transação, histórico que não se altera e resultado imediato da transferência.
 
-## Para decidir
+## O que foi aprovado
 
-1. Leia [alternativas](alternativas.md): quatro opções, do sistema único a nove serviços, e por que ficar no meio.
-2. Responda às [três perguntas](suposicoes-riscos-perguntas.md#perguntas-que-só-o-dono-pode-responder): se o serviço `risk` entra, se um administrador pode estornar sem ouvir quem recebeu, e se o segundo fator é obrigatório para clientes. Sem resposta, vale o padrão indicado.
-3. Passe os olhos na lista abaixo e mude o que não servir.
-4. Veja os diagramas 2, 5, 12, 13 e 15, que mostram o essencial.
+O serviço `risk` entra, um administrador pode estornar sem ouvir quem recebeu, e o segundo fator é opcional para clientes. São os padrões das [três perguntas](suposicoes-riscos-perguntas.md#perguntas-respondidas-pelo-dono). As quatro opções comparadas estão em [alternativas](alternativas.md), e os diagramas 2, 5, 12, 13 e 15 mostram o essencial.
 
-### O que vale se você não disser nada
+### Valores aprovados
 
 | Assunto | Valor ou escolha |
 |---|---|
@@ -63,7 +60,7 @@ Os motivos e as demais escolhas estão em [suposições](suposicoes-riscos-pergu
 | [Operação](operacao.md) | Containers, memória, portas, métricas e o que fazer quando algo falha |
 | [Tecnologias](tecnologias.md) | Versões, alternativas descartadas e fontes |
 | [Etapas](etapas.md) | Ordem, trabalho em paralelo, versão de referência e o que o avaliador recebe |
-| [Suposições, riscos e perguntas](suposicoes-riscos-perguntas.md) | O que ainda depende do dono |
+| [Suposições, riscos e perguntas](suposicoes-riscos-perguntas.md) | O que o dono respondeu e o que pode mudar sem alterar a estrutura |
 | [Decisões (ADRs)](adr/README.md) | As 20 decisões, com as substituídas marcadas |
 | [Evidências](evidencias.md) | O que foi testado e o que não foi |
 
@@ -217,4 +214,4 @@ O fundo azul é uma transação do banco.
 
 Mostra quem tem o segundo fator ligado: todo administrador e o cliente que quiser. Para os demais clientes, a sessão fica completa depois da senha.
 
-**O que observar.** A tentativa é contada antes de a senha ser conferida, para que muitos palpites ao mesmo tempo não passem. Cada código vale uma vez. O código do login vale por 5 minutos para ações sensíveis; depois disso, elas pedem outro. Um código de recuperação deixa entrar, mas não vale para elas.
+**O que observar.** A tentativa é contada antes de a senha ser conferida, para que muitos palpites ao mesmo tempo não passem. Um [navegador em que a conta já entrou](seguranca.md#navegador-conhecido) não é barrado quando alguém tenta senhas em muitas contas do mesmo endereço. Cada código vale uma vez. O código do login vale por 5 minutos para ações sensíveis; depois disso, elas pedem outro. Um código de recuperação deixa entrar, mas não vale para elas.

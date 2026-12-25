@@ -35,7 +35,7 @@ Prefixo `/v1`. Exceto cadastro e login, todas exigem sessão completa.
 | `GET /dashboard` | Saldo total e 30 dias | 200 |
 | `GET /notifications` · `POST /notifications/{id}/read` | Avisos | 200 · 204 |
 
-🔑 exige o cabeçalho `Idempotency-Key`. 🔐 pede um código do aplicativo; código de recuperação não serve. A troca de senha só o pede a quem tem segundo fator. Trocar o segundo fator pede a senha e um código, do aplicativo ou de recuperação. Fora do prefixo: `GET /healthz` (processo de pé) e `GET /readyz` (banco responde), ambos sem corpo.
+🔑 exige o cabeçalho `Idempotency-Key`. 🔐 pede um código do aplicativo; código de recuperação não serve. A troca de senha só o pede a quem tem segundo fator. Trocar o segundo fator pede a senha e um código, do aplicativo ou de recuperação, que é gasto ao começar. Fora do prefixo: `GET /healthz` (processo de pé) e `GET /readyz` (banco responde), ambos sem corpo.
 
 ## Rotas do administrador
 
@@ -68,7 +68,7 @@ Formato `application/problem+json`. O cliente decide pelo `code`; `title` é a m
 | 400 | `invalid_request` | Só três casos: corpo que não é um objeto JSON legível, UUID malformado em qualquer lugar, `Idempotency-Key` ausente ou malformada |
 | 401 | `unauthenticated` | Sem sessão, vencida, encerrada ou ainda sem o segundo fator |
 | 401 | `invalid_credentials` | E-mail ou senha errados, sem dizer qual |
-| 401 | `invalid_code` | Código errado, vencido, já usado, ou de recuperação onde só serve o do aplicativo, sem dizer qual. A mensagem manda esperar o próximo código. Também ao confirmar um segundo fator que ninguém pediu |
+| 401 | `invalid_code` | Código errado, vencido, já usado, ou de recuperação onde só serve o do aplicativo, sem dizer qual. A mensagem manda esperar o próximo código. Também ao confirmar um segundo fator que ninguém pediu ou cujo prazo de 10 minutos venceu |
 | 403 | `cross_origin` | Requisição de escrita vinda de outro site |
 | 403 | `step_up_required` | Falta código dos últimos 5 minutos |
 | 403 | `second_factor_required` | A transferência passa de R$ 1.000,00 no dia e a pessoa não ligou o segundo fator |
@@ -165,5 +165,6 @@ O id da carteira é o código que se passa a quem vai transferir. Conhecê-lo pe
 ## Contrato no código
 
 - Backend: um pacote por contrato. `oapi-codegen` gera tipos e a interface `StrictServerInterface`. Um método ausente não compila.
+- **Dois cookies na mesma resposta.** O código gerado escreve um só `Set-Cookie`. As respostas deixam `SetCookie` vazio, e um `StrictMiddleware` escreve o de sessão e o de [navegador conhecido](seguranca.md#navegador-conhecido) com `http.SetCookie`.
 - Frontend: `openapi-typescript` gera os tipos e `openapi-fetch` os aplica nas chamadas.
 - Os arquivos gerados são versionados. `make generate` seguido de `git diff --exit-code` prova que estão em dia.

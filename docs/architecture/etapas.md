@@ -87,6 +87,7 @@ Um teste confere que as imagens normais não contêm o código de falha.
 - **Trocar a ordem dos eventos:** segurar a confirmação do primeiro no proxy. Os leitores com 64 entregas simultâneas recebem os seguintes antes. Para o `audit`, que recebe um por vez, o teste publica `seq` fora de ordem direto no broker.
 - **Perder os eventos:** a exclusão de mensagens é proibida a todos, então o teste para o NATS, apaga o volume dele, roda `nats-setup` e depois `republish`.
 - **Contas prontas:** clientes e administradores criados direto no banco, porque o cadastro aceita 30 por minuto; segundo fator com segredo conhecido e data de ligação escolhida, para não esperar 24 horas.
+- **Muitos logins do mesmo endereço:** o teste apaga `auth_counters` com `core_owner` entre as rodadas, ou guarda o cookie de navegador conhecido. O de carga abre as sessões antes de medir.
 - **Relógio do código:** o gerador de TOTP dos testes escolhe o intervalo de 30 segundos, e a conferência do código recebe a hora por parâmetro. Cada código vale uma vez, e o teste não pode esperar o próximo.
 - **Meia-noite:** o esquema é aplicado com um fuso de teste em que ela chega em segundos.
 - **Provedor:** contas fictícias com saldo escolhido pelo teste.
@@ -98,7 +99,7 @@ Cada frente é dona exclusiva dos seus diretórios.
 
 | Frente | Diretórios | Entrega | Testa sem as outras com |
 |---|---|---|---|
-| **B1** Identidade | `core/internal/identity` | Cadastro, senha, segundo fator, sessões, tentativas; usada pelos dois processos web | `testkit` |
+| **B1** Identidade | `core/internal/identity` | Cadastro, senha, segundo fator, sessões, tentativas, navegador conhecido; usada pelos dois processos web | `testkit` |
 | **B2** Dinheiro | `core/internal/{ledger,payments}` | Carteiras, transferência, limite diário, idempotência; o crédito que B4 usa | `testkit` |
 | **B3** Consultas | `core/internal/reporting` | Histórico, extrato, dashboard | Registros do `testkit` |
 | **B4** Depósitos e avisos | `core/internal/{deposits,notifications}` | Cobrança, webhook, consulta, avisos | Provedor falso. **O crédito depende do `ledger` de B2:** até ele chegar, usa a assinatura congelada, com uma versão de teste |
@@ -138,16 +139,16 @@ As três são independentes entre si. **Pronta quando** as regras 7, inteira, e 
 |---|---|---|
 | Integridade | `tests/integrity` | As 15 regras contra o sistema inteiro. A 10 percorre toda a tabela de quedas |
 | Segurança | `tests/security` | Cada teste do [modelo de ameaças](modelo-de-ameacas.md#ameaças-e-controles) e a lista ASVS, requisito a requisito. Fica [fora do pacote do avaliador](#etapa-5-versão-de-referência) |
-| Ponta a ponta | `tests/e2e` | Os fluxos com dois clientes e dois administradores, o pedido sem resposta, a sessão que vence no meio, a troca de usuário entre abas; pedido antigo de segunda pessoa, troca de aparelho com código de recuperação |
+| Ponta a ponta | `tests/e2e` | Os fluxos com dois clientes e dois administradores, o pedido sem resposta, a sessão que vence no meio, a troca de usuário entre abas; pedido antigo de segunda pessoa, aparelho novo no mesmo intervalo de 30 segundos do antigo e depois de 10 minutos, troca de aparelho com código de recuperação |
 | Carga | `tests/load` | As metas abaixo; termina com `make verify` saindo com 0 |
 
 Os testes podem ser escritos desde a etapa 1, a partir dos contratos. Para as regras 3, 5, 10 e 11, o QA **quebra a regra de propósito** e confirma que o teste falha.
 
 ### Meta de carga
 
-**Sujeita à confirmação do dono.** Mede se o desenho se sustenta nesta máquina, não capacidade de produção.
+Aprovada pelo dono em 24/12/2026. Mede se o desenho se sustenta nesta máquina, não capacidade de produção.
 
-| Cenário | Meta proposta |
+| Cenário | Meta |
 |---|---|
 | 50 usuários simultâneos por 5 minutos, cerca de 50 requisições por segundo, metade consultas e metade operações, entre 100 carteiras | 95% das respostas em até 500 ms; no máximo 0,1% de 503 |
 | 50 usuários enviando da mesma carteira, com outros 10 usando as suas | Sem meta para a carteira disputada. Para os outros 10, 95% em até 1 s |
@@ -179,7 +180,7 @@ Correções posteriores seguem em outra versão. **A de referência nunca muda**
 | Recebe | Não recebe, até entregar o relatório |
 |---|---|
 | A parte `avaliador/`: código, imagens, SBOM e README | A parte `interno/`: relatórios de segurança, de QA e de revisão, resultados das provas |
-| Requisitos, arquitetura, contratos, modelo de ameaças e limites aceitos | [O que foi testado nesta proposta](evidencias.md), `tests/security`, histórico do git, conversas e notas de quem construiu |
+| Requisitos, arquitetura, contratos, modelo de ameaças e limites aceitos | [O que foi testado no desenho](evidencias.md), `tests/security`, histórico do git, conversas e notas de quem construiu |
 | `make demo`, que cria clientes e administradores fictícios com senhas próprias | Os segredos do ambiente de desenvolvimento |
 | As regras abaixo | |
 

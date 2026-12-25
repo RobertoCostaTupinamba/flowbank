@@ -1,6 +1,6 @@
 # ADR 004: Travas explícitas em ordem fixa
 
-**Situação:** proposta, aguarda o dono. **Revista com o adendo:** entrou a trava do limite diário, sempre depois das contas.
+**Situação:** aprovada pelo dono em 24/12/2026. **Revista com o adendo:** entrou a trava do limite diário, sempre depois das contas.
 
 **Contexto.** Duas transferências simultâneas não podem gastar o mesmo saldo, e A para B com B para A não pode travar.
 

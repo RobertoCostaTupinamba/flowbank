@@ -30,6 +30,7 @@ CREATE TABLE users (
   display_name      text NOT NULL CHECK (length(display_name) BETWEEN 1 AND 80),
   password_hash     text NOT NULL,
   daily_limit_cents bigint NOT NULL DEFAULT 500000 CHECK (daily_limit_cents BETWEEN 0 AND 100000000),
+  browser_epoch     int NOT NULL DEFAULT 0,  -- sobe quando as outras sessões caem; invalida os cookies de navegador conhecido
   created_at        timestamptz NOT NULL DEFAULT now(),
   disabled_at       timestamptz CHECK (disabled_at IS NULL OR role = 'admin')  -- administrador removido; só por remove_admin
 );
@@ -51,8 +52,10 @@ CREATE TABLE second_factors (
   secret_ciphertext  bytea,        -- o que vale; AES-256-GCM, a chave não fica no banco
   confirmed_at       timestamptz,  -- quando foi ligado ou trocado; o teto de R$ 1.000,00 vale por mais 24 horas
   pending_ciphertext bytea,        -- o que ainda não recebeu um código correto; pedir de novo o substitui
-  last_used_step     bigint NOT NULL DEFAULT 0,  -- um código só vale uma vez: o passo tem de crescer
+  pending_expires_at timestamptz,  -- 10 minutos depois de pedido; vencido, é como se não existisse
+  last_used_step     bigint NOT NULL DEFAULT 0,  -- do segredo que vale: um código só serve uma vez, o passo tem de crescer
   CHECK ((secret_ciphertext IS NULL) = (confirmed_at IS NULL)),
+  CHECK ((pending_ciphertext IS NULL) = (pending_expires_at IS NULL)),
   CHECK (secret_ciphertext IS NOT NULL OR pending_ciphertext IS NOT NULL)
 );
 
@@ -616,6 +619,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE late constant interval := interval '24 hours';
 BEGIN
   IF TG_OP = 'INSERT' THEN
+    -- Um ato novo por alvo de cada vez: sem isto, a proteção não veria um pedido ainda não gravado, e ele sobreviveria a ela.
+    -- O mesmo vale para quem pede, contra remove_admin.
+    PERFORM pg_advisory_xact_lock(hashtextextended(coalesce(NEW.target_wallet_id, NEW.target_user_id, NEW.target_deposit_id)::text, 1));
+    PERFORM FROM users WHERE id = NEW.requested_by FOR SHARE;
     NEW.status := CASE WHEN NEW.kind IN ('unfreeze_wallet', 'raise_limit', 'reset_second_factor') THEN 'pending' ELSE 'applied' END;
     NEW.decided_by := NULL;
     NEW.decided_at := CASE WHEN NEW.status = 'applied' THEN clock_timestamp() END;
@@ -658,11 +665,13 @@ BEGIN
     WHEN 'raise_limit' THEN
       UPDATE users SET daily_limit_cents = NEW.new_limit_cents WHERE id = NEW.target_user_id AND daily_limit_cents &lt; NEW.new_limit_cents;
     WHEN 'revoke_sessions' THEN
+      UPDATE users SET browser_epoch = browser_epoch + 1 WHERE id = NEW.target_user_id AND role = 'customer';
       DELETE FROM sessions WHERE user_id = NEW.target_user_id AND audience = 'app';
       RETURN NEW;  -- não ter sessão aberta não é erro
     WHEN 'close_deposit' THEN
       UPDATE deposits SET status = 'closed', updated_at = clock_timestamp() WHERE id = NEW.target_deposit_id AND status = 'under_review';
     WHEN 'reset_second_factor' THEN
+      UPDATE users SET browser_epoch = browser_epoch + 1 WHERE id = NEW.target_user_id AND role = 'customer';
       DELETE FROM sessions WHERE user_id = NEW.target_user_id;
       DELETE FROM recovery_codes WHERE user_id = NEW.target_user_id;
       DELETE FROM second_factors f USING users u WHERE f.user_id = NEW.target_user_id AND u.id = f.user_id AND u.role = 'customer';
@@ -675,15 +684,17 @@ END $$;
 CREATE TRIGGER run_action BEFORE INSERT OR UPDATE ON admin_actions FOR EACH ROW EXECUTE FUNCTION run_admin_action();
 
 -- A própria pessoa só pode baixar o seu limite, e por aqui; subir, só por admin_actions.
-CREATE FUNCTION lower_own_limit(who uuid, new_limit bigint) RETURNS void
+CREATE FUNCTION lower_own_limit(who uuid, new_limit bigint, trace text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(who::text, 1));  -- a mesma trava de run_admin_action
   UPDATE admin_actions SET status = 'cancelled', decided_at = clock_timestamp()
    WHERE status = 'pending' AND kind = 'raise_limit' AND target_user_id = who;
   UPDATE users SET daily_limit_cents = new_limit WHERE id = who AND role = 'customer' AND daily_limit_cents &gt;= new_limit;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'the limit only goes down' USING ERRCODE = 'FB004';
   END IF;
+  PERFORM record_security_event('limit_lowered', who, who, jsonb_build_object('new_limit_cents', new_limit), trace);
 END $$;
 
 -- Conclusão de alerta: uma vez, por administrador ativo.
@@ -735,7 +746,7 @@ CREATE POLICY by_process ON recovery_codes USING ((SELECT role FROM users WHERE 
 
 -- Autenticação: os dois processos que atendem pessoas.
 GRANT SELECT, INSERT, UPDATE, DELETE ON sessions, second_factors, recovery_codes, auth_counters TO core_api, core_admin;
-GRANT UPDATE (password_hash) ON users TO core_api, core_admin;
+GRANT UPDATE (password_hash, browser_epoch) ON users TO core_api, core_admin;
 
 GRANT SELECT ON users, accounts, deposits, transactions, ledger_entries, daily_usage, reversal_requests, notifications TO core_api;
 GRANT INSERT (email, display_name, password_hash) ON users TO core_api;
@@ -747,7 +758,7 @@ GRANT EXECUTE ON FUNCTION lock_daily_transfers, lower_own_limit TO core_api;
 
 GRANT SELECT ON accounts, deposits, transactions, ledger_entries, daily_usage, reversal_requests, reversal_approvals, admin_actions,
                 risk_alerts, audit_checkpoints, reconciliation_runs, reconciliation_findings, outbox_events TO core_admin;
-GRANT SELECT (id, role, email, display_name, daily_limit_cents, created_at, disabled_at) ON users TO core_admin;
+GRANT SELECT (id, role, email, display_name, daily_limit_cents, browser_epoch, created_at, disabled_at) ON users TO core_admin;
 GRANT EXECUTE ON FUNCTION admin_credentials, has_second_factor, is_active_admin TO core_admin;
 -- Só o que serve para contar: nem corpo nem conteúdo.
 GRANT SELECT (consumer, created_at, replayed_at) ON dead_messages TO core_admin;

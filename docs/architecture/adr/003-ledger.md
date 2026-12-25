@@ -1,6 +1,6 @@
 # ADR 003: Partidas dobradas com saldo mantido pelo banco
 
-**Situação:** proposta, aguarda o dono. **Revista com o adendo:** o banco passou a conferir quem pode criar cada tipo de movimento, e a proteção contra o dono das tabelas ganhou resposta no [ADR 015](015-auditoria-independente.md).
+**Situação:** aprovada pelo dono em 24/12/2026. **Revista com o adendo:** o banco passou a conferir quem pode criar cada tipo de movimento, e a proteção contra o dono das tabelas ganhou resposta no [ADR 015](015-auditoria-independente.md).
 
 **Contexto.** É preciso provar que nenhuma operação cria ou some com dinheiro, inclusive se o código tiver defeito.
 

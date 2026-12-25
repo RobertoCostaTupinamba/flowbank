@@ -152,7 +152,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td><code>CHARGE_TTL</code></td>
 <td><code>24h</code></td>
-<td>Vencimento de uma cobrança no provedor</td>
+<td>Vencimento de uma cobrança. É prazo do provedor simulado, que faz papel de outra empresa, e só ele lê</td>
 </tr>
 <tr>
 <td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td>
@@ -161,7 +161,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>Os tempos acima existem para que os testes usem milissegundos. Regras de negócio (limites, prazos, valores que pedem código ou segunda pessoa) <strong>não</strong> são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do <code>risk</code>.</p>
+<p>Os tempos acima existem para que os testes usem milissegundos. Regras de negócio do FlowBank (limites, prazos, valores que pedem código ou segunda pessoa) <strong>não</strong> são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do <code>risk</code>.</p>
 <p>Conexões por processo: 20 no <code>core-api</code>, 10 no <code>core-admin</code>, 8 no <code>core-worker</code>, 5 no <code>audit</code>. Quem não consegue uma em 2 s recebe 503. <code>/readyz</code> usa uma conexão própria, com limite de 1 s. Os <a href="regras-financeiras.html#limites-de-tempo">limites de tempo</a> são fixados pelo programa ao abrir cada conexão.</p>
 <p><strong>Papel do banco.</strong> Antes de atender, cada processo confere <code>current_user</code>. Se não for o seu, registra o motivo e termina com erro.</p>
 <h2 id="o-que-se-observa">O que se observa</h2>
@@ -349,6 +349,10 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>Chave NKey, certificado</td>
 <td>Emitir o novo, incluir no servidor, trocar no cliente, retirar o antigo</td>
+</tr>
+<tr>
+<td><code>browser_key_app</code>, <code>browser_key_admin</code></td>
+<td>Trocar o arquivo e reiniciar o processo. Ninguém sai da conta: os navegadores só deixam de ser conhecidos até o próximo login</td>
 </tr>
 <tr>
 <td><code>mfa_key</code></td>

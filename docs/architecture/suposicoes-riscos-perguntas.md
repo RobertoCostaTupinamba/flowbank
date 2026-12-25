@@ -4,11 +4,11 @@
 
 O adendo respondeu às três perguntas da primeira proposta: praticar sistemas distribuídos **é** um objetivo; há administradores, e o estorno passa por aprovação; tudo roda **só** nesta máquina.
 
-## Perguntas que só o dono pode responder
+## Perguntas respondidas pelo dono
 
-Sem resposta, vale o padrão, e a construção pode começar. Os valores que também valem sem resposta estão no [índice](index.md#o-que-vale-se-você-não-disser-nada).
+Em 24/12/2026 o dono aprovou a arquitetura com o padrão das três e com os [valores do índice](index.md#valores-aprovados).
 
-| # | Pergunta | Padrão adotado | Se a resposta for outra |
+| # | Pergunta | Resposta aprovada | Se um dia mudar |
 |---|---|---|---|
 | 1 | O serviço `risk` entra? É o único que existe por prática, e não por exigência | Entra | Suas regras viram um módulo do `core-worker`. Um container e uma frente a menos; nenhum evento muda |
 | 2 | Um administrador pode tirar dinheiro de quem recebeu sem ouvir essa pessoa? | Pode, com o recebedor avisado e duas pessoas acima de R$ 1.000,00 | Entra uma resposta do recebedor no pedido: uma coluna, uma rota, uma tela e um prazo. Muda antes de congelar o contrato |
@@ -30,7 +30,7 @@ Mudar qualquer uma destas é barato e não altera a estrutura.
 - **Alertas automáticos dependem da observabilidade, que é opcional.** Sem ela, o aviso é rodar `make verify`.
 - Administradores nascem só no terminal, e são necessários dois.
 - Dias são contados em America/Sao_Paulo. Interface só em português. Avisos só dentro da aplicação.
-- **Meta de carga:** a [proposta](etapas.md#meta-de-carga) depende da sua confirmação.
+- **Meta de carga:** a [aprovada](etapas.md#meta-de-carga) mede esta máquina, não produção.
 
 ### O que é rastreável
 
