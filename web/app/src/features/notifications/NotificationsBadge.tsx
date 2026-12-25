@@ -28,9 +28,9 @@ export function NotificationsBadge() {
     <Link
       to="/avisos"
       aria-label={unread === 1 ? '1 aviso não lido' : `${unread} avisos não lidos`}
-      className={`grid min-h-11 min-w-11 place-items-center rounded-full bg-white px-2 font-bold text-brand-dark ${focusRing}`}
+      className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full bg-white px-4 font-bold text-brand-dark ${focusRing}`}
     >
-      {unread}
+      {unread === 1 ? '1 aviso' : `${unread} avisos`}
     </Link>
   )
 }

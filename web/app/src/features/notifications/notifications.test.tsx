@@ -46,33 +46,36 @@ it('mostra o aviso, leva à transação e marca como lido', async () => {
   await wait(10)
   expect(screen.getByRole('main').textContent.replaceAll('\u00a0', ' ')).toContain('Você recebeu R$ 15,00 de Bruno Fictício')
   expect(screen.getByRole('link', { name: 'Ver transação' }).getAttribute('href')).toBe('/transacoes/t1')
-  expect(screen.getByRole('link', { name: '1 aviso não lido' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '1 aviso não lido' }).textContent).toBe('1 aviso')
   await click('Marcar como lido')
   await wait(10)
   expect(screen.queryByRole('button', { name: 'Marcar como lido' })).toBeNull()
   expect(screen.queryByRole('link', { name: /não lido/ })).toBeNull()
 })
 
-it('aviso novo recarrega o saldo sem esperar a vez dele', async () => {
+it.each([
+  ['o saldo', '/transferir', '*/v1/wallets', { items: [wallet] }],
+  ['o histórico', '/transacoes', '*/v1/transactions', { items: [], next_cursor: null }],
+  ['o extrato', `/carteiras/${wallet.id}/extrato`, '*/v1/wallets/:id/statement', { items: [], next_cursor: null }],
+])('aviso novo recarrega %s sem esperar a vez dele', async (_name, path, url, body) => {
   const state = { items: [] as (typeof notification)[] }
   serve(state)
-  let wallets = 0
+  let calls = 0
   server.use(
-    http.get('*/v1/wallets', () => {
-      wallets++
-      return HttpResponse.json({ items: [wallet] })
+    http.get(url, () => {
+      calls++
+      return HttpResponse.json(body)
     }),
   )
-  // Uma tela que não consulta carteiras sozinha a cada 15 s deixaria a conta ambígua: conta os dois casos.
-  open('/transferir')
+  open(path)
   await wait(10)
   await wait(15_000)
-  const quiet = wallets
+  const quiet = calls
   await wait(15_000)
-  const perCycle = wallets - quiet
+  const perCycle = calls - quiet
   state.items = [notification]
-  const before = wallets
+  const before = calls
   await wait(15_000)
-  expect(wallets - before).toBe(perCycle + 1)
+  expect(calls - before).toBe(perCycle + 1)
   expect(screen.getByRole('link', { name: '1 aviso não lido' })).toBeTruthy()
 })
