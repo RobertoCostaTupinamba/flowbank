@@ -13,7 +13,7 @@ function Screen() {
   useQuery(walletsQuery)
   useQuery({
     queryKey: ['recipient', walletId],
-    queryFn: async () => (await api.GET('/recipients/{walletId}', { params: { path: { walletId } } })).data!,
+    queryFn: async () => (await api.GET('/recipients/{wallet_id}', { params: { path: { wallet_id: walletId } } })).data!,
   })
   return null
 }
