@@ -1,3 +1,0 @@
-// Package deps fixa no go.mod as dependências aprovadas que ainda não têm uso, para que nenhuma frente
-// precise alterá-lo. Apague a linha quando o código do produto importar o pacote.
-package deps

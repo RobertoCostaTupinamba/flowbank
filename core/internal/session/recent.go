@@ -6,6 +6,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// StepUpAboveCents é o total do dia, para outras pessoas, a partir do qual uma transferência pede código do aplicativo,
+// e o teto de quem não tem segundo fator há 24 horas.
+const StepUpAboveCents = 100_000
+
 // RecentCode diz se esta sessão teve um código do aplicativo aceito há no máximo 5 minutos. Sessão encerrada, vencida ou
 // com o token trocado é ErrStale. Os dois prazos valem até o limite exato, pelo relógio do banco depois das esperas.
 //
