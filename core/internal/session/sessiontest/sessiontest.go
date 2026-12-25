@@ -3,6 +3,7 @@
 package sessiontest
 
 import (
+	"net/http"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -11,8 +12,10 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5" // registra o esquema pgx5
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"flowbank/core/internal/session"
 	"flowbank/core/migrations"
 	"flowbank/internal/pgtest"
 	"flowbank/pkg/platform/db"
@@ -68,4 +71,18 @@ func (d *DB) AddUser(t *testing.T, role string) (id uuid.UUID) {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// Login cria uma pessoa e uma sessão dela no público pedido, "app" ou "admin", e devolve o cookie.
+func (d *DB) Login(t *testing.T, audience, stage string) *http.Cookie {
+	t.Helper()
+	user := d.AddUser(t, map[string]string{"app": "customer", "admin": "admin"}[audience])
+	var token string
+	if err := db.InTx(t.Context(), d.Owner, func(tx pgx.Tx) (err error) {
+		token, err = session.Create(t.Context(), tx, user, 0, audience, stage, false)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return session.Cookie(audience, token)
 }

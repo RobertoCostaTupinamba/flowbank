@@ -311,6 +311,30 @@ func TestSession(t *testing.T) {
 		})
 	}
 
+	// Quem envia o código espera a troca de credencial que já começou, mesmo antes de ela chegar às sessões.
+	t.Run("rotate waits for a credential change", func(t *testing.T) {
+		user := f.AddUser(t, "customer")
+		s := f.authenticate(t, "app", f.create(t, user, "app", "password", false))
+		done := make(chan error, 1)
+		inTx(t, f.Owner, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(t.Context(), "UPDATE users SET browser_epoch = browser_epoch + 1 WHERE id = $1", user); err != nil {
+				return err
+			}
+			go func() {
+				done <- db.InTx(t.Context(), f.pool["app"], func(tx pgx.Tx) error {
+					_, err := session.Rotate(t.Context(), tx, s, "full", true)
+					return err
+				})
+			}()
+			f.waitForLock(t)
+			_, err := tx.Exec(t.Context(), "DELETE FROM sessions WHERE user_id = $1", user)
+			return err
+		})
+		if err := <-done; !errors.Is(err, session.ErrStale) {
+			t.Errorf("got %v, want ErrStale", err)
+		}
+	})
+
 	t.Run("two sessions end each other", func(t *testing.T) {
 		for range 20 {
 			user := f.AddUser(t, "customer")

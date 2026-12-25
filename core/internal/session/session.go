@@ -137,7 +137,7 @@ func CookieName(audience string) string { return "flowbank_" + audience }
 
 // Cookie monta o cookie da sessão, para web.AddCookie. Com token vazio, manda o navegador apagá-lo.
 func Cookie(audience, token string) *http.Cookie {
-	c := &http.Cookie{Name: CookieName(audience), Value: token, Path: "/",
+	c := &http.Cookie{Name: CookieName(audience), Value: token, Path: "/", //nolint:gosec // Secure vem da configuração
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: SecureCookies()}
 	if token == "" {
 		c.MaxAge = -1
