@@ -16,24 +16,27 @@ import (
 	"flowbank/pkg/platform/db"
 )
 
-// Candidatas do histórico: o que saiu ou entrou nas carteiras de $1. Quem as vê é Load que decide. Cada lado de cada
-// carteira lê só o começo do seu índice.
-const historyIDs = `
+// Ids do histórico: o que a pessoa vê do que saiu ou entrou nas carteiras dela. A condição de visibilidade vale antes
+// dos limites, para que o escondido não ocupe lugar na página. Cada lado de cada carteira lê só o começo do seu índice.
+// Em cada ramo a carteira é de $1, e basta o dono dela para a condição.
+var historyIDs = `
 	SELECT DISTINCT t.id
 	  FROM accounts a CROSS JOIN LATERAL (
-	       (SELECT id FROM transactions
-	         WHERE source_account_id = a.id AND id < $3
-	           AND ($4::text IS NULL OR type = $4) AND ($5::text IS NULL OR status = $5)
-	         ORDER BY id DESC LIMIT $6)
+	       (SELECT t.id FROM transactions t
+	         WHERE t.source_account_id = a.id AND t.id < $3
+	           AND ($4::text IS NULL OR t.type = $4) AND ($5::text IS NULL OR t.status = $5)
+	           AND ` + transactionview.Visible("$1", "a.user_id", "NULL") + `
+	         ORDER BY t.id DESC LIMIT $6)
 	       UNION ALL
-	       (SELECT id FROM transactions
-	         WHERE destination_account_id = a.id AND id < $3
-	           AND ($4::text IS NULL OR type = $4) AND ($5::text IS NULL OR status = $5)
-	         ORDER BY id DESC LIMIT $6)) t
+	       (SELECT t.id FROM transactions t
+	         WHERE t.destination_account_id = a.id AND t.id < $3
+	           AND ($4::text IS NULL OR t.type = $4) AND ($5::text IS NULL OR t.status = $5)
+	           AND ` + transactionview.Visible("$1", "NULL", "a.user_id") + `
+	         ORDER BY t.id DESC LIMIT $6)) t
 	 WHERE a.user_id = $1 AND ($2::uuid IS NULL OR a.id = $2)
 	 ORDER BY t.id DESC LIMIT $6`
 
-// Só a transferência da própria pessoa usa a chave que ela mandou; o índice único é o de idempotency.
+// Só a transferência da própria pessoa usa a chave que ela mandou; o índice único é o de idempotency. Quem a pediu a vê.
 const historyByKey = `
 	SELECT id FROM transactions
 	 WHERE initiated_by = $1 AND type = 'transfer' AND idempotency_key = $7
@@ -108,29 +111,17 @@ func (h AppHandler) ListTransactions(ctx context.Context, req appapi.ListTransac
 				return err
 			}
 		}
-		items = []appapi.Transaction{}
 		sql, args := historyIDs, []any{s.UserID, p.WalletId, before, p.Type, p.Status, size + 1}
 		if p.IdempotencyKey != nil {
 			sql, args = historyByKey, append(args, *p.IdempotencyKey)
 		}
-		// Uma volta basta, a não ser que Load esconda candidatas, como as rejeitadas de quem tentou enviar à pessoa.
-		for len(items) <= size {
-			rows, _ := tx.Query(ctx, sql, args...) // CollectRows devolve o erro
-			ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-			if err != nil {
-				return err
-			}
-			seen, err := transactionview.Load(ctx, tx, s.UserID, ids...)
-			if err != nil {
-				return err
-			}
-			items = append(items, seen...)
-			if len(ids) <= size {
-				break
-			}
-			args[2] = ids[size]
+		rows, _ := tx.Query(ctx, sql, args...) // CollectRows devolve o erro
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
 		}
-		return nil
+		items, err = transactionview.Load(ctx, tx, s.UserID, ids...)
+		return err
 	})
 	if err != nil {
 		return nil, err
