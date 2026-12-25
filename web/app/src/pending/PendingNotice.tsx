@@ -1,4 +1,36 @@
-// Lugar do aviso de operação pendente, entre o cabeçalho e o conteúdo das telas com sessão. F2 preenche.
+// Operações sem resultado desta pessoa, entre o cabeçalho e o conteúdo das telas com sessão.
+import { useQuery } from '@tanstack/react-query'
+import { useState, useSyncExternalStore } from 'react'
+import { meQuery } from '../queries'
+import { Operation } from './Operation'
+import { isClaimed, listPending, snapshot, subscribe, type Pending } from './store'
+
 export function PendingNotice() {
-  return null
+  const { data: me } = useQuery(meQuery)
+  return me ? <PendingList key={me.id} userId={me.id} /> : null
+}
+
+function PendingList({ userId }: { userId: string }) {
+  useSyncExternalStore(subscribe, () => snapshot(userId))
+  // O resultado apaga a pendência do armazenamento, mas fica na tela até a pessoa fechar.
+  const [seen, setSeen] = useState<Pending[]>([])
+  const fresh = listPending(userId).filter((p) => !isClaimed(p.key) && !seen.some((s) => s.key === p.key))
+  if (fresh.length > 0) setSeen([...seen, ...fresh])
+  const shown = seen.filter((p) => !isClaimed(p.key))
+  if (shown.length === 0) return null
+  return (
+    <section aria-label="Operações pendentes" className="mb-6 flex flex-col gap-3">
+      {shown.map((pending) => (
+        <div key={pending.key} className="rounded-2xl border-2 border-brand p-4">
+          <Operation
+            userId={userId}
+            pending={pending}
+            start="check"
+            closeLabel="Fechar aviso"
+            onClose={() => setSeen((list) => list.filter((p) => p.key !== pending.key))}
+          />
+        </div>
+      ))}
+    </section>
+  )
 }
