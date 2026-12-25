@@ -17,6 +17,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"flowbank/internal/containertest"
 	"flowbank/internal/pki"
 )
 
@@ -76,12 +77,11 @@ func (s *Server) launch(t *testing.T) {
 		files = append(files, testcontainers.ContainerFile{Reader: bytes.NewReader(content), ContainerFilePath: path, FileMode: 0o400})
 	}
 	var err error
-	s.container, err = testcontainers.Run(t.Context(), image,
+	s.container, err = containertest.Run(t, image,
 		testcontainers.WithFiles(files...),
 		testcontainers.WithCmd("--config", "/etc/nats/nats.conf"),
 		testcontainers.WithExposedPorts(port),
 		testcontainers.WithWaitStrategyAndDeadline(2*time.Minute, wait.ForLog("Server is ready")))
-	testcontainers.CleanupContainer(t, s.container)
 	if err != nil {
 		t.Fatal(err)
 	}

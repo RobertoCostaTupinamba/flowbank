@@ -16,6 +16,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"flowbank/internal/containertest"
 	"flowbank/internal/pki"
 )
 
@@ -82,7 +83,7 @@ func run(t *testing.T, initScript string, secrets []testcontainers.ContainerFile
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := testcontainers.Run(t.Context(), image, append([]testcontainers.ContainerCustomizer{
+	return containertest.Run(t, image, append([]testcontainers.ContainerCustomizer{
 		testcontainers.WithEnv(map[string]string{"POSTGRES_PASSWORD_FILE": "/run/secrets/db_postgres"}), //nolint:gosec // é o caminho do arquivo, não a senha
 		testcontainers.WithFiles(append(secrets, testcontainers.ContainerFile{
 			Reader:            bytes.NewReader(script),
@@ -90,8 +91,6 @@ func run(t *testing.T, initScript string, secrets []testcontainers.ContainerFile
 			FileMode:          0o755,
 		})...),
 	}, opts...)...)
-	testcontainers.CleanupContainer(t, c)
-	return c, err
 }
 
 // Addr devolve o endereço publicado, "localhost:porta".
