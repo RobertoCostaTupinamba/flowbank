@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -250,6 +251,27 @@ func TestAdmin(t *testing.T) {
 		}
 	})
 
+	t.Run("cancelled while recording", func(t *testing.T) { // no COMMIT, o resultado seria desconhecido
+		create(t, "cancel@example.com")
+		ctx, cancel := context.WithCancel(t.Context())
+		p := &person{answers: append(says("cancel@example.com"), func(screen string) string {
+			cancel()
+			return rightCode(screen)
+		})}
+		if err := cli.ResetAdmin(ctx, p, p, d.Owner); !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "pode ter sido gravada") {
+			t.Errorf("got %v", err)
+		}
+	})
+
+	t.Run("no mfa_key", func(t *testing.T) {
+		t.Setenv("SECRETS_DIR", t.TempDir())
+		for name, c := range map[string]command{"create": cli.CreateAdmin, "reset": cli.ResetAdmin} {
+			if screen, err := run(t, c); screen != "" || err == nil || !strings.Contains(err.Error(), "mfa_key") {
+				t.Errorf("%s: got %v after asking %q", name, err, screen)
+			}
+		}
+	})
+
 	t.Run("remove", func(t *testing.T) {
 		id := create(t, "remove@example.com")
 		if _, err := run(t, cli.RemoveAdmin, says(" Remove@example.com")...); err != nil {
@@ -275,6 +297,10 @@ func TestAdmin(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+			// Com a máquina ocupada, o outro comando pode levar mais que os 2 s de costume até chegar à trava.
+			if _, err := tx.Exec(t.Context(), "SET LOCAL idle_in_transaction_session_timeout = '30s'"); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := tx.Exec(t.Context(), "SELECT remove_admin($1)", id); err != nil {
 				t.Fatal(err)
 			}

@@ -20,6 +20,7 @@ func TestCheckPassword(t *testing.T) {
 		"129 characters":            {strings.Repeat("é", 129), "12 a 128"},
 		"empty":                     {"", "12 a 128"},
 		"control character":         {"uma senha\tlonga", "controle"},
+		"invalid UTF-8":             {"a\xffbcdefghijkl", "inválidos"}, // o JSON nunca o reproduziria no login
 		"first of the list":         {"123qweasdzxc", "mais usadas"},
 		"list in capitals":          {"QWERTYQWERTY", "mais usadas"},
 		"contains flowbank":         {"meu FlowBank 2026", "flowbank"},

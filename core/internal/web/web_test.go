@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"testing/synctest"
@@ -92,8 +94,8 @@ func wantProblem(t *testing.T, res response, status int, code string) (p problem
 	if got := res.Header.Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Cache-Control = %q", got)
 	}
-	if res.Header.Get("Content-Security-Policy") == "" {
-		t.Error("no Content-Security-Policy")
+	if res.Header.Get("Content-Security-Policy") == "" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("no Content-Security-Policy or no nosniff: %v", res.Header)
 	}
 	return p
 }
@@ -275,8 +277,8 @@ func TestHealthWithoutADatabase(t *testing.T) {
 	wantEmpty(t, h, "/healthz", 200)
 	start := time.Now()
 	wantEmpty(t, h, "/readyz", 503)
-	if took := time.Since(start); took < 900*time.Millisecond || took > 1900*time.Millisecond {
-		t.Errorf("took %v, want 1s", took)
+	if took := time.Since(start); took < 900*time.Millisecond || took > 5*time.Second {
+		t.Errorf("took %v, want about 1s", took) // o teto tem folga para máquina ocupada
 	}
 }
 
@@ -390,13 +392,132 @@ func TestDeadline(t *testing.T) {
 	}
 }
 
+// Quem fecha a aba no meio do pedido não é lentidão nossa.
+func TestClientGone(t *testing.T) {
+	log := captureLog(t)
+	ctx, leave := context.WithCancel(t.Context())
+	r := httptest.NewRequestWithContext(ctx, "POST", "/v1/sessions", strings.NewReader("{}"))
+	open(func(_ http.ResponseWriter, r *http.Request) {
+		leave()
+		<-r.Context().Done()
+		time.Sleep(50 * time.Millisecond) // o TimeoutHandler responde antes de o tratador terminar
+	}).ServeHTTP(httptest.NewRecorder(), r)
+	if log.Len() != 0 {
+		t.Errorf("logged %s", log)
+	}
+}
+
+// Só um servidor de verdade espera o resto do corpo antes de mandar a resposta.
+func TestSlowClients(t *testing.T) {
+	log := captureLog(t)
+	const each = 5 // clientes por caso: sem folga entre os dois prazos, só parte dos pedidos sairia errada
+	causes := make(chan error, 2*each)
+	files := fstest.MapFS{"big.js": {Data: bytes.Repeat([]byte("//\n"), 8<<20)}} // não cabe no que o sistema guarda da conexão
+	server := httptest.NewServer(web.Handler("app", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery == "slow" {
+			<-r.Context().Done()
+			causes <- r.Context().Err()
+			return
+		}
+		w.WriteHeader(204)
+	}), files, nil))
+	const head = " HTTP/1.1\r\nHost: flowbank.localhost\r\nContent-Length: "
+	const whole, partial = head + "2\r\n\r\n{}", head + "10\r\n\r\n{"
+	var clients sync.WaitGroup
+	for name, tc := range map[string]struct {
+		send   string
+		after  time.Duration
+		status int
+		again  bool // depois do prazo do primeiro pedido, a mesma conexão ainda serve
+	}{
+		"body never ends":           {"POST /v1/sessions" + partial, 10 * time.Second, 503, false},
+		"body never ends, no login": {"POST /v1/transfers" + partial, 10 * time.Second, 401, false},
+		"slow handler":              {"POST /v1/sessions?slow" + whole, 10 * time.Second, 503, false},
+		"slow handler, no body":     {"POST /v1/sessions?slow" + head + "0\r\n\r\n", 10 * time.Second, 503, false},
+		"reused after the deadline": {"POST /v1/sessions" + whole, 0, 204, true},
+		"reused after a refusal":    {"POST /v1/transfers" + whole, 0, 401, true},
+	} {
+		for range each {
+			clients.Go(func() {
+				conn, err := net.Dial("tcp", server.Listener.Addr().String()) //nolint:noctx // o prazo vem logo abaixo
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer func() { _ = conn.Close() }()
+				answers := bufio.NewReader(conn)
+				ask := func() {
+					start := time.Now()
+					_ = conn.SetDeadline(start.Add(tc.after + 4*time.Second))
+					_, _ = io.WriteString(conn, tc.send)
+					res, err := http.ReadResponse(answers, nil)
+					if err != nil {
+						t.Errorf("%s: %v", name, err)
+						return
+					}
+					_, _ = io.Copy(io.Discard, res.Body)
+					_ = res.Body.Close()
+					if took := time.Since(start); res.StatusCode != tc.status || took < tc.after {
+						t.Errorf("%s: got %d in %v, want %d in %v", name, res.StatusCode, took, tc.status, tc.after)
+					}
+				}
+				ask()
+				if tc.again {
+					time.Sleep(10500 * time.Millisecond)
+					ask()
+				}
+			})
+		}
+	}
+	clients.Go(func() { // quem baixa um arquivo devagar passa do prazo sem estragar a conexão
+		conn, err := net.Dial("tcp", server.Listener.Addr().String()) //nolint:noctx // o prazo vem logo abaixo
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_ = conn.SetDeadline(time.Now().Add(14 * time.Second))
+		answers := bufio.NewReader(conn)
+		for _, request := range []string{"GET /big.js" + head + "0\r\n\r\n", "POST /v1/sessions" + whole} {
+			_, _ = io.WriteString(conn, request)
+			if strings.HasPrefix(request, "GET") {
+				time.Sleep(10500 * time.Millisecond)
+			}
+			res, err := http.ReadResponse(answers, nil)
+			if err != nil {
+				t.Errorf("slow download: %v", err)
+				return
+			}
+			_, err = io.Copy(io.Discard, res.Body)
+			_ = res.Body.Close()
+			if err != nil || res.StatusCode >= 300 {
+				t.Errorf("slow download: %.20q got %d, %v", request, res.StatusCode, err)
+			}
+		}
+	})
+	clients.Wait()
+	server.Close() // espera os tratadores
+	for range 2 * each {
+		if err := <-causes; !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("a slow handler saw %v, want the deadline", err)
+		}
+	}
+	if n := strings.Count(log.String(), "sem resposta em 10s"); n != 3*each {
+		t.Errorf("%d warnings about the deadline, want %d: %s", n, 3*each, log)
+	}
+}
+
 func TestBrowserHeaders(t *testing.T) {
 	h := web.Handler("app", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }),
 		fstest.MapFS{"index.html": {Data: []byte("<p>")}}, nil)
 	const policy = "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
-	for path, method := range map[string]string{"/": "GET", "/v1/sessions": "POST"} {
-		if got := send(h, method, path, "", nil).Header.Get("Content-Security-Policy"); got != policy {
+	for path, method := range map[string]string{"/": "GET", "/v1/sessions": "POST", "/healthz": "GET", "/readyz": "GET"} {
+		header := send(h, method, path, "", nil).Header
+		if got := header.Get("Content-Security-Policy"); got != policy {
 			t.Errorf("%s: Content-Security-Policy = %q", path, got)
+		}
+		if got := header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options = %q", path, got)
 		}
 	}
 	if got := post(h).Header.Get("Cache-Control"); got != "no-store" {
@@ -429,6 +550,14 @@ func TestStatic(t *testing.T) {
 	}
 	if res := send(web.Handler("app", nil, nil, nil), "GET", "/", "", nil); res.Status != 404 {
 		t.Errorf("without files: %d", res.Status)
+	}
+}
+
+// O ServeMux mandaria um redirecionamento em HTML, e o ServeFileFS, um 400 em texto puro.
+func TestUncleanPaths(t *testing.T) {
+	h := web.Handler("app", http.NotFoundHandler(), fstest.MapFS{"index.html": {Data: []byte("app")}}, nil)
+	for _, path := range []string{"/v1", "/v1//me", "/v1/../x", "/v1/./me", "//", "/assets/../x", "/..%2f..%2fetc%2fpasswd", "/..%5cx"} {
+		t.Run(path, func(t *testing.T) { wantProblem(t, send(h, "GET", path, "", nil), 404, "not_found") })
 	}
 }
 

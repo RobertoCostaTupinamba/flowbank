@@ -11,7 +11,8 @@ import (
 // recebe index.html; com extensão, 404.
 func serveStatic(files fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if files == nil || r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if files == nil || r.Method != http.MethodGet && r.Method != http.MethodHead ||
+			strings.Contains(r.URL.Path, "..") { // o ServeFileFS recusaria com texto puro
 			NotFound(w, r)
 			return
 		}

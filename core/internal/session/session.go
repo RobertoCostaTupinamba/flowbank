@@ -62,9 +62,13 @@ func Rotate(ctx context.Context, tx pgx.Tx, s Session, stage string, strong bool
 	return changed(token, tag.RowsAffected(), err)
 }
 
-// Revoke encerra a sessão. Encerrar uma que já não existe não é erro.
+// Revoke encerra a sessão. Se o token já não existe, devolve ErrStale: ou ela acabou, ou um Rotate simultâneo trocou o
+// token e ela continua. Quem trata a saída confere a sessão de novo e só confirma a saída se ela não existir mais.
+// Procurar este mesmo token não serve, porque ele não existe nos dois casos: responda 401 sem apagar o cookie, e a
+// conferência é o próximo pedido do navegador, já com o cookie que estiver valendo.
 func Revoke(ctx context.Context, tx pgx.Tx, s Session) error {
-	_, err := tx.Exec(ctx, "DELETE FROM sessions WHERE token_hash = $1", s.TokenHash[:])
+	tag, err := tx.Exec(ctx, "DELETE FROM sessions WHERE token_hash = $1", s.TokenHash[:])
+	_, err = changed("", tag.RowsAffected(), err)
 	return err
 }
 
