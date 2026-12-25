@@ -1,5 +1,5 @@
 // Todas as telas já estão registradas: cada frente edita só a sua pasta em features/.
-import { Layout, Screen } from '@flowbank/shared/components'
+import { ErrorScreen, Layout, NotFoundScreen } from '@flowbank/shared/components'
 import type { RouteObject } from 'react-router'
 import { AccountScreen } from './features/account/AccountScreen'
 import { ActionsScreen } from './features/actions/ActionsScreen'
@@ -25,14 +25,16 @@ const links = [
 export const routes: RouteObject[] = [
   {
     element: <Layout name="FlowBank Administração" />,
+    errorElement: <ErrorScreen />,
     children: [
       { path: '/entrar', element: <LoginScreen /> },
       { path: '/entrar/codigo', element: <LoginCodeScreen /> },
-      { path: '*', element: <Screen title="Página não encontrada" /> },
+      { path: '*', element: <NotFoundScreen /> },
     ],
   },
   {
     element: <Layout name="FlowBank Administração" links={links} />,
+    errorElement: <ErrorScreen />,
     children: [
       { path: '/', element: <SystemStatusScreen /> },
       { path: '/conta', element: <AccountScreen /> },

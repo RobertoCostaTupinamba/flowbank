@@ -1,9 +1,17 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
+import { setupServer } from 'msw/node'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { handlers } from './mocks/handlers'
 import { routes } from './routes'
 
 const id = '019b5170-0a00-7000-8000-000000000001'
+
+// Como em main.tsx: as telas das frentes consultam a API.
+const server = setupServer(...handlers)
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
+afterAll(() => server.close())
 
 describe('rotas do cliente', () => {
   it.each([
@@ -27,9 +35,13 @@ describe('rotas do cliente', () => {
     [`/transacoes/${id}/estorno`, 'Pedir estorno'],
     ['/limite', 'Limite diário'],
     ['/nao-existe', 'Página não encontrada'],
-  ])('%s abre "%s"', (path, title) => {
-    render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />)
-    expect(screen.getByRole('heading', { level: 1, name: title })).toBeTruthy()
+  ])('%s abre "%s"', async (path, title) => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeTruthy()
     expect(screen.getByRole('main')).toBeTruthy()
   })
 })

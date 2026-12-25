@@ -1,9 +1,12 @@
 // Todas as telas já estão registradas: cada frente edita só a sua pasta em features/.
-import { Layout, Screen } from '@flowbank/shared/components'
+import { ErrorScreen, Layout, NotFoundScreen } from '@flowbank/shared/components'
 import type { RouteObject } from 'react-router'
 import { DashboardScreen } from './features/dashboard/DashboardScreen'
 import { DepositScreen } from './features/deposits/DepositScreen'
 import { DepositsScreen } from './features/deposits/DepositsScreen'
+import { LogoutButton } from './features/auth/LogoutButton'
+import { SessionGate } from './features/auth/SessionGate'
+import { NotificationsBadge } from './features/notifications/NotificationsBadge'
 import { LimitScreen } from './features/limits/LimitScreen'
 import { LoginCodeScreen } from './features/auth/LoginCodeScreen'
 import { LoginScreen } from './features/auth/LoginScreen'
@@ -36,15 +39,30 @@ const links = [
 export const routes: RouteObject[] = [
   {
     element: <Layout name="FlowBank" />,
+    errorElement: <ErrorScreen />,
     children: [
       { path: '/entrar', element: <LoginScreen /> },
       { path: '/entrar/codigo', element: <LoginCodeScreen /> },
       { path: '/cadastro', element: <RegisterScreen /> },
-      { path: '*', element: <Screen title="Página não encontrada" /> },
+      { path: '*', element: <NotFoundScreen /> },
     ],
   },
   {
-    element: <Layout name="FlowBank" links={links} />,
+    element: (
+      <SessionGate>
+        <Layout
+          name="FlowBank"
+          links={links}
+          actions={
+            <>
+              <NotificationsBadge />
+              <LogoutButton />
+            </>
+          }
+        />
+      </SessionGate>
+    ),
+    errorElement: <ErrorScreen />,
     children: [
       { path: '/', element: <DashboardScreen /> },
       { path: '/seguranca', element: <SecurityScreen /> },
