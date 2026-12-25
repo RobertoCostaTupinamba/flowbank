@@ -523,7 +523,8 @@ func TestBadSettings(t *testing.T) {
 	coretest.FakeProvider(t)
 	for _, setting := range []string{"RETRY_BASE=0", "PROVIDER_POLL_FAST=x", "PROVIDER_POLL_SLOW=-1s", "PROVIDER_PAGE_URL=ftp://x", "WEBHOOK_DESTINATION=a.b",
 		"PROVIDER_URL=http://provider:8443/v1", "PROVIDER_URL=x", "PROVIDER_URL=https://user:hunter2@provider/v1",
-		"PROVIDER_URL=https://provider:8443", "PROVIDER_URL=https://provider:8443/", "PROVIDER_URL=https://provider:8443/v1/", "PROVIDER_URL=https://provider:8443/v2"} {
+		"PROVIDER_URL=https://provider:8443", "PROVIDER_URL=https://provider:8443/", "PROVIDER_URL=https://provider:8443/v1/", "PROVIDER_URL=https://provider:8443/v2",
+		"PROVIDER_URL=https://provider:8443/v1?x", "PROVIDER_URL=https://provider:8443/v1#"} {
 		t.Run(setting, func(t *testing.T) {
 			name, value, _ := strings.Cut(setting, "=")
 			t.Setenv(name, value)

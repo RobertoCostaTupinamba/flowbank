@@ -46,7 +46,7 @@ func newProvider() (p provider, err error) {
 	}
 	p.page = page + "/pay/"
 	address := cmp.Or(os.Getenv("PROVIDER_URL"), "https://provider:8443/v1")
-	if u, err := url.Parse(address); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "/v1" {
+	if u, err := url.Parse(address); err != nil || u.Host == "" || address != "https://"+u.Host+"/v1" {
 		return p, fmt.Errorf("PROVIDER_URL=%s: use https, nome, porta e caminho, como https://provider:8443/v1", process.Quote(address))
 	}
 	config, err := tlsconf.Client("core-worker-client")
