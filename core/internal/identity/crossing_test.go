@@ -1,51 +1,75 @@
 package identity_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
 	"flowbank/core/internal/coretest"
 )
 
-// Os casos de "Login que cruza com uma troca de credencial" que não usam o segundo fator.
+// "Login que cruza com uma troca de credencial", com a senha já lida. À espera do código, é TestCodeCrossings.
 func TestCrossings(t *testing.T) {
 	w := start(t)
 	const here, away = "10.7.0.1", "10.7.0.2" // de endereços diferentes, a troca não espera o contador do login
 
 	boss := coretest.Admin(t, w.PG)
+	run, wait := lanes(t)
 	for name, tc := range map[string]struct {
 		audience string
+		factor   bool // o cliente já tem o segundo fator
 		// change roda no navegador da própria pessoa, já dentro, e diz se a sessão dele continua.
 		change func(t *testing.T, b *browser, p *coretest.Person) (stays bool)
 	}{
-		"the password changes": {"app", func(t *testing.T, b *browser, p *coretest.Person) bool {
+		"the password changes": {"app", false, func(t *testing.T, b *browser, p *coretest.Person) bool {
 			b.changePassword(t, p.Password, anotherPassword).want(t, 204, "")
 			return true
 		}},
-		"the other sessions end": {"app", func(t *testing.T, b *browser, _ *coretest.Person) bool {
+		"the other sessions end": {"app", false, func(t *testing.T, b *browser, _ *coretest.Person) bool {
 			b.do(t, http.MethodDelete, "/sessions/others", nil).want(t, 204, "")
 			return true
 		}},
-		"an administrator ends the sessions": {"app", func(t *testing.T, _ *browser, p *coretest.Person) bool {
-			_, err := w.pool["admin"].Exec(t.Context(), `INSERT INTO admin_actions (kind, target_user_id, reason, requested_by, trace_id)
-				VALUES ('revoke_sessions', $1, 'teste', $2, repeat('0', 32))`, p.ID, boss.ID)
-			must(t, err)
+		"an administrator ends the sessions": {"app", false, func(t *testing.T, _ *browser, p *coretest.Person) bool {
+			w.act(t, "revoke_sessions", p, boss)
 			return false
 		}},
-		"an administrator changes the password": {"admin", func(t *testing.T, b *browser, p *coretest.Person) bool {
+		"the second factor is turned on": {"app", false, func(t *testing.T, b *browser, p *coretest.Person) bool {
+			b.confirm(t, code(b.begin(t, p.Password, "").secret(t), 0)).want(t, 200, "")
+			return true
+		}},
+		"the device is replaced": {"app", true, func(t *testing.T, b *browser, p *coretest.Person) bool {
+			b.confirm(t, code(b.begin(t, p.Password, code(p.TOTPSecret, 0)).secret(t), 0)).want(t, 200, "")
+			return true
+		}},
+		"the second factor is turned off": {"app", true, func(t *testing.T, b *browser, _ *coretest.Person) bool {
+			b.turnOff(t).want(t, 204, "")
+			return true
+		}},
+		"two administrators erase the second factor": {"app", true, func(t *testing.T, _ *browser, p *coretest.Person) bool {
+			w.eraseFactor(t, w.act(t, "reset_second_factor", p, boss), coretest.Admin(t, w.PG))
+			return false
+		}},
+		"admin reset": {"admin", true, func(t *testing.T, _ *browser, p *coretest.Person) bool {
+			w.adminReset(t, p)
+			return false
+		}},
+		"an administrator changes the password": {"admin", true, func(t *testing.T, b *browser, p *coretest.Person) bool {
 			b.changePassword(t, p.Password, anotherPassword).want(t, 204, "")
 			return true
 		}},
-		"an administrator is removed": {"admin", func(t *testing.T, _ *browser, p *coretest.Person) bool {
+		"an administrator is removed": {"admin", true, func(t *testing.T, _ *browser, p *coretest.Person) bool {
 			w.exec(t, "SELECT remove_admin($1)", p.ID)
 			return false
 		}},
 	} {
-		person := func(t *testing.T) (*coretest.Person, *browser) {
+		person := func(t *testing.T, away string) (*coretest.Person, *browser) {
 			t.Helper()
 			p := coretest.Customer(t, w.PG)
-			if tc.audience == "admin" {
+			switch {
+			case tc.audience == "admin":
 				p = coretest.Admin(t, w.PG)
+			case tc.factor:
+				p = w.protected(t)
 			}
 			b := w.browser(t, tc.audience, away)
 			w.fullSession(t, b, p.ID, 0)
@@ -53,12 +77,12 @@ func TestCrossings(t *testing.T) {
 		}
 		left := map[bool]int{true: 1, false: 0}
 
-		t.Run(name+" during the login", func(t *testing.T) {
-			p, b := person(t)
-			release := w.park(t, tc.audience, here, p.Email)
+		run(name+" during the login", func(t *testing.T, here, away string) {
+			p, b := person(t, away)
+			waiting, release := w.park(t, tc.audience, here, p.Email)
 			login, done := w.browser(t, tc.audience, here), make(chan answer, 1)
 			go func() { done <- login.login(t, p.Email, p.Password) }()
-			w.waitForLocks(t, 1) // já leu a senha antiga
+			waiting() // já leu a senha antiga
 			stays := tc.change(t, b, p)
 			release()
 
@@ -77,9 +101,8 @@ func TestCrossings(t *testing.T) {
 			}
 		})
 
-		t.Run(name+" after the login", func(t *testing.T) {
-			w.exec(t, "DELETE FROM auth_counters")
-			p, b := person(t)
+		run(name+" after the login", func(t *testing.T, here, away string) {
+			p, b := person(t, away)
 			login := w.browser(t, tc.audience, here)
 			login.login(t, p.Email, p.Password).want(t, 200, "")
 			stays := tc.change(t, b, p)
@@ -89,6 +112,8 @@ func TestCrossings(t *testing.T) {
 			}
 		})
 	}
+
+	wait()
 
 	t.Run("the password changes while the session of the login is being written", func(t *testing.T) {
 		p, b, login := coretest.Customer(t, w.PG), w.browser(t, "app", away), w.browser(t, "app", here)
@@ -117,10 +142,10 @@ func TestCrossings(t *testing.T) {
 		w.fullSession(t, b, p.ID, 0)
 		w.fullSession(t, other, p.ID, 0)
 		before := one[string](t, w, "SELECT password_hash FROM users WHERE id = $1", p.ID)
-		release := w.park(t, "app", here, p.Email)
+		waiting, release := w.park(t, "app", here, p.Email)
 		done := make(chan answer, 1)
 		go func() { done <- other.changePassword(t, p.Password, anotherPassword) }()
-		w.waitForLocks(t, 1)
+		waiting()
 		b.do(t, http.MethodDelete, "/sessions/others", nil).want(t, 204, "")
 		release()
 		(<-done).want(t, 401, "unauthenticated")
@@ -132,6 +157,24 @@ func TestCrossings(t *testing.T) {
 		}
 	})
 
+	// Com a linha da pessoa presa até as duas esperarem, travar a sessão antes de users fecharia um círculo.
+	t.Run("two changes of password in one session", func(t *testing.T) {
+		before := w.deadlocks(t)
+		p, b := coretest.Customer(t, w.PG), []*browser{w.browser(t, "app", here), w.browser(t, "app", away)}
+		w.fullSession(t, b[0], p.ID, 0)
+		b[1].set("flowbank_app", b[0].cookie("flowbank_app"))
+		answers := make([]answer, 2)
+		w.hold(t, p.ID, 2, func() {
+			together(2, func(i int) { answers[i] = b[i].changePassword(t, p.Password, fmt.Sprint(anotherPassword, i)) })
+		})
+		if count(answers, 204, "") != 1 || count(answers, 401, "unauthenticated") != 1 {
+			t.Errorf("got %d and %d, want 204 and 401", answers[0].status, answers[1].status)
+		}
+		if after := w.deadlocks(t); after != before {
+			t.Errorf("%d deadlocks", after-before)
+		}
+	})
+
 	t.Run("two sessions end the others at once", func(t *testing.T) {
 		for range 10 {
 			p := coretest.Customer(t, w.PG)
@@ -140,19 +183,10 @@ func TestCrossings(t *testing.T) {
 				w.fullSession(t, x, p.ID, 0)
 			}
 			answers := make([]answer, 2)
-			// Com a linha da pessoa presa, os dois passam pela conferência da sessão antes de um deles agir.
-			tx, err := w.Owner.Begin(t.Context())
-			must(t, err)
-			_, err = tx.Exec(t.Context(), "SELECT FROM users WHERE id = $1 FOR UPDATE", p.ID)
-			must(t, err)
-			released := make(chan struct{})
-			go func() {
-				defer close(released)
-				w.waitForLocks(t, 2)
-				_ = tx.Rollback(t.Context())
-			}()
-			together(2, func(i int) { answers[i] = b[i].do(t, http.MethodDelete, "/sessions/others", nil) })
-			<-released
+			// Os dois passam pela conferência da sessão antes de um deles agir.
+			w.hold(t, p.ID, 2, func() {
+				together(2, func(i int) { answers[i] = b[i].do(t, http.MethodDelete, "/sessions/others", nil) })
+			})
 			if count(answers, 204, "") != 1 || count(answers, 401, "unauthenticated") != 1 {
 				t.Fatalf("got %d and %d, want 204 and 401", answers[0].status, answers[1].status)
 			}

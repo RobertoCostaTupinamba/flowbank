@@ -1,4 +1,5 @@
 import { focusRing, ProblemAlert } from '@flowbank/shared/components'
+import { ApiProblem } from '@flowbank/shared/problem'
 import { useState } from 'react'
 import { api } from '../../api'
 import { codeOf } from './problems'
@@ -23,7 +24,12 @@ export function LogoutButton() {
         if (await currentUser().then(() => true, unauthenticated)) await api.DELETE('/sessions/current')
       })
     } catch (error) {
-      setProblem(error)
+      // Só o DELETE repetido chega aqui com 401: se a sessão acabou mesmo, o SessionGate leva ao login.
+      setProblem(
+        codeOf(error) === 'unauthenticated'
+          ? new ApiProblem({ code: 'unauthenticated', status: 401, title: 'Não foi possível sair. Tente de novo.' })
+          : error,
+      )
       setBusy(false)
       return
     }

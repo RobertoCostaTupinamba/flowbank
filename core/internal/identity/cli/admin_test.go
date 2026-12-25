@@ -186,6 +186,32 @@ func TestAdmin(t *testing.T) {
 		wantQR(t, screen, "otpauth://totp/FlowBank:ana@example.com?issuer=FlowBank&secret="+keyLine.FindString(screen))
 	})
 
+	t.Run("the password is asked again until it serves", func(t *testing.T) {
+		const email = "again@example.com"
+		seen := 0
+		after := func(want, line string) answer { // confere o que a tela disse desde a última resposta conferida
+			return func(screen string) string {
+				if said := screen[seen:]; !strings.Contains(said, want) {
+					t.Errorf("the screen says %q, want %q", said, want)
+				}
+				seen = len(screen)
+				return line
+			}
+		}
+		if _, err := run(t, cli.CreateAdmin, append(says(email, "Ana"),
+			after("no mínimo 12 caracteres", "curta"),
+			after("12 a 128", "qwertyqwerty"),
+			after("mais usadas", email+"!!"),
+			after("e-mail", password),
+			after("de novo", password+"!"),
+			after("não são iguais", password),
+			after("de novo", password),
+			rightCode)...); err != nil {
+			t.Fatal(err)
+		}
+		find(t, email)
+	})
+
 	t.Run("create refused", func(t *testing.T) {
 		create(t, "taken@example.com")
 		before := count(t, "users")
@@ -200,10 +226,7 @@ func TestAdmin(t *testing.T) {
 			"e-mail too long":   {says(strings.Repeat("a", 243) + "@example.com"), "e-mail"},
 			"no name":           {says("new@example.com", "  "), "nome"},
 			"name too long":     {says("new@example.com", strings.Repeat("é", 81)), "nome"},
-			"short password":    {says("new@example.com", "Ana", "curta"), "12 a 128"},
-			"common password":   {says("new@example.com", "Ana", "qwertyqwerty"), "mais usadas"},
-			"e-mail inside":     {says("new@example.com", "Ana", "new@example.com!!"), "e-mail"},
-			"typed differently": {says("new@example.com", "Ana", password, password+"!"), "não são iguais"},
+			"no password":       {says("new@example.com", "Ana"), "nada foi gravado"},
 			"gives up":          {append(says("new@example.com", "Ana", password, password), wrongCode), "nada foi gravado"},
 			"taken meanwhile": {append(says("race@example.com", "Ana", password, password), func(screen string) string {
 				if _, err := d.Owner.Exec(t.Context(), "INSERT INTO users (email, display_name, password_hash) VALUES ('race@example.com', 'x', '!')"); err != nil {

@@ -12,10 +12,20 @@ export function LoginCodeScreen() {
   const [code, setCode] = useState('')
   const send = useAttempt({
     onSettled: () => setCode(''),
-    send: () => api.POST('/sessions/current/second-factor', { body: { code } }),
+    send: async () => {
+      try {
+        await api.POST('/sessions/current/second-factor', { body: { code } })
+      } catch (error) {
+        // Sessão já completa (Voltar ou outra aba) também recebe invalid_code; só ela responde ao GET /me.
+        if (codeOf(error) !== 'invalid_code') throw error
+        await api.GET('/me').catch(() => {
+          throw error
+        })
+      }
+    },
     onSuccess: () => {
       queryClient.clear()
-      return navigate('/')
+      return navigate('/', { replace: true })
     },
     onError: (error) => {
       // A sessão pela metade acabou: recomeça pela senha.

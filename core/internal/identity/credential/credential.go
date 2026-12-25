@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -147,6 +148,17 @@ func newAEAD(key []byte) (cipher.AEAD, error) {
 		return nil, err
 	}
 	return cipher.NewGCMWithRandomNonce(block)
+}
+
+// NewTOTP sorteia o segredo de 160 bits de um segundo fator. text é ele como se digita no aplicativo, e uri, o conteúdo
+// do QR code.
+func NewTOTP(email string) (secret []byte, text, uri string) {
+	secret = make([]byte, 20)
+	_, _ = rand.Read(secret) // nunca falha desde o Go 1.24
+	text = base32.StdEncoding.EncodeToString(secret)
+	address := url.URL{Scheme: "otpauth", Host: "totp", Path: "/FlowBank:" + email,
+		RawQuery: url.Values{"issuer": {"FlowBank"}, "secret": {text}}.Encode()}
+	return secret, text, address.String()
 }
 
 // NewRecoveryCodes sorteia 10 códigos de 80 bits, com 16 letras cada, e o SHA-256 do texto de cada um.

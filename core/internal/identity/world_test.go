@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -90,6 +91,31 @@ func (w *world) events(t *testing.T, action string, who uuid.UUID) int {
 		AND data->'details' = '{}' AND data->>'subject_user_id' IS NOT DISTINCT FROM nullif($2, $3)`, action, who.String(), uuid.Nil.String())
 }
 
+// actors devolve quem fez cada um desses eventos, sem repetir; "" é ninguém conhecido.
+func (w *world) actors(t *testing.T, action string, who uuid.UUID) string {
+	t.Helper()
+	return one[string](t, w, `SELECT coalesce(string_agg(DISTINCT coalesce(data->>'actor_user_id', ''), ' '), 'no event')
+		FROM outbox_events WHERE data->>'action' = $1 AND data->>'subject_user_id' = $2`, action, who.String())
+}
+
+// refuseCommits faz o banco recusar, com 40001, os próximos n COMMITs que criarem uma sessão ou trocarem o token dela.
+func (w *world) refuseCommits(t *testing.T, n int) {
+	t.Helper()
+	w.exec(t, fmt.Sprintf(`CREATE SEQUENCE refusals;
+		CREATE FUNCTION refuse_commit() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+		BEGIN
+			IF nextval('public.refusals') <= %d THEN RAISE EXCEPTION 'refused' USING ERRCODE = '40001'; END IF;
+			RETURN NULL;
+		END $$;
+		CREATE CONSTRAINT TRIGGER refuse_commit AFTER INSERT OR UPDATE OF token_hash ON sessions
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_commit()`, n))
+	t.Cleanup(func() {
+		if _, err := w.Owner.Exec(context.WithoutCancel(t.Context()), "DROP FUNCTION refuse_commit CASCADE; DROP SEQUENCE refusals"); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 // waitForLocks espera n transações presas em uma trava. É o que prova que os pedidos se cruzaram.
 func (w *world) waitForLocks(t *testing.T, n int) {
 	t.Helper()
@@ -101,9 +127,51 @@ func (w *world) waitForLocks(t *testing.T, n int) {
 	t.Fatalf("fewer than %d transactions are waiting", n)
 }
 
+// waitBehind espera n transações presas atrás da conexão holder, direto ou atrás de outra que espera por ela.
+func (w *world) waitBehind(t *testing.T, holder uint32, n int) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(3 * time.Millisecond) {
+		if w.behind(t, holder) >= n {
+			return
+		}
+	}
+	t.Errorf("fewer than %d transactions are waiting", n)
+}
+
+func (w *world) behind(t *testing.T, holder uint32) int {
+	t.Helper()
+	return one[int](t, w, `WITH RECURSIVE waiting AS (
+			SELECT pid FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid))
+			UNION SELECT a.pid FROM pg_stat_activity a JOIN waiting ON waiting.pid = ANY (pg_blocking_pids(a.pid)))
+		SELECT count(*) FROM waiting`, holder)
+}
+
+// hold prende a linha da pessoa enquanto work roda e só a solta quando n transações esperam por ela.
+func (w *world) hold(t *testing.T, who uuid.UUID, n int, work func()) {
+	t.Helper()
+	w.holdWhile(t, who, func(holder uint32) { w.waitBehind(t, holder, n) }, work)
+}
+
+// holdWhile prende a linha da pessoa até wait voltar, com work rodando. holder é a conexão que a prende.
+func (w *world) holdWhile(t *testing.T, who uuid.UUID, wait func(holder uint32), work func()) {
+	t.Helper()
+	tx, err := w.Owner.Begin(t.Context())
+	must(t, err)
+	_, err = tx.Exec(t.Context(), "SELECT FROM users WHERE id = $1 FOR UPDATE", who)
+	must(t, err)
+	released := make(chan struct{})
+	go func() {
+		defer close(released)
+		defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+		wait(tx.Conn().PgConn().PID())
+	}()
+	work()
+	<-released
+}
+
 // park segura quem for conferir a senha de email vindo de ip: ele já leu a senha gravada e para ao somar a tentativa.
-// A volta o solta.
-func (w *world) park(t *testing.T, audience, ip, email string) (release func()) {
+// waiting espera ele chegar lá, e release o solta.
+func (w *world) park(t *testing.T, audience, ip, email string) (waiting, release func()) {
 	t.Helper()
 	tx, err := w.Owner.Begin(t.Context())
 	must(t, err)
@@ -111,7 +179,7 @@ func (w *world) park(t *testing.T, audience, ip, email string) (release func()) 
 	must(t, err)
 	release = sync.OnceFunc(func() { _ = tx.Rollback(context.Background()) })
 	t.Cleanup(release)
-	return release
+	return func() { w.waitBehind(t, tx.Conn().PgConn().PID(), 1) }, release
 }
 
 // fullSession abre a sessão completa que só o código do aplicativo daria, com o código aceito há age.
@@ -232,6 +300,22 @@ func (a answer) want(t *testing.T, status int, code string) answer {
 func (b *browser) alive(t *testing.T) bool {
 	t.Helper()
 	return b.do(t, http.MethodGet, "/me", nil).status == http.StatusOK
+}
+
+// lanes devolve como rodar subtestes, 4 de cada vez, cada um com dois endereços só dele, e como esperar por todos.
+func lanes(t *testing.T) (run func(name string, test func(t *testing.T, here, away string)), wait func()) {
+	t.Helper()
+	var all sync.WaitGroup
+	free, n := make(chan struct{}, 4), 0
+	return func(name string, test func(t *testing.T, here, away string)) {
+		n++
+		here, away := fmt.Sprintf("10.12.1.%d", n), fmt.Sprintf("10.12.2.%d", n)
+		free <- struct{}{}
+		all.Go(func() {
+			defer func() { <-free }()
+			t.Run(name, func(t *testing.T) { test(t, here, away) })
+		})
+	}, all.Wait
 }
 
 // together faz n chamadas ao mesmo tempo.

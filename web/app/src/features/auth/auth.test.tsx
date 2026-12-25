@@ -82,13 +82,42 @@ describe('código de acesso', () => {
     expect(body).toEqual({ code: 'abcd-efgh 2345' })
   })
 
+  it('depois de entrar, Voltar não mostra a tela do código', async () => {
+    const app = await toCode()
+    await send(app, '123456')
+    await h1('Visão geral')
+    await act(() => app.router.navigate(-1))
+    await h1('Entrar')
+  })
+
+  it('401 invalid_code com a sessão já completa vai para o início', async () => {
+    server.use(problem('post', '/sessions/current/second-factor', 401, 'invalid_code'))
+    const app = await toCode()
+    await send(app, '123456')
+    await h1('Visão geral')
+    await act(() => app.router.navigate(-1))
+    await h1('Entrar')
+  })
+
+  it('401 invalid_code sem conseguir consultar a sessão mostra a mensagem do código', async () => {
+    server.use(problem('post', '/sessions/current/second-factor', 401, 'invalid_code'), problem('get', '/me', 503, 'temporarily_unavailable'))
+    const app = await toCode()
+    await send(app, '123456')
+    expect((await screen.findByRole('alert')).textContent).toContain('Mensagem de invalid_code.')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Código de acesso')
+  })
+
   it.each([
     [401, 'invalid_code'],
     [429, 'rate_limited'],
     [422, 'validation_failed'],
     [503, 'temporarily_unavailable'],
   ])('%i %s: mostra a mensagem e continua', async (status, code) => {
-    server.use(problem('post', '/sessions/current/second-factor', status, code, { retryAfter: 30 }))
+    server.use(
+      problem('post', '/sessions/current/second-factor', status, code, { retryAfter: 30 }),
+      // Sessão pela metade: só aceita o código e a saída.
+      problem('get', '/me', 401, 'unauthenticated'),
+    )
     const app = await toCode()
     await send(app, '123456')
     expect((await screen.findByRole('alert')).textContent).toContain(`Mensagem de ${code}.`)
