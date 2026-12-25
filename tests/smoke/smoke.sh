@@ -112,16 +112,22 @@ if [[ -n $(docker ps -aq --filter "label=com.docker.compose.project=$project")$(
 fi
 hour_ago=$(date -u -v-1H +%FT%T 2>/dev/null || date -u -d '1 hour ago' +%FT%T) # macOS ou Linux
 foreign > "$work/before"
+: > "$work/volumes"
 echo "  containers de fora em execução: $(grep -c . "$work/before" || true)"
 
 diagnose() { docker compose ps -a; docker compose logs --tail 15; }
+# A imagem do postgres declara um volume, e ele não tem nome: anotado antes de remover o container, leftovers o reconhece depois.
+remember() { docker inspect -f '{{range .Mounts}}{{println .Name}}{{end}}' "$@" 2>/dev/null | grep . >> "$work/volumes" || true; }
 clean() {
+  remember "$project-intruder" "$project-outside" "$project-hoarder"
   docker stop -t 10 "$project-hoarder" "$project-intruder" || true # fecham as próprias conexões
-  docker rm -f "$project-intruder" "$project-outside" "$project-hoarder" || true
+  docker rm -fv "$project-intruder" "$project-outside" "$project-hoarder" || true
   docker network rm "$project-outside" || true
   docker compose down -v --rmi local --remove-orphans
 }
 leftovers() {
+  local volume
+  while read -r volume; do docker volume ls --filter "name=^$volume\$" --format 'volume {{.Name}}' || return; done < "$work/volumes"
   docker ps -a --filter "name=^/$project-" --format 'container {{.Names}}' || return
   docker volume ls --filter "name=^${project}_" --format 'volume {{.Name}}' || return
   docker network ls --filter "name=^$project[-_]" --format 'rede {{.Name}}' || return
@@ -366,7 +372,8 @@ answers
 echo "  gate com elas abertas: $(used gate) MB de 64"
 same "o gate não reiniciou nem foi morto" "0 true" "$(each gate '{{.RestartCount}} {{.State.Running}}')"
 same "quem abriu as conexões fechou todas e terminou" 0 "$(docker wait "$project-hoarder")"
-docker rm "$project-hoarder" >/dev/null
+remember "$project-hoarder"
+docker rm -v "$project-hoarder" >/dev/null
 answers
 until_is "tudo atende depois" "200 200 200 200" 25 ready
 
