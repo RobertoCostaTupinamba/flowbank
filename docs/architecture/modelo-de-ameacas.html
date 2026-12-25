@@ -551,6 +551,27 @@ pedido e valor`&quot;| worker
 <td>8.3.1</td>
 </tr>
 <tr>
+<td>Calar a auditoria e o <code>risk</code> com um evento que o broker recusa, e agir em seguida</td>
+<td>Limite de 16 KiB no texto do evento, formato do <code>trace_id</code>, até 100 transações por alerta</td>
+<td>Banco</td>
+<td>Com <code>core_api</code>, 1,1 MB em <code>details</code> e em <code>trace</code>; 20 KB com 10.050 listas aninhadas; nove números <code>1e131000</code>: recusados. Com <code>core_worker</code>, cobrança com id de 20 KB: recusada. O maior evento aceito sai. Um teste liga 16 KiB a <code>max_payload</code></td>
+<td>16.4.3</td>
+</tr>
+<tr>
+<td>Tomar a vez do publicador de eventos</td>
+<td>Cada papel só usa a <a href="modelo-de-dados.html#travas-nomeadas">função de trava</a> que lhe cabe; a do publicador é outra família de chaves</td>
+<td>Banco</td>
+<td>Listar as funções <code>pg_advisory_*</code> que cada papel pode executar: só as duas da tabela. Com <code>core_api</code> segurando as dele, a fila anda</td>
+<td>13.2.2</td>
+</tr>
+<tr>
+<td>Atrasar a fila enchendo-a de eventos, ou ocupar as conexões do banco</td>
+<td><strong>Não impedido</strong>, só <a href="servicos.html#quem-pode-atrasar-a-fila-de-eventos">percebido</a>: evento parado há mais de 60 s</td>
+<td><code>core-admin</code>, <code>make verify</code></td>
+<td>Com 1 milhão de eventos na fila e depois de <code>ANALYZE</code>, numerar 500 leva menos de 0,1 s; o alerta dispara; ao fim, tudo está no diário, sem lacuna</td>
+<td>2.4.1</td>
+</tr>
+<tr>
 <td>Evento forjado ou apagado</td>
 <td>Conferência com o banco, sequência sem lacunas</td>
 <td><code>audit</code></td>

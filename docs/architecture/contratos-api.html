@@ -202,7 +202,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tbody><tr>
 <td>400</td>
 <td><code>invalid_request</code></td>
-<td>Só três casos: corpo que não é um objeto JSON legível, UUID malformado em qualquer lugar, <code>Idempotency-Key</code> ausente ou malformada</td>
+<td>Só três casos: corpo que não é um objeto JSON legível, o que inclui o que passa de 64 KiB; UUID malformado em qualquer lugar; <code>Idempotency-Key</code> ausente ou malformada</td>
 </tr>
 <tr>
 <td>401</td>
@@ -247,7 +247,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>404</td>
 <td><code>not_found</code></td>
-<td>Não existe <strong>ou é de outra pessoa</strong>. Em depósito e transferência, <code>fields</code> diz qual carteira: <code>wallet_id</code>, <code>source_wallet_id</code>, <code>destination_wallet_id</code>, ou as duas</td>
+<td>Não existe <strong>ou é de outra pessoa</strong>. Também rota ou método desconhecido, mas só para quem tem sessão: sem ela, 401. Em depósito e transferência, <code>fields</code> diz qual carteira: <code>wallet_id</code>, <code>source_wallet_id</code>, <code>destination_wallet_id</code>, ou as duas</td>
 </tr>
 <tr>
 <td>409</td>
@@ -315,7 +315,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p><strong>Códigos do banco.</strong> <code>FB001</code>, limite: em depósito, 422 <code>daily_deposit_limit_exceeded</code>; em transferência, <a href="regras-financeiras.html#limite-ou-dia-que-muda-no-meio">refazer</a>. <code>FB002</code>: 422 <code>not_reversible</code>. <code>FB003</code>: 409 <code>already_decided</code>. <code>FB004</code>, alvo que não serve: 422 <code>validation_failed</code>, com o campo.</p>
 <p><strong>Um campo ou vários.</strong> <code>fields</code> traz de uma vez todos os campos fora da regra. A exceção é o erro de tipo: o decodificador do Go para no primeiro, então ele vem sozinho.</p>
 <p><strong>404 em transferências.</strong> A resposta é a mesma para &quot;não existe&quot; e &quot;é de outro&quot;, inclusive na origem. No destino, 404 significa que o id não é de nenhuma carteira.</p>
-<p><strong>Implementação do 400 e do 422.</strong> O código gerado entrega os dois casos ao mesmo tratador de erro. <code>json.UnmarshalTypeError</code> com <code>Field</code> preenchido e <code>InvalidParamFormatError</code> de <code>limit</code>, <code>from</code> ou <code>to</code> viram 422; o resto é 400. Campo ausente e <code>null</code> chegam como valor zero e são recusados pela validação.</p>
+<p><strong>Implementação do 400 e do 422.</strong> O código gerado entrega os dois casos ao mesmo tratador de erro. <code>json.UnmarshalTypeError</code> com <code>Field</code> preenchido vira 422. Parâmetro em formato errado (<code>InvalidParamFormatError</code>) ou obrigatório e ausente (<code>RequiredParamError</code>) também, <strong>salvo os que são UUID</strong>, como os ids e a <code>Idempotency-Key</code>. O resto é 400. Campo ausente e <code>null</code> chegam como valor zero e são recusados pela validação.</p>
 <h2 id="validação">Validação</h2>
 <p>Textos passam por <code>trim</code> antes de validar e gravar. Tamanho conta caracteres Unicode, não bytes. Caracteres de controle são recusados em todos.</p>
 <div class="table"><table>

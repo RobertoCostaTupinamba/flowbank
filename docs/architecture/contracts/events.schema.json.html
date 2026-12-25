@@ -184,7 +184,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
         &quot;rule&quot;: { &quot;type&quot;: &quot;string&quot; },
         &quot;subject_user_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
         &quot;transaction_ids&quot;: {
+          &quot;description&quot;: &quot;As transações que dispararam a regra; se forem mais de 100, as 100 mais recentes&quot;,
           &quot;type&quot;: &quot;array&quot;,
+          &quot;maxItems&quot;: 100,
           &quot;items&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; }
         },
         &quot;detected_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; },
@@ -268,7 +270,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
         &quot;rule&quot;: { &quot;enum&quot;: [&quot;many_transfers&quot;, &quot;pass_through&quot;, &quot;below_threshold&quot;, &quot;new_recipient_high_value&quot;, &quot;many_rejections&quot;, &quot;admin_browsing&quot;] },
         &quot;subject_user_id&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; },
         &quot;transaction_ids&quot;: {
+          &quot;description&quot;: &quot;As transações que dispararam a regra; se forem mais de 100, as 100 mais recentes&quot;,
           &quot;type&quot;: &quot;array&quot;,
+          &quot;maxItems&quot;: 100,
           &quot;items&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;uuid&quot; }
         },
         &quot;detected_at&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;format&quot;: &quot;date-time&quot; }

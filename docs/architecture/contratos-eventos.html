@@ -98,15 +98,47 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><strong>Versão no nome.</strong> Campo novo opcional mantém a versão. Mudar ou remover campo cria <code>.v2</code>, publicado em paralelo até o último leitor mudar.</li>
 </ul>
 <h3 id="publicação">Publicação</h3>
-<p>O <code>core-worker</code> faz, em laço, com uma trava que deixa <strong>um só publicador</strong> por vez, mesmo havendo dois processos:</p>
+<p>O <code>core-worker</code> faz, em laço, com uma <a href="modelo-de-dados.html#travas-nomeadas">trava</a> que deixa <strong>um só publicador</strong> por vez, mesmo havendo dois processos. Ela é da conexão com o banco: qualquer erro, também do broker, fecha a conexão, e outra réplica assume.</p>
 <ol>
 <li>Numera, em uma transação curta, os eventos sem <code>seq</code>, em ordem de <code>id</code>, continuando do maior. Como só um numera e a numeração só vale com o COMMIT, não há lacunas.</li>
 <li>Publica os não publicados, em ordem de <code>seq</code>, com <code>Nats-Msg-Id</code> igual ao <code>id</code>, esperando a confirmação de cada um.</li>
 <li>Marca <code>published_at</code>.</li>
 </ol>
 <p>Se cair entre 1 e 2, publica ao voltar, com o número já dado. Se cair entre 2 e 3, publica de novo; o broker descarta cópias por 2 minutos, e depois disso o consumidor as reconhece. Um evento com erro para a fila, em vez de ser pulado, porque pular criaria uma lacuna na auditoria.</p>
+<p><strong>Por que todo evento gravado consegue sair.</strong> O banco recusa, na hora de gravar, o que o Go ou o broker recusariam depois:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Limite</th>
+<th>Valor</th>
+<th>Onde</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Conteúdo do evento, em texto</td>
+<td>16 KiB</td>
+<td><code>outbox_events</code>, no banco</td>
+</tr>
+<tr>
+<td><code>trace_id</code></td>
+<td>32 algarismos hexadecimais, ou nulo</td>
+<td><code>outbox_events</code>, no banco</td>
+</tr>
+<tr>
+<td>Transações em um alerta</td>
+<td>100, as mais recentes</td>
+<td>Esquema dos eventos e <code>risk_alerts</code></td>
+</tr>
+<tr>
+<td>Mensagem no broker</td>
+<td>1 MiB</td>
+<td><code>max_payload</code>, em <code>nats.conf</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>No pior caso, em que cada caractere vira seis no JSON, 16 KiB saem com 96 KiB. O limite conta o <strong>texto</strong>, e não o que ocupa no banco: um número de 8 letras, como <code>1e131000</code>, vira 131 mil algarismos. Um limite maior, como 64 KiB, caberia no broker, mas não bastaria: 20 KB de listas aninhadas já passam dos 10.000 níveis que o Go aceita. Se mesmo assim a fila parar, veja <a href="operacao.html#fila-de-eventos-parada">operação</a>.</p>
 <h3 id="broker">Broker</h3>
-<p>NATS JetStream, com dois fluxos gravados em disco, sem prazo de retenção e com exclusão de mensagens desligada.</p>
+<p>NATS JetStream, com dois fluxos gravados em disco, sem prazo de retenção e com exclusão de mensagens desligada. Com <code>sync_interval: always</code>, o broker só confirma o que já está no disco: sem isso, uma queda de energia perderia um evento que o core já marcou como publicado.</p>
 <div class="table"><table>
 <thead>
 <tr>
@@ -142,7 +174,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p>Cada serviço se identifica com a própria chave NKey e tem lista fechada de assuntos: <code>risk</code> só publica <code>risk.alert.raised.v1</code>, <code>audit</code> só <code>audit.checkpoint.signed.v1</code>, <code>core-worker</code> só <code>core.&gt;</code>. Nenhum consegue ler pelo leitor de outro, criar ou apagar fluxos e leitores. Isso é de <code>nats-setup</code>, que roda com uma chave que nenhum serviço tem: uma vez na instalação e, se preciso, para o operador <a href="operacao.html#refazer-o-risk">refazer o <code>risk</code></a>.</p>
+<p>Cada serviço tem <strong>uma conta própria no NATS</strong>, com a sua chave NKey e lista fechada de assuntos. Os fluxos ficam em uma conta sem usuário, <code>BUS</code>, e cada serviço só alcança o que importa dela. Uma conta comum com permissões não bastaria: o servidor não confere o assunto de <em>resposta</em>, e o <code>risk</code> gravaria em <code>core.&gt;</code> pedindo que a confirmação fosse para lá. O <code>risk</code> só publica <code>risk.alert.raised.v1</code>, <code>audit</code> só <code>audit.checkpoint.signed.v1</code>, <code>core-worker</code> só <code>core.&gt;</code>. Nenhum consegue ler pelo leitor de outro, criar ou apagar fluxos e leitores. Isso é de <code>nats-setup</code>, que roda com uma chave que nenhum serviço tem: uma vez na instalação e, se preciso, para o operador <a href="operacao.html#refazer-o-risk">refazer o <code>risk</code></a>.</p>
 <h3 id="falha-ao-consumir">Falha ao consumir</h3>
 <div class="table"><table>
 <thead>
@@ -171,8 +203,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
+<p>As esperas ficam gravadas no leitor, por <code>nats-setup</code>: é ele que lê <code>RETRY_BASE</code>.</p>
 <p>O broker conta a entrega <strong>ao entregar</strong>, antes de o consumidor fazer qualquer coisa. Por isso um evento que derruba o processo também chega ao fim: após oito quedas, na nona entrega, o consumidor o grava em mensagens mortas sem processá-lo, e o alerta dispara. Entre uma queda e outra os outros passam. A ressalva é o leitor de avisos, que roda no <code>core-worker</code>: cada queda dele interrompe também a publicação e os depósitos, até o container reiniciar. Um erro comum, que não derruba o processo, não tem esse efeito.</p>
-<p>Cada leitor guarda as suas mensagens mortas: avisos, na tabela <code>dead_messages</code> do core; <code>risk</code>, na do arquivo dele. Depois de corrigir a causa, <code>flowbank &lt;serviço&gt; replay &lt;id&gt;</code> ou <code>--all-dead</code> reprocessa a partir da cópia guardada.</p>
+<p>Cada leitor guarda as suas mensagens mortas: avisos, na tabela <code>dead_messages</code> do core; <code>risk</code>, na do arquivo dele. Depois de corrigir a causa, <code>flowbank &lt;serviço&gt; replay &lt;id&gt;</code> ou <code>--all-dead</code> reprocessa a partir da cópia guardada. Se ela morrer de novo, volta a contar como morta, com a causa nova em <code>last_error</code>; a anterior fica no log.</p>
 <p>O <code>audit</code> é a exceção: guarda o texto recebido como está, mesmo que seja ilegível, e nunca descarta.</p>
 <h2 id="webhooks-do-provedor">Webhooks do provedor</h2>
 <p>Seguem a especificação <a href="https://www.standardwebhooks.com/">Standard Webhooks</a>, com assinatura assimétrica <code>v2a</code>.</p>
@@ -218,13 +251,13 @@ content-type: application/json
 </div>
 <ul>
 <li><strong>Repetição:</strong> 5 s, 10 s, 20 s, dobrando até 10 minutos, por 24 horas. O <code>webhook-id</code> não muda. Depois disso resta a consulta feita pelo core.</li>
-<li><strong>Destino.</strong> <code>destino</code> é um identificador fixo do FlowBank no provedor, combinado na instalação. Ele não vai na mensagem, mas entra na assinatura: um aviso assinado para outro destino não serve aqui.</li>
+<li><strong>Destino.</strong> <code>destino</code> é um identificador fixo do FlowBank no provedor, igual nos dois lados: <code>flowbank-local</code>. Ele não vai na mensagem, mas entra na assinatura: um aviso assinado para outro destino não serve aqui. Não pode ter ponto, que separa os campos assinados: todo aviso seria recusado. Nem ser vazio: a proteção acabaria. Nos dois casos, <code>provider</code> e <code>core-worker</code> se recusam a iniciar.</li>
 <li><strong>Por que Ed25519, e não um segredo comum (HMAC).</strong> Com HMAC, quem confere também consegue assinar. Com chave pública, invadir o core não permite forjar um pagamento, e a mensagem guardada serve de prova.</li>
 <li><strong>Troca de chave.</strong> O cabeçalho aceita várias assinaturas e o core aceita duas chaves públicas, então a troca não perde avisos.</li>
 <li><strong>Guardar antes de responder.</strong> O corpo entra em <code>webhook_inbox</code> com os bytes exatos. O processamento confere a assinatura outra vez, sem o prazo, e conta a tentativa antes de começar, pelo mesmo motivo dos eventos: até 8, depois <code>dead</code>.</li>
 </ul>
 <h2 id="chamadas-internas-por-http">Chamadas internas por HTTP</h2>
-<p>Só há uma API interna, a do <a href="contracts/provider.openapi.yaml.html">provedor</a>, com TLS mútuo. O provedor identifica o chamador pelo certificado: <code>core-worker</code> cria e consulta, <code>audit</code> só consulta.</p>
+<p>Só há uma API interna, a do <a href="contracts/provider.openapi.yaml.html">provedor</a>, com TLS mútuo. O provedor identifica o chamador pelo nome no certificado: <code>core-worker-client</code> cria e consulta, <code>audit-client</code> só consulta.</p>
 <div class="table"><table>
 <thead>
 <tr>

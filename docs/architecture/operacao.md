@@ -45,14 +45,21 @@ Segredos são arquivos, descritos em [serviços](servicos.md#segredos). O resto 
 |---|---|---|
 | `APP_PORT`, `ADMIN_PORT`, `PROVIDER_PORT`, `GRAFANA_PORT` | 18080, 18081, 18090, 18300 | Portas publicadas |
 | `COOKIE_SECURE` | `true` | `false` no Compose local |
-| `RETRY_BASE` | `2s` | Espera inicial de eventos e webhooks |
+| `RETRY_BASE` | `2s` | Espera inicial. A dos eventos é lida pelo `nats-setup`, que a grava nos leitores; a dos webhooks, pelo `core-worker` e pelo `provider` |
 | `RECONCILE_INTERVAL`, `AUDIT_COMPARE_INTERVAL` | `5m` | Conferências |
 | `CHECKPOINT_INTERVAL` | `1m` | Provas da auditoria |
 | `PROVIDER_POLL_FAST`, `PROVIDER_POLL_SLOW` | `2m`, `10m` | Consulta ao provedor, na primeira hora e depois |
 | `CHARGE_TTL` | `24h` | Vencimento de uma cobrança. É prazo do provedor simulado, que faz papel de outra empresa, e só ele lê |
+| `NATS_URL` | `tls://nats:4222` | Endereço do broker |
+| `CORE_DB_HOST`, `AUDIT_DB_HOST` | `postgres-core`, `postgres-audit` | Bancos. É também o nome conferido no certificado |
+| `WEBHOOK_DESTINATION` | `flowbank-local` | [Destino](contratos-eventos.md#webhooks-do-provedor) que entra na assinatura dos webhooks, igual no `provider` e no `core-worker`. Vazio ou com ponto, eles não iniciam |
+| `HTTP_ADDR` | `:18080`, `:18081`, `:18090` | Onde `core-api`, `core-admin` e a página do `provider` escutam, dentro do container |
+| `INTERNAL_ADDR` | `:8443` | Webhook no `core-worker` e API interna no `provider` |
+| `DATA_FILE` | `/data/provider.db`, `/data/risk.db` | Arquivo SQLite do `provider` e do `risk` |
+| `WEB_DIR` | `/web` | Arquivos da aplicação no `core-api` e no `core-admin`. Vazia não serve nenhum |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | vazia | Vazia desliga só o envio; o `trace_id` continua sendo gerado |
 
-Os tempos acima existem para que os testes usem milissegundos. Regras de negócio do FlowBank (limites, prazos, valores que pedem código ou segunda pessoa) **não** são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do `risk`.
+Os tempos acima existem para que os testes usem milissegundos, e os endereços, para que usem portas livres. Regras de negócio do FlowBank (limites, prazos, valores que pedem código ou segunda pessoa) **não** são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do `risk`.
 
 Conexões por processo: 20 no `core-api`, 10 no `core-admin`, 8 no `core-worker`, 5 no `audit`. Quem não consegue uma em 2 s recebe 503. `/readyz` usa uma conexão própria, com limite de 1 s. Os [limites de tempo](regras-financeiras.md#limites-de-tempo) são fixados pelo programa ao abrir cada conexão.
 
@@ -104,6 +111,7 @@ Quando há mais de um, vale o de cima para baixo nesta ordem: 1, 2, 3, 0. Rotina
 | Sintoma | O que fazer |
 |---|---|
 | Mensagem morta | Ler `last_error`, corrigir a causa, `flowbank <serviço> replay <id>`, que anota `replayed_at` |
+| Evento não publicado há mais de 60 s | [Fila de eventos parada](#fila-de-eventos-parada) |
 | Divergência interna | Ler `reconciliation_findings` e achar a causa pelo `trace_id`. Saldo derivado errado: procedimento abaixo |
 | Divergência da auditoria | 1. Rodar `make verify` de novo; se virar 0 ou 3, era atraso. 2. Se continuar 1, guardar cópia dos dois bancos e rodar `audit show <id>` para cada achado. 3. Só então tratar como possível invasão. **Parar o `core-api` é decisão do dono, com os achados na mão**; nenhum alerta manda parar sozinho |
 | Atraso da auditoria | Conferir `core-worker`, `nats` e `audit`. Quando voltarem, some sozinho |
@@ -114,6 +122,40 @@ Quando há mais de um, vale o de cima para baixo nesta ordem: 1, 2, 3, 0. Rotina
 | Avisos e depósitos atrasados | Conferir se `core-worker` e `nats` estão de pé ou reiniciando em laço |
 | Um processo não inicia | Ler o log. Os motivos comuns são segredo ausente e papel de banco errado |
 | Muitos 503 | Conferir `/readyz` e as travas em `pg_stat_activity` |
+
+### Fila de eventos parada
+
+As transferências continuam, mas a [auditoria não vê o que acontece](auditoria-e-risco.md#a-janela-sem-auditoria). Os eventos esperam no banco e saem em ordem quando a causa acaba. **Nunca apague, altere, pule nem marque um evento como publicado à mão:** a lacuna apareceria como fraude, e ele pode ser a prova.
+
+1. Ler o motivo em `docker compose logs core-worker`.
+2. Ver o primeiro da fila e o tamanho dela, com `docker compose exec postgres-core psql -U core_owner flowbank`:
+
+```sql
+SELECT count(*) FROM outbox_events WHERE published_at IS NULL;
+SELECT id, seq, type, data->>'process' AS processo, octet_length(data::text) AS tamanho, occurred_at
+  FROM outbox_events WHERE published_at IS NULL ORDER BY seq NULLS LAST, id LIMIT 1;
+```
+
+| O que se vê | Causa | O que fazer |
+|---|---|---|
+| Erro de conexão, prazo ou disco | O broker, não o evento | Conferir `nats` e o disco. A fila anda sozinha quando ele volta |
+| Nenhum erro, e o primeiro da fila muda | Muitos eventos | Esperar. Se um processo gravou muito mais que o normal, tratar como possível invasão dele |
+| O log diz que a trava está com outro | Outra réplica, que pode estar presa | A consulta abaixo mostra quem. Reiniciar o `core-worker` a solta |
+| O mesmo evento é recusado, com mais de 16.384 de tamanho | O banco não deixa isso acontecer: alguém tirou a regra | Seguir os passos abaixo |
+| O mesmo evento é recusado, com tamanho normal | Defeito no publicador | Corrigir o código. A fila espera |
+
+```sql
+SELECT a.pid, a.usename, a.client_addr, a.backend_start FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+ WHERE l.locktype = 'advisory' AND (l.classid, l.objid, l.objsubid) = (1, 0, 2);
+```
+
+**Evento grande demais.** Só o dono do banco consegue tirar a regra, então trate como possível invasão.
+
+1. Guardar uma cópia: `docker compose exec postgres-core pg_dump -U core_owner flowbank > antes.sql`.
+2. Conferir se `outbox_events_data_check` existe: `\d outbox_events`.
+3. Em `deploy/nats/nats.conf`, subir `max_payload` acima do tamanho do evento, com folga, e rodar `docker compose restart nats`. O evento sai em segundos, e os outros atrás dele.
+4. Voltar `max_payload` a `1048576` e reiniciar o `nats` de novo.
+5. Rodar `make verify` e investigar o processo que aparece na coluna `processo`.
 
 ### Trocar um segredo
 

@@ -54,7 +54,7 @@ A última coluna é imposta pelo banco: invadir um processo não dá acesso aos 
 Os passos 1 a 9 são uma única transação do banco em `READ COMMITTED`.
 
 1. `BEGIN`. A conexão já traz os [limites de tempo](#limites-de-tempo).
-2. `SELECT pg_advisory_xact_lock(hashtextextended(usuario || ':transfer:' || chave, 0))`. Requisições com a mesma chave passam uma por vez.
+2. `SELECT pg_advisory_xact_lock(hashtextextended(usuario || ':transfer:' || chave, 0))`. Requisições com a mesma chave passam uma por vez. É a [única trava nomeada](modelo-de-dados.md#travas-nomeadas) que o `core-api` pode usar.
 3. Procura transação com `(initiated_by, type = 'transfer', idempotency_key)`. Se existir, encerra e responde conforme a [idempotência](#idempotência).
 4. `SELECT ... FROM accounts WHERE id = ANY(...) ORDER BY id FOR UPDATE`. Trava as duas contas; lê dono, saldo e bloqueio atuais.
 5. Se o destino é de outra pessoa, `lock_daily_transfers(usuario)` trava e devolve o uso de hoje e o limite.
@@ -138,7 +138,7 @@ O dinheiro só nasce em contas fictícias do provedor, criadas na instalação e
 4. O provedor debita a conta fictícia e grava o webhook na mesma transação, depois o envia assinado.
 5. O `core-worker` confere a assinatura e o prazo, grava em `webhook_inbox` e responde. Em seguida processa: confere de novo e credita.
 
-**O que vale no provedor.** Uma cobrança vence 24 horas depois de criada. Paga, recusada e vencida são finais: a página informa e não aceita outro pagamento. Se a conta escolhida não tem saldo, a página avisa, a cobrança continua aberta e a pessoa escolhe outra. Só o operador devolve uma cobrança paga.
+**O que vale no provedor.** Uma cobrança vence 24 horas depois de criada. Paga, recusada e vencida são finais: a página informa e não aceita outro pagamento. Se a conta escolhida não tem saldo, a página avisa, a cobrança continua aberta e a pessoa escolhe outra. Só o operador devolve uma cobrança paga, e ela continua com a data do pagamento. Recusada ou vencida não tem essa data.
 
 | Situação | O que acontece |
 |---|---|

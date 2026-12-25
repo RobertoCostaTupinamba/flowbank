@@ -92,7 +92,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td><code>core-worker</code> → <code>provider</code></td>
 <td>HTTPS com TLS mútuo</td>
-<td>Certificado de cliente <code>core-worker</code></td>
+<td>Certificado de cliente <code>core-worker-client</code></td>
 <td>Depósito fica <code>requested</code> e é tentado de novo</td>
 </tr>
 <tr>
@@ -122,7 +122,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td><code>audit</code> → <code>provider</code></td>
 <td>HTTPS com TLS mútuo</td>
-<td>Certificado de cliente <code>audit</code>, só consulta</td>
+<td>Certificado de cliente <code>audit-client</code>, só consulta</td>
 <td>Conferência de depósitos atrasa</td>
 </tr>
 </tbody></table>
@@ -170,13 +170,13 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </thead>
 <tbody><tr>
 <td><code>core-api</code></td>
-<td>Agir como qualquer cliente: transferir até o limite diário de cada um, pedir depósitos e estornos, trocar senhas de clientes, ler seus dados</td>
-<td>Criar depósito ou estorno, desbloquear, subir limite, mudar saldo, ver ou alterar contas, sessões e contadores de tentativa de administrador, gravar sem gerar evento</td>
-<td><code>risk</code>, pelos padrões; o próprio cliente, pelo extrato</td>
+<td>Agir como qualquer cliente: transferir até o limite diário de cada um, pedir depósitos e estornos, trocar senhas de clientes, ler seus dados; atrasar a auditoria e o <code>risk</code>, <a href="#quem-pode-atrasar-a-fila-de-eventos">enchendo a fila de eventos</a></td>
+<td>Criar depósito ou estorno, desbloquear, subir limite, mudar saldo, ver ou alterar contas, sessões e contadores de tentativa de administrador, gravar sem gerar evento, parar a fila com um evento que não sai ou com a trava do publicador</td>
+<td><code>risk</code>, pelos padrões; o alerta de evento parado; o próprio cliente, pelo extrato</td>
 </tr>
 <tr>
 <td><code>core-admin</code></td>
-<td>Fingir ser dois administradores e aprovar estornos <strong>pedidos por clientes</strong>, bloquear, desbloquear e mudar limites; ler dados de clientes</td>
+<td>Fingir ser dois administradores e aprovar estornos <strong>pedidos por clientes</strong>, bloquear, desbloquear e mudar limites; ler dados de clientes; encher a fila de eventos</td>
 <td>Transferir, depositar, inventar pedido de estorno, ler a senha cifrada ou o segundo fator de clientes, trocar senha ou segundo fator de cliente sem deixar ato registrado</td>
 <td><code>audit</code>, que guarda cada ato; <code>risk</code>, pela quantidade</td>
 </tr>
@@ -194,7 +194,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><code>audit</code></td>
-<td>Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante</td>
+<td>Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante; ocupar as conexões do banco do core</td>
 <td>Alterar o core; reescrever o passado sem contradizer as provas guardadas no core</td>
 <td><code>core</code>, que tem as provas; alerta de atraso</td>
 </tr>
@@ -213,6 +213,13 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tbody></table>
 </div>
 <p>Os limites desta tabela são impostos pelo banco e pelo broker, não pelo código de cada serviço, e foram testados com a credencial de cada processo.</p>
+<h3 id="quem-pode-atrasar-a-fila-de-eventos">Quem pode atrasar a fila de eventos</h3>
+<p>Nenhum papel além do <code>core_worker</code> consegue <strong>parar</strong> o publicador: não alcança a <a href="modelo-de-dados.html#travas-nomeadas">trava</a>, e o banco recusa <a href="contratos-eventos.html#publicação">o evento que não sairia</a>. Restam dois modos de <strong>atrasar</strong>, que não foram fechados:</p>
+<ul>
+<li><strong>Encher a fila.</strong> <code>core_api</code> e <code>core_admin</code> podem gravar eventos de acesso válidos, dezenas de milhares por segundo. Saem cerca de 900 por segundo, então um minuto disso esconde por mais de uma hora o que vier depois. Nada se perde: tudo chega à auditoria, atrasado.</li>
+<li><strong>Ocupar as conexões.</strong> Qualquer papel do banco do core, até o <code>core_auditor</code>, pode abrir todas as conexões livres (foram 95). Quem já está conectado continua; quem precisar entrar, não consegue. Atinge o core inteiro, não só a fila.</li>
+</ul>
+<p>Nos dois casos, o evento parado há mais de 60 segundos dispara o <a href="operacao.html#o-que-se-observa">alerta</a>, que também dispara se o <code>core-admin</code> não conseguir medir, e <code>make verify</code> acusa.</p>
 <h2 id="segredos">Segredos</h2>
 <p>Arquivos em <code>secrets/</code>, fora do git, criados por <code>make secrets</code> com valores aleatórios novos em cada máquina. O Compose monta cada um em <code>/run/secrets/</code> <strong>só no container que precisa</strong>. Nenhum segredo vai em variável de ambiente, imagem ou log.</p>
 <div class="table"><table>
@@ -228,7 +235,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><code>mfa_key</code>, cifra dos segredos de dois fatores</td>
-<td><code>core-api</code>, <code>core-admin</code></td>
+<td><code>core-api</code>, <code>core-admin</code> e <code>core-migrate</code>, para <code>admin create</code> e <code>admin reset</code></td>
 </tr>
 <tr>
 <td><code>browser_key_app</code> e <code>browser_key_admin</code>, assinam o cookie de <a href="seguranca.html#navegador-conhecido">navegador conhecido</a></td>
@@ -244,11 +251,11 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Chaves NKey</td>
-<td>Cada serviço, a sua. O NATS tem só as públicas</td>
+<td>Cada serviço, a sua. O NATS tem só as públicas, em <code>nats_nkeys.conf</code>, que o <code>nats.conf</code> inclui</td>
 </tr>
 <tr>
-<td>Certificados de cliente</td>
-<td><code>core-worker</code> e <code>audit</code></td>
+<td>Certificados de cliente <code>core-worker-client</code> e <code>audit-client</code></td>
+<td><code>core-worker</code>, o primeiro; <code>audit</code>, o segundo</td>
 </tr>
 <tr>
 <td>Chave da autoridade certificadora</td>

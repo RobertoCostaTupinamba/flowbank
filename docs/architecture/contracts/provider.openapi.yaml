@@ -59,7 +59,7 @@ paths:
                 $ref: '#/components/schemas/Problem'
     get:
       operationId: listCharges
-      summary: Cobranças pagas a partir de um instante, da mais antiga para a mais nova
+      summary: Cobranças pagas a partir de um instante, da mais antiga para a mais nova, com as que depois foram devolvidas
       tags:
         - charges
       parameters:
@@ -177,6 +177,7 @@ components:
           type: string
           format: date-time
           nullable: true
+          description: Quando foi paga. Nulo enquanto pendente, e também se recusada ou vencida. Na devolvida, continua sendo a data do pagamento
     CreatedCharge:
       allOf:
         - $ref: '#/components/schemas/Charge'

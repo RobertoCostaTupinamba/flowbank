@@ -27,7 +27,7 @@ Em `core.security.recorded.v1`, `actor_user_id` é quem fez e `subject_user_id`,
 
 ### Publicação
 
-O `core-worker` faz, em laço, com uma trava que deixa **um só publicador** por vez, mesmo havendo dois processos:
+O `core-worker` faz, em laço, com uma [trava](modelo-de-dados.md#travas-nomeadas) que deixa **um só publicador** por vez, mesmo havendo dois processos. Ela é da conexão com o banco: qualquer erro, também do broker, fecha a conexão, e outra réplica assume.
 
 1. Numera, em uma transação curta, os eventos sem `seq`, em ordem de `id`, continuando do maior. Como só um numera e a numeração só vale com o COMMIT, não há lacunas.
 2. Publica os não publicados, em ordem de `seq`, com `Nats-Msg-Id` igual ao `id`, esperando a confirmação de cada um.
@@ -35,9 +35,20 @@ O `core-worker` faz, em laço, com uma trava que deixa **um só publicador** por
 
 Se cair entre 1 e 2, publica ao voltar, com o número já dado. Se cair entre 2 e 3, publica de novo; o broker descarta cópias por 2 minutos, e depois disso o consumidor as reconhece. Um evento com erro para a fila, em vez de ser pulado, porque pular criaria uma lacuna na auditoria.
 
+**Por que todo evento gravado consegue sair.** O banco recusa, na hora de gravar, o que o Go ou o broker recusariam depois:
+
+| Limite | Valor | Onde |
+|---|---|---|
+| Conteúdo do evento, em texto | 16 KiB | `outbox_events`, no banco |
+| `trace_id` | 32 algarismos hexadecimais, ou nulo | `outbox_events`, no banco |
+| Transações em um alerta | 100, as mais recentes | Esquema dos eventos e `risk_alerts` |
+| Mensagem no broker | 1 MiB | `max_payload`, em `nats.conf` |
+
+No pior caso, em que cada caractere vira seis no JSON, 16 KiB saem com 96 KiB. O limite conta o **texto**, e não o que ocupa no banco: um número de 8 letras, como `1e131000`, vira 131 mil algarismos. Um limite maior, como 64 KiB, caberia no broker, mas não bastaria: 20 KB de listas aninhadas já passam dos 10.000 níveis que o Go aceita. Se mesmo assim a fila parar, veja [operação](operacao.md#fila-de-eventos-parada).
+
 ### Broker
 
-NATS JetStream, com dois fluxos gravados em disco, sem prazo de retenção e com exclusão de mensagens desligada.
+NATS JetStream, com dois fluxos gravados em disco, sem prazo de retenção e com exclusão de mensagens desligada. Com `sync_interval: always`, o broker só confirma o que já está no disco: sem isso, uma queda de energia perderia um evento que o core já marcou como publicado.
 
 | Fluxo | Assuntos | Leitor | Entregas ao mesmo tempo |
 |---|---|---|---|
@@ -46,7 +57,7 @@ NATS JetStream, com dois fluxos gravados em disco, sem prazo de retenção e com
 | `CORE` | `core.>` | `notifications`, no `core-worker` | 64 |
 | `FEEDBACK` | `risk.>`, `audit.>` | `core`, no `core-worker` | 64 |
 
-Cada serviço se identifica com a própria chave NKey e tem lista fechada de assuntos: `risk` só publica `risk.alert.raised.v1`, `audit` só `audit.checkpoint.signed.v1`, `core-worker` só `core.>`. Nenhum consegue ler pelo leitor de outro, criar ou apagar fluxos e leitores. Isso é de `nats-setup`, que roda com uma chave que nenhum serviço tem: uma vez na instalação e, se preciso, para o operador [refazer o `risk`](operacao.md#refazer-o-risk).
+Cada serviço tem **uma conta própria no NATS**, com a sua chave NKey e lista fechada de assuntos. Os fluxos ficam em uma conta sem usuário, `BUS`, e cada serviço só alcança o que importa dela. Uma conta comum com permissões não bastaria: o servidor não confere o assunto de *resposta*, e o `risk` gravaria em `core.>` pedindo que a confirmação fosse para lá. O `risk` só publica `risk.alert.raised.v1`, `audit` só `audit.checkpoint.signed.v1`, `core-worker` só `core.>`. Nenhum consegue ler pelo leitor de outro, criar ou apagar fluxos e leitores. Isso é de `nats-setup`, que roda com uma chave que nenhum serviço tem: uma vez na instalação e, se preciso, para o operador [refazer o `risk`](operacao.md#refazer-o-risk).
 
 ### Falha ao consumir
 
@@ -54,9 +65,11 @@ Cada serviço se identifica com a própria chave NKey e tem lista fechada de ass
 |---|---|---|---|---|---|---|---|---|
 | Próxima em | 2 s | 4 s | 8 s | 16 s | 32 s | 64 s | 128 s | morta |
 
+As esperas ficam gravadas no leitor, por `nats-setup`: é ele que lê `RETRY_BASE`.
+
 O broker conta a entrega **ao entregar**, antes de o consumidor fazer qualquer coisa. Por isso um evento que derruba o processo também chega ao fim: após oito quedas, na nona entrega, o consumidor o grava em mensagens mortas sem processá-lo, e o alerta dispara. Entre uma queda e outra os outros passam. A ressalva é o leitor de avisos, que roda no `core-worker`: cada queda dele interrompe também a publicação e os depósitos, até o container reiniciar. Um erro comum, que não derruba o processo, não tem esse efeito.
 
-Cada leitor guarda as suas mensagens mortas: avisos, na tabela `dead_messages` do core; `risk`, na do arquivo dele. Depois de corrigir a causa, `flowbank <serviço> replay <id>` ou `--all-dead` reprocessa a partir da cópia guardada.
+Cada leitor guarda as suas mensagens mortas: avisos, na tabela `dead_messages` do core; `risk`, na do arquivo dele. Depois de corrigir a causa, `flowbank <serviço> replay <id>` ou `--all-dead` reprocessa a partir da cópia guardada. Se ela morrer de novo, volta a contar como morta, com a causa nova em `last_error`; a anterior fica no log.
 
 O `audit` é a exceção: guarda o texto recebido como está, mesmo que seja ilegível, e nunca descarta.
 
@@ -84,14 +97,14 @@ content-type: application/json
 | 5xx ou 10 s sem resposta | Defeito ou core fora | Tenta de novo |
 
 - **Repetição:** 5 s, 10 s, 20 s, dobrando até 10 minutos, por 24 horas. O `webhook-id` não muda. Depois disso resta a consulta feita pelo core.
-- **Destino.** `destino` é um identificador fixo do FlowBank no provedor, combinado na instalação. Ele não vai na mensagem, mas entra na assinatura: um aviso assinado para outro destino não serve aqui.
+- **Destino.** `destino` é um identificador fixo do FlowBank no provedor, igual nos dois lados: `flowbank-local`. Ele não vai na mensagem, mas entra na assinatura: um aviso assinado para outro destino não serve aqui. Não pode ter ponto, que separa os campos assinados: todo aviso seria recusado. Nem ser vazio: a proteção acabaria. Nos dois casos, `provider` e `core-worker` se recusam a iniciar.
 - **Por que Ed25519, e não um segredo comum (HMAC).** Com HMAC, quem confere também consegue assinar. Com chave pública, invadir o core não permite forjar um pagamento, e a mensagem guardada serve de prova.
 - **Troca de chave.** O cabeçalho aceita várias assinaturas e o core aceita duas chaves públicas, então a troca não perde avisos.
 - **Guardar antes de responder.** O corpo entra em `webhook_inbox` com os bytes exatos. O processamento confere a assinatura outra vez, sem o prazo, e conta a tentativa antes de começar, pelo mesmo motivo dos eventos: até 8, depois `dead`.
 
 ## Chamadas internas por HTTP
 
-Só há uma API interna, a do [provedor](contracts/provider.openapi.yaml), com TLS mútuo. O provedor identifica o chamador pelo certificado: `core-worker` cria e consulta, `audit` só consulta.
+Só há uma API interna, a do [provedor](contracts/provider.openapi.yaml), com TLS mútuo. O provedor identifica o chamador pelo nome no certificado: `core-worker-client` cria e consulta, `audit-client` só consulta.
 
 | Chamada | Prazo | Se falhar |
 |---|---|---|

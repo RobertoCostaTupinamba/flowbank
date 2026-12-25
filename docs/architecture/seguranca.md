@@ -163,6 +163,7 @@ O vínculo com a conta é indispensável: sem ele, um atacante entraria na próp
 | Proteção | Como |
 |---|---|
 | Script injetado | React escapa textos; `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'` |
+| Arquivo ou resposta lido como outro tipo | `X-Content-Type-Options: nosniff` em toda resposta |
 | Outro site disparar uma ação | `SameSite=Strict` e `http.CrossOriginProtection`, da biblioteca padrão do Go. Portas diferentes são origens diferentes |
 | Aplicações separadas | Cliente, administrador e provedor em nomes diferentes (`*.localhost`), para que cookie e código de uma não alcancem a outra |
 | Endereço de pagamento | O core só guarda e mostra endereço que comece com o do provedor configurado. Abre em outra aba, sem acesso à página de origem |

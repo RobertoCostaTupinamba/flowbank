@@ -18,13 +18,14 @@ CREATE TABLE charges (
   payer_account_id TEXT REFERENCES payer_accounts,
   created_at       TEXT NOT NULL,
   expires_at       TEXT NOT NULL,         -- 24 horas depois de criada
-  settled_at       TEXT,
-  CHECK ((status IN ('paid', 'returned')) = (payer_account_id IS NOT NULL))
+  settled_at       TEXT,                  -- quando foi paga; a devolução não muda
+  CHECK ((status IN ('paid', 'returned')) = (payer_account_id IS NOT NULL)),
+  CHECK ((status IN ('paid', 'returned')) = (settled_at IS NOT NULL))
 ) STRICT;
 
 -- Paga, recusada e vencida são finais. Só o operador devolve uma paga.
-CREATE TRIGGER charge_is_final BEFORE UPDATE OF status ON charges
-  WHEN NOT (OLD.status = 'pending' OR (OLD.status = 'paid' AND NEW.status = 'returned'))
+CREATE TRIGGER charge_is_final BEFORE UPDATE OF status, settled_at ON charges
+  WHEN NOT (OLD.status = 'pending' OR (OLD.status = 'paid' AND NEW.status = 'returned' AND NEW.settled_at IS OLD.settled_at))
 BEGIN SELECT RAISE(ABORT, 'charge is final'); END;
 
 CREATE TABLE webhook_deliveries (  -- gravada junto com a mudança da cobrança

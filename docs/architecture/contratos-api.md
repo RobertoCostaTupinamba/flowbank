@@ -65,7 +65,7 @@ Formato `application/problem+json`. O cliente decide pelo `code`; `title` é a m
 
 | HTTP | `code` | Quando |
 |---|---|---|
-| 400 | `invalid_request` | Só três casos: corpo que não é um objeto JSON legível, UUID malformado em qualquer lugar, `Idempotency-Key` ausente ou malformada |
+| 400 | `invalid_request` | Só três casos: corpo que não é um objeto JSON legível, o que inclui o que passa de 64 KiB; UUID malformado em qualquer lugar; `Idempotency-Key` ausente ou malformada |
 | 401 | `unauthenticated` | Sem sessão, vencida, ainda sem o segundo fator, ou encerrada, mesmo que [enquanto o pedido era atendido](seguranca.md#login-que-cruza-com-uma-troca-de-credencial) |
 | 401 | `invalid_credentials` | E-mail ou senha errados, sem dizer qual. Também quando a senha é trocada, as sessões são encerradas ou o administrador é removido [durante o login](seguranca.md#login-que-cruza-com-uma-troca-de-credencial) |
 | 401 | `invalid_code` | Código errado, vencido, já usado, ou de recuperação onde só serve o do aplicativo, sem dizer qual. A mensagem manda esperar o próximo código. Também ao confirmar um segundo fator que ninguém pediu ou cujo prazo de 10 minutos venceu |
@@ -74,7 +74,7 @@ Formato `application/problem+json`. O cliente decide pelo `code`; `title` é a m
 | 403 | `second_factor_required` | A transferência passa de R$ 1.000,00 no dia e a pessoa não ligou o segundo fator |
 | 403 | `second_factor_too_new` | O mesmo, com segundo fator ligado ou trocado há menos de 24 horas. `GET /me` diz quando o teto acaba |
 | 403 | `second_person_required` | Administrador confirmando o próprio pedido ou concluindo alerta sobre si mesmo |
-| 404 | `not_found` | Não existe **ou é de outra pessoa**. Em depósito e transferência, `fields` diz qual carteira: `wallet_id`, `source_wallet_id`, `destination_wallet_id`, ou as duas |
+| 404 | `not_found` | Não existe **ou é de outra pessoa**. Também rota ou método desconhecido, mas só para quem tem sessão: sem ela, 401. Em depósito e transferência, `fields` diz qual carteira: `wallet_id`, `source_wallet_id`, `destination_wallet_id`, ou as duas |
 | 409 | `email_taken` | E-mail já cadastrado |
 | 409 | `reversal_exists` | Já há pedido de estorno para a transferência |
 | 409 | `already_decided` | Pedido, ato ou alerta já concluído, cancelado ou vencido, mesmo que ainda apareça como pendente |
@@ -96,7 +96,7 @@ Formato `application/problem+json`. O cliente decide pelo `code`; `title` é a m
 
 **404 em transferências.** A resposta é a mesma para "não existe" e "é de outro", inclusive na origem. No destino, 404 significa que o id não é de nenhuma carteira.
 
-**Implementação do 400 e do 422.** O código gerado entrega os dois casos ao mesmo tratador de erro. `json.UnmarshalTypeError` com `Field` preenchido e `InvalidParamFormatError` de `limit`, `from` ou `to` viram 422; o resto é 400. Campo ausente e `null` chegam como valor zero e são recusados pela validação.
+**Implementação do 400 e do 422.** O código gerado entrega os dois casos ao mesmo tratador de erro. `json.UnmarshalTypeError` com `Field` preenchido vira 422. Parâmetro em formato errado (`InvalidParamFormatError`) ou obrigatório e ausente (`RequiredParamError`) também, **salvo os que são UUID**, como os ids e a `Idempotency-Key`. O resto é 400. Campo ausente e `null` chegam como valor zero e são recusados pela validação.
 
 ## Validação
 
