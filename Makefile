@@ -5,7 +5,9 @@ GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@v8.30.1
 .PHONY: secrets generate fmt lint test vuln leaks contracts check
 
 secrets: ## cria secrets/ com valores novos; recusa se ela já existir
+	@test "$$(id -u)" -ne 0 || { echo "make secrets: rode com o seu usuário, não com o root; os containers usam o mesmo" >&2; exit 1; }
 	@go run ./deploy/secrets
+	@grep -qs '^FLOWBANK_UID=' .env || printf 'FLOWBANK_UID=%s\n' "$$(id -u)" >> .env
 
 generate: ## refaz o código a partir dos contratos
 	go generate ./api

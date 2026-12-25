@@ -1,0 +1,314 @@
+# O FlowBank inteiro. As decisões estão em docs/architecture/operacao.md e servicos.md.
+name: flowbank
+
+# Todo container roda com o usuário que criou secrets/, que é o único que lê os arquivos (modo 0600). No macOS o
+# Docker Desktop aceita qualquer um. make secrets grava FLOWBANK_UID no .env.
+x-hardened: &hardened
+  user: "${FLOWBANK_UID:-1000}:${FLOWBANK_UID:-1000}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+x-process: &process
+  <<: *hardened
+  stop_grace_period: 20s # o processo leva até 13 s para encerrar; depois do prazo, o Docker o mata
+
+x-once: &once
+  <<: *process
+  restart: "no"
+  mem_limit: 128m
+
+x-core-build: &core-build { context: ., target: core }
+
+x-core-env: &core-env
+  CORE_DB_HOST: "${CORE_DB_HOST:-postgres-core}"
+  OTEL_EXPORTER_OTLP_ENDPOINT: &otel "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+
+x-postgres: &postgres
+  <<: *hardened
+  image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+  tmpfs: [/tmp, /var/run/postgresql]
+
+services:
+  postgres-core:
+    <<: *postgres
+    command: [postgres, -c, ssl=on, -c, ssl_cert_file=/run/secrets/postgres-core.crt, -c, ssl_key_file=/run/secrets/postgres-core.key]
+    environment: { POSTGRES_PASSWORD_FILE: /run/secrets/db_postgres }
+    secrets:
+      - { source: db_postgres_core, target: db_postgres }
+      - db_core_owner
+      - db_core_api
+      - db_core_admin
+      - db_core_worker
+      - db_core_auditor
+      - postgres-core.crt
+      - postgres-core.key
+      - ca.crt # para a conferência de saúde validar o certificado, como os clientes fazem
+    volumes:
+      - core-data:/var/lib/postgresql
+      - ./deploy/postgres-core/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    networks: [core-db]
+    mem_limit: 512m
+    healthcheck: # por TCP, porque o servidor temporário da primeira subida só atende pelo soquete
+      test:
+        - CMD-SHELL
+        - >-
+          umask 077; printf '*:*:*:*:%s' "$$(cat /run/secrets/db_postgres)" > /tmp/pgpass;
+          PGPASSFILE=/tmp/pgpass psql -Atqc 'SELECT 1' 'host=postgres-core dbname=flowbank user=postgres
+          sslmode=verify-full sslrootcert=/run/secrets/ca.crt connect_timeout=3'
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+  postgres-audit:
+    <<: *postgres
+    command: [postgres, -c, ssl=on, -c, ssl_cert_file=/run/secrets/postgres-audit.crt, -c, ssl_key_file=/run/secrets/postgres-audit.key]
+    environment: { POSTGRES_PASSWORD_FILE: /run/secrets/db_postgres }
+    secrets:
+      - { source: db_postgres_audit, target: db_postgres }
+      - db_audit_owner
+      - db_audit_app
+      - postgres-audit.crt
+      - postgres-audit.key
+      - ca.crt
+    volumes:
+      - audit-data:/var/lib/postgresql
+      - ./deploy/postgres-audit/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    networks: [audit-db]
+    mem_limit: 256m
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          umask 077; printf '*:*:*:*:%s' "$$(cat /run/secrets/db_postgres)" > /tmp/pgpass;
+          PGPASSFILE=/tmp/pgpass psql -Atqc 'SELECT 1' 'host=postgres-audit dbname=audit user=postgres
+          sslmode=verify-full sslrootcert=/run/secrets/ca.crt connect_timeout=3'
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+  nats: # sem healthcheck: a imagem não tem shell, e quem depende dele espera por conta própria
+    <<: *hardened
+    build: { context: ., target: nats }
+    command: [--config, /etc/nats/nats.conf]
+    secrets: [nats_nkeys.conf, nats.crt, nats.key]
+    volumes:
+      - nats-data:/data
+      - ./deploy/nats/nats.conf:/etc/nats/nats.conf:ro
+    networks: [bus]
+    mem_limit: 128m
+
+  core-migrate: # também serve a: docker compose run --rm core-migrate admin create
+    <<: *once
+    build: *core-build
+    entrypoint: [flowbank, core]
+    command: [migrate]
+    environment: *core-env
+    secrets: [ca.crt, db_core_owner, mfa_key]
+    networks: [core-db]
+    mem_limit: 256m # admin create calcula o resumo da senha
+    stop_grace_period: 5m # morta no meio, uma migração deixaria o banco marcado como incompleto
+    depends_on:
+      postgres-core: { condition: service_healthy }
+
+  audit-migrate:
+    <<: *once
+    build: { context: ., target: audit }
+    entrypoint: [flowbank, audit]
+    command: [migrate]
+    environment:
+      AUDIT_DB_HOST: "${AUDIT_DB_HOST:-postgres-audit}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: *otel
+    secrets: [ca.crt, db_audit_owner]
+    networks: [audit-db]
+    stop_grace_period: 5m
+    depends_on:
+      postgres-audit: { condition: service_healthy }
+
+  nats-setup:
+    <<: *once
+    build: *core-build
+    entrypoint: [flowbank, core]
+    command: [nats-setup]
+    environment:
+      NATS_URL: &nats-url "${NATS_URL:-tls://nats:4222}"
+      RETRY_BASE: &retry-base "${RETRY_BASE:-2s}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: *otel
+    secrets: [ca.crt, nkey_nats-setup]
+    networks: [bus]
+    depends_on: [nats]
+
+  core-api:
+    <<: *process
+    build: { context: ., target: core-api }
+    entrypoint: [flowbank, core]
+    command: [api]
+    environment:
+      <<: *core-env
+      COOKIE_SECURE: "false" # só aqui: o navegador chega por HTTP em 127.0.0.1
+    secrets: [ca.crt, db_core_api, mfa_key, browser_key_app]
+    networks: [core-db]
+    ports: ["127.0.0.1:${APP_PORT:-18080}:18080"]
+    mem_limit: 256m
+    depends_on:
+      core-migrate: { condition: service_completed_successfully }
+
+  core-admin:
+    <<: *process
+    build: { context: ., target: core-admin }
+    entrypoint: [flowbank, core]
+    command: [admin]
+    environment:
+      <<: *core-env
+      COOKIE_SECURE: "false"
+    secrets: [ca.crt, db_core_admin, mfa_key, browser_key_admin]
+    networks: [core-db]
+    ports: ["127.0.0.1:${ADMIN_PORT:-18081}:18081"]
+    mem_limit: 256m
+    depends_on:
+      core-migrate: { condition: service_completed_successfully }
+
+  core-worker:
+    <<: *process
+    build: *core-build
+    entrypoint: [flowbank, core]
+    command: [worker]
+    environment:
+      <<: *core-env
+      NATS_URL: *nats-url
+      RETRY_BASE: *retry-base
+      WEBHOOK_DESTINATION: &destination "${WEBHOOK_DESTINATION:-flowbank-local}"
+      RECONCILE_INTERVAL: "${RECONCILE_INTERVAL:-5m}"
+      PROVIDER_POLL_FAST: "${PROVIDER_POLL_FAST:-2m}"
+      PROVIDER_POLL_SLOW: "${PROVIDER_POLL_SLOW:-10m}"
+    secrets:
+      - ca.crt
+      - db_core_worker
+      - nkey_core-worker
+      - core-worker.crt
+      - core-worker.key
+      - core-worker-client.crt
+      - core-worker-client.key
+      - webhook.pub
+    networks: [core-db, bus, partner]
+    mem_limit: 128m
+    depends_on:
+      core-migrate: { condition: service_completed_successfully }
+      nats-setup: { condition: service_completed_successfully }
+
+  provider:
+    <<: *process
+    build: { context: ., target: provider }
+    entrypoint: [flowbank, provider]
+    command: [serve]
+    environment:
+      RETRY_BASE: *retry-base
+      WEBHOOK_DESTINATION: *destination
+      CHARGE_TTL: "${CHARGE_TTL:-24h}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: *otel
+    secrets: [ca.crt, provider.crt, provider.key, webhook.key]
+    volumes: ["provider-data:/data"]
+    networks: [partner]
+    ports: ["127.0.0.1:${PROVIDER_PORT:-18090}:18090"]
+    mem_limit: 128m
+
+  audit:
+    <<: *process
+    build: { context: ., target: audit }
+    entrypoint: [flowbank, audit]
+    command: [serve]
+    environment:
+      AUDIT_DB_HOST: "${AUDIT_DB_HOST:-postgres-audit}"
+      CORE_DB_HOST: "${CORE_DB_HOST:-postgres-core}"
+      NATS_URL: *nats-url
+      AUDIT_COMPARE_INTERVAL: "${AUDIT_COMPARE_INTERVAL:-5m}"
+      CHECKPOINT_INTERVAL: "${CHECKPOINT_INTERVAL:-1m}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: *otel
+    secrets: [ca.crt, db_audit_app, db_core_auditor, nkey_audit, audit-client.crt, audit-client.key, checkpoint.key]
+    networks: [core-db, audit-db, bus, partner]
+    mem_limit: 256m
+    depends_on:
+      core-migrate: { condition: service_completed_successfully }
+      audit-migrate: { condition: service_completed_successfully }
+      nats-setup: { condition: service_completed_successfully }
+
+  risk:
+    <<: *process
+    build: { context: ., target: risk }
+    entrypoint: [flowbank, risk]
+    command: [serve]
+    environment:
+      NATS_URL: *nats-url
+      OTEL_EXPORTER_OTLP_ENDPOINT: *otel
+    secrets: [ca.crt, nkey_risk]
+    volumes: ["risk-data:/data"]
+    networks: [bus]
+    mem_limit: 128m
+    depends_on:
+      nats-setup: { condition: service_completed_successfully }
+
+  observability: # opcional; .env.example diz como ligar. Os dados duram até docker compose down
+    image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
+    profiles: [observability]
+    env_file: deploy/observability/grafana.env
+    networks: [core-db, audit-db, bus, partner] # uma rede só dele ligaria entre si os processos que servicos.md separa
+    ports: ["127.0.0.1:${GRAFANA_PORT:-18300}:3000"]
+    mem_limit: 1536m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+networks:
+  core-db:
+  audit-db:
+  bus:
+  partner:
+
+volumes:
+  core-data:
+  audit-data:
+  nats-data:
+  provider-data:
+  risk-data:
+
+secrets:
+  ca.crt: { file: secrets/ca.crt }
+  db_postgres_core: { file: secrets/db_postgres_core }
+  db_postgres_audit: { file: secrets/db_postgres_audit }
+  db_core_owner: { file: secrets/db_core_owner }
+  db_core_api: { file: secrets/db_core_api }
+  db_core_admin: { file: secrets/db_core_admin }
+  db_core_worker: { file: secrets/db_core_worker }
+  db_core_auditor: { file: secrets/db_core_auditor }
+  db_audit_owner: { file: secrets/db_audit_owner }
+  db_audit_app: { file: secrets/db_audit_app }
+  mfa_key: { file: secrets/mfa_key }
+  browser_key_app: { file: secrets/browser_key_app }
+  browser_key_admin: { file: secrets/browser_key_admin }
+  webhook.key: { file: secrets/webhook.key }
+  webhook.pub: { file: secrets/webhook.pub }
+  checkpoint.key: { file: secrets/checkpoint.key }
+  nats_nkeys.conf: { file: secrets/nats_nkeys.conf }
+  nkey_core-worker: { file: secrets/nkey_core-worker }
+  nkey_audit: { file: secrets/nkey_audit }
+  nkey_risk: { file: secrets/nkey_risk }
+  nkey_nats-setup: { file: secrets/nkey_nats-setup }
+  postgres-core.crt: { file: secrets/postgres-core.crt }
+  postgres-core.key: { file: secrets/postgres-core.key }
+  postgres-audit.crt: { file: secrets/postgres-audit.crt }
+  postgres-audit.key: { file: secrets/postgres-audit.key }
+  nats.crt: { file: secrets/nats.crt }
+  nats.key: { file: secrets/nats.key }
+  provider.crt: { file: secrets/provider.crt }
+  provider.key: { file: secrets/provider.key }
+  core-worker.crt: { file: secrets/core-worker.crt }
+  core-worker.key: { file: secrets/core-worker.key }
+  core-worker-client.crt: { file: secrets/core-worker-client.crt }
+  core-worker-client.key: { file: secrets/core-worker-client.key }
+  audit-client.crt: { file: secrets/audit-client.crt }
+  audit-client.key: { file: secrets/audit-client.key }
