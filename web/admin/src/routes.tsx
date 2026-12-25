@@ -1,0 +1,47 @@
+// Todas as telas já estão registradas: cada frente edita só a sua pasta em features/.
+import { Layout, Screen } from '@flowbank/shared/components'
+import type { RouteObject } from 'react-router'
+import { AccountScreen } from './features/account/AccountScreen'
+import { ActionsScreen } from './features/actions/ActionsScreen'
+import { AlertsScreen } from './features/alerts/AlertsScreen'
+import { CustomerScreen } from './features/customers/CustomerScreen'
+import { CustomersScreen } from './features/customers/CustomersScreen'
+import { DepositsScreen } from './features/deposits/DepositsScreen'
+import { LoginCodeScreen } from './features/auth/LoginCodeScreen'
+import { LoginScreen } from './features/auth/LoginScreen'
+import { ReversalsScreen } from './features/reversals/ReversalsScreen'
+import { SystemStatusScreen } from './features/system/SystemStatusScreen'
+
+const links = [
+  { to: '/', label: 'Situação' },
+  { to: '/clientes', label: 'Clientes' },
+  { to: '/depositos', label: 'Depósitos' },
+  { to: '/atos', label: 'Atos' },
+  { to: '/estornos', label: 'Estornos' },
+  { to: '/alertas', label: 'Alertas' },
+  { to: '/conta', label: 'Minha conta' },
+]
+
+export const routes: RouteObject[] = [
+  {
+    element: <Layout name="FlowBank Administração" />,
+    children: [
+      { path: '/entrar', element: <LoginScreen /> },
+      { path: '/entrar/codigo', element: <LoginCodeScreen /> },
+      { path: '*', element: <Screen title="Página não encontrada" /> },
+    ],
+  },
+  {
+    element: <Layout name="FlowBank Administração" links={links} />,
+    children: [
+      { path: '/', element: <SystemStatusScreen /> },
+      { path: '/conta', element: <AccountScreen /> },
+      { path: '/clientes', element: <CustomersScreen /> },
+      { path: '/clientes/:userId', element: <CustomerScreen /> },
+      { path: '/depositos', element: <DepositsScreen /> },
+      { path: '/atos', element: <ActionsScreen /> },
+      { path: '/estornos', element: <ReversalsScreen /> },
+      { path: '/alertas', element: <AlertsScreen /> },
+    ],
+  },
+]
