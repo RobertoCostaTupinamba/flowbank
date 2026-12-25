@@ -550,6 +550,57 @@ COMMIT;
 <li>Iniciar com <code>docker compose start core-api core-admin core-worker</code> e rodar <code>docker compose exec core-worker flowbank core reconcile</code> e <code>docker compose exec audit flowbank audit compare</code>. Os dois têm de sair com 0; se um sair com 2, outra conferência estava rodando: repetir.</li>
 </ol>
 <p>Se o passo 3 falhar com <code>wallet_not_negative</code>, a pessoa já gastou dinheiro que não existia. Nada foi alterado (executar <code>ROLLBACK</code>). A partir daí é decisão do dono.</p>
+<h3 id="restaurar-uma-cópia-do-banco-do-core">Restaurar uma cópia do banco do core</h3>
+<p><strong>Só em um banco vazio criado pelo <code>init.sh</code></strong>, antes do <code>core-migrate</code>. Parte da proteção não vem na cópia: os <a href="#conexões-com-o-banco-do-core">limites de conexão</a> ficam nos papéis, e as <a href="modelo-de-dados.html#travas-nomeadas">travas nomeadas</a>, em funções do sistema, que <code>core_owner</code> não pode mudar. Em outro banco, os dados voltam certos e a proteção se perde.</p>
+<ol>
+<li>Restaurar, com os processos do core parados:</li>
+</ol>
+<pre><code class="language-bash">docker compose exec -T postgres-core psql -v ON_ERROR_STOP=1 -q -U core_owner flowbank &lt; antes.sql
+</code></pre>
+<ol start="2">
+<li><strong>Não se guiar pelos avisos.</strong> São 44, <code>no privileges were granted</code> ou <code>could be revoked</code>, iguais no banco certo e no errado. Qualquer <code>ERROR</code> interrompe; o motivo comum é o banco não estar vazio.</li>
+<li>Conferir, com <code>docker compose exec postgres-core psql -U core_owner flowbank</code>:</li>
+</ol>
+<pre><code class="language-sql">SELECT rolname AS papel, rolconnlimit AS conexoes,
+       (SELECT string_agg(p.oid::regprocedure::text, &#39;, &#39;) FROM pg_proc p
+         WHERE p.pronamespace = &#39;pg_catalog&#39;::regnamespace AND p.proname LIKE &#39;%advisory%&#39;
+           AND has_function_privilege(r.oid, p.oid, &#39;EXECUTE&#39;)) AS travas
+  FROM pg_roles r WHERE rolname IN (&#39;core_api&#39;, &#39;core_admin&#39;, &#39;core_worker&#39;, &#39;core_auditor&#39;) ORDER BY 1;
+</code></pre>
+<div class="table"><table>
+<thead>
+<tr>
+<th><code>papel</code></th>
+<th><code>conexoes</code></th>
+<th><code>travas</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core_admin</code></td>
+<td>22</td>
+<td>vazio</td>
+</tr>
+<tr>
+<td><code>core_api</code></td>
+<td>42</td>
+<td><code>pg_advisory_xact_lock(bigint)</code></td>
+</tr>
+<tr>
+<td><code>core_auditor</code></td>
+<td>8</td>
+<td>vazio</td>
+</tr>
+<tr>
+<td><code>core_worker</code></td>
+<td>20</td>
+<td><code>pg_try_advisory_lock(integer,integer)</code></td>
+</tr>
+</tbody></table>
+</div>
+<ol start="4">
+<li>Se algo diferir, não ligar os processos: o banco não veio do <code>init.sh</code>. Criar outro e restaurar de novo.</li>
+<li>Ligar os processos e rodar <code>make verify</code>. O diário da auditoria guarda o que veio depois da cópia, então a diferença aparece como divergência, e é verdadeira.</li>
+</ol>
 <h3 id="refazer-o-risk">Refazer o risk</h3>
 <p>Serve quando o arquivo do <code>risk</code> se perdeu ou quando uma regra mudou e deve valer para o passado. A posição do leitor fica no NATS: sem recriá-lo, os eventos já confirmados não voltariam.</p>
 <ol>

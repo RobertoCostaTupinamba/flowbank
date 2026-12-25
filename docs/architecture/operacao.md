@@ -231,6 +231,37 @@ COMMIT;
 
 Se o passo 3 falhar com `wallet_not_negative`, a pessoa já gastou dinheiro que não existia. Nada foi alterado (executar `ROLLBACK`). A partir daí é decisão do dono.
 
+### Restaurar uma cópia do banco do core
+
+**Só em um banco vazio criado pelo `init.sh`**, antes do `core-migrate`. Parte da proteção não vem na cópia: os [limites de conexão](#conexões-com-o-banco-do-core) ficam nos papéis, e as [travas nomeadas](modelo-de-dados.md#travas-nomeadas), em funções do sistema, que `core_owner` não pode mudar. Em outro banco, os dados voltam certos e a proteção se perde.
+
+1. Restaurar, com os processos do core parados:
+
+```bash
+docker compose exec -T postgres-core psql -v ON_ERROR_STOP=1 -q -U core_owner flowbank < antes.sql
+```
+
+2. **Não se guiar pelos avisos.** São 44, `no privileges were granted` ou `could be revoked`, iguais no banco certo e no errado. Qualquer `ERROR` interrompe; o motivo comum é o banco não estar vazio.
+3. Conferir, com `docker compose exec postgres-core psql -U core_owner flowbank`:
+
+```sql
+SELECT rolname AS papel, rolconnlimit AS conexoes,
+       (SELECT string_agg(p.oid::regprocedure::text, ', ') FROM pg_proc p
+         WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname LIKE '%advisory%'
+           AND has_function_privilege(r.oid, p.oid, 'EXECUTE')) AS travas
+  FROM pg_roles r WHERE rolname IN ('core_api', 'core_admin', 'core_worker', 'core_auditor') ORDER BY 1;
+```
+
+| `papel` | `conexoes` | `travas` |
+|---|---|---|
+| `core_admin` | 22 | vazio |
+| `core_api` | 42 | `pg_advisory_xact_lock(bigint)` |
+| `core_auditor` | 8 | vazio |
+| `core_worker` | 20 | `pg_try_advisory_lock(integer,integer)` |
+
+4. Se algo diferir, não ligar os processos: o banco não veio do `init.sh`. Criar outro e restaurar de novo.
+5. Ligar os processos e rodar `make verify`. O diário da auditoria guarda o que veio depois da cópia, então a diferença aparece como divergência, e é verdadeira.
+
 ### Refazer o risk
 
 Serve quando o arquivo do `risk` se perdeu ou quando uma regra mudou e deve valer para o passado. A posição do leitor fica no NATS: sem recriá-lo, os eventos já confirmados não voltariam.
