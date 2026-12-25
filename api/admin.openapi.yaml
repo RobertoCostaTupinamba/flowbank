@@ -1,0 +1,1278 @@
+openapi: 3.0.3
+info:
+  title: FlowBank, API do administrador
+  version: 1.0.0
+  description: |
+    Servida por outro processo e outro endereço. Toda escrita exige código dos últimos 5 minutos.
+
+    Dinheiro é sempre inteiro em centavos de real (`*_cents`). Instantes são RFC 3339 em UTC.
+    Dias são datas de calendário em America/Sao_Paulo.
+    Erros usam `application/problem+json`; o cliente decide pelo campo `code`.
+    Regras completas: ../contratos-api.md
+servers:
+  - url: /v1
+security:
+  - session: []
+tags:
+  - name: identity
+  - name: customers
+  - name: actions
+  - name: reversals
+  - name: alerts
+  - name: system
+paths:
+  /sessions:
+    post:
+      operationId: login
+      summary: Confere e-mail e senha
+      tags:
+        - identity
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/KnownBrowser'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+      responses:
+        '200':
+          description: Sessão aberta, talvez faltando o segundo fator
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /sessions/current:
+    delete:
+      operationId: logout
+      summary: Encerra a sessão atual e apaga o cookie
+      tags:
+        - identity
+      responses:
+        '204':
+          description: Encerrada
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+  /sessions/current/second-factor:
+    post:
+      operationId: submitSecondFactor
+      summary: Completa o login com o código
+      tags:
+        - identity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CodeInput'
+      responses:
+        '200':
+          description: Sessão completa
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionAndBrowserCookies'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /sessions/current/step-up:
+    post:
+      operationId: stepUp
+      summary: Confirma a identidade de novo, só com o código do aplicativo; vale 5 minutos nesta sessão
+      tags:
+        - identity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppCodeInput'
+      responses:
+        '200':
+          description: Confirmada
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /me:
+    get:
+      operationId: getMe
+      summary: Administrador da sessão
+      tags:
+        - identity
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - id
+                  - email
+                  - display_name
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  email:
+                    type: string
+                  display_name:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/password:
+    put:
+      operationId: changePassword
+      summary: Troca a senha e encerra as outras sessões
+      tags:
+        - identity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordInput'
+      responses:
+        '204':
+          description: Trocada
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionAndBrowserCookies'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /customers:
+    get:
+      operationId: findCustomer
+      summary: Busca exata por e-mail, id da pessoa ou id da carteira; a consulta é auditada
+      tags:
+        - customers
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 254
+          required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Customer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /customers/{user_id}:
+    get:
+      operationId: getCustomer
+      summary: Dados, carteiras e limites; a consulta é auditada
+      tags:
+        - customers
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /customers/{user_id}/transactions:
+    get:
+      operationId: listCustomerTransactions
+      summary: Transações da pessoa; a consulta é auditada
+      tags:
+        - customers
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - next_cursor
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminTransaction'
+                  next_cursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /deposits:
+    get:
+      operationId: listDeposits
+      summary: Depósitos por situação; os divergentes aguardam encerramento
+      tags:
+        - customers
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DepositStatus'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - next_cursor
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminDeposit'
+                  next_cursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        default:
+          $ref: '#/components/responses/Error'
+  /actions:
+    get:
+      operationId: listActions
+      summary: Atos de administradores, do mais novo para o mais antigo
+      tags:
+        - actions
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - pending
+              - applied
+              - denied
+              - cancelled
+              - expired
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - next_cursor
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminAction'
+                  next_cursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createAction
+      summary: Executa um ato, ou o deixa pendente quando exige outra pessoa
+      tags:
+        - actions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionInput'
+      responses:
+        '201':
+          description: Aplicado ou pendente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        default:
+          $ref: '#/components/responses/Error'
+  /actions/{action_id}/confirm:
+    post:
+      operationId: confirmAction
+      summary: Confirma o ato pedido por outra pessoa
+      tags:
+        - actions
+      parameters:
+        - name: action_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/Error'
+  /actions/{action_id}/deny:
+    post:
+      operationId: denyAction
+      summary: Recusa ou desiste de um ato pendente
+      tags:
+        - actions
+      parameters:
+        - name: action_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/Error'
+  /reversal-requests:
+    get:
+      operationId: listReversalRequests
+      summary: Pedidos de estorno
+      tags:
+        - reversals
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ReversalStatus'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - next_cursor
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminReversal'
+                  next_cursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        default:
+          $ref: '#/components/responses/Error'
+  /reversal-requests/{request_id}/approve:
+    post:
+      operationId: approveReversal
+      summary: Aprova; o dinheiro se move na mesma transação da última aprovação exigida
+      tags:
+        - reversals
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Aprovado, ou aguardando a segunda pessoa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReversal'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+  /reversal-requests/{request_id}/deny:
+    post:
+      operationId: denyReversal
+      summary: Nega; é definitivo
+      tags:
+        - reversals
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminReversal'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        default:
+          $ref: '#/components/responses/Error'
+  /alerts:
+    get:
+      operationId: listAlerts
+      summary: Operações suspeitas
+      tags:
+        - alerts
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - open
+              - dismissed
+              - confirmed
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - next_cursor
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Alert'
+                  next_cursor:
+                    $ref: '#/components/schemas/NextCursor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        default:
+          $ref: '#/components/responses/Error'
+  /alerts/{alert_id}/resolve:
+    post:
+      operationId: resolveAlert
+      summary: Registra a conclusão; não bloqueia nada sozinho
+      tags:
+        - alerts
+      parameters:
+        - name: alert_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+                - resolution
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - dismissed
+                    - confirmed
+                resolution:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        default:
+          $ref: '#/components/responses/Error'
+  /system-status:
+    get:
+      operationId: getSystemStatus
+      summary: Atraso dos eventos, última prova da auditoria e última reconciliação
+      tags:
+        - system
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: flowbank_admin
+  headers:
+    SessionCookie:
+      description: HttpOnly, SameSite=Strict, Path=/; o valor muda a cada troca de nível da sessão
+      schema:
+        type: string
+    SessionAndBrowserCookies:
+      description: >-
+        Dois cabeçalhos Set-Cookie. O da sessão, como em SessionCookie, e flowbank_admin_browser: HttpOnly, SameSite=Strict, Path=/v1/sessions,
+        Max-Age de 30 dias. Quando a sessão fica completa e na troca de senha. Regras em ../seguranca.md, "Navegador conhecido"
+      schema:
+        type: string
+  parameters:
+    KnownBrowser:
+      name: flowbank_admin_browser
+      in: cookie
+      description: >-
+        Enviado pelo próprio navegador. Só isenta do limite de tentativas por IP, e só na conta que já entrou nele. Ausente ou inválido, o login
+        segue sem a isenção
+      schema:
+        type: string
+    Cursor:
+      name: cursor
+      in: query
+      description: Valor de next_cursor da página anterior; o conteúdo é opaco
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    Unauthorized:
+      description: unauthenticated, invalid_credentials ou invalid_code
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: step_up_required, second_person_required (confirmar o próprio pedido ou concluir alerta sobre si mesmo) ou cross_origin
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: not_found, também quando o recurso existe e é de outra pessoa. Em depósito e transferência, `fields` diz qual carteira não serve.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: already_decided ou action_exists (já há pedido em aberto do mesmo tipo para o mesmo alvo)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unprocessable:
+      description: validation_failed ou insufficient_funds
+      headers:
+        Idempotent-Replayed:
+          description: true quando a resposta vem de uma requisição anterior com a mesma chave
+          schema:
+            type: boolean
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: rate_limited; muitas falhas ou muitos cadastros
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: temporarily_unavailable; o resultado é desconhecido, repita com a mesma chave
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Error:
+      description: >-
+        Demais erros: invalid_request (400, só JSON ilegível, UUID ou Idempotency-Key malformados), cross_origin (403) e internal_error (500, resultado
+        desconhecido)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    AmountCents:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 100000000
+      description: Centavos; de R$ 0,01 a R$ 1.000.000,00
+    Balance:
+      type: integer
+      format: int64
+    NextCursor:
+      type: string
+      nullable: true
+      description: null na última página
+    TransactionType:
+      type: string
+      enum:
+        - deposit
+        - transfer
+        - reversal
+    TransactionStatus:
+      type: string
+      enum:
+        - completed
+        - rejected
+    RejectionCode:
+      type: string
+      enum:
+        - insufficient_funds
+        - daily_limit_exceeded
+        - wallet_frozen
+    DepositStatus:
+      type: string
+      enum:
+        - requested
+        - awaiting_payment
+        - credited
+        - declined
+        - expired
+        - under_review
+        - closed
+      description: credited e closed são finais; declined e expired ainda podem virar credited se o provedor avisar o pagamento depois
+    ReversalStatus:
+      type: string
+      enum:
+        - pending
+        - approved
+        - denied
+        - expired
+    LoginInput:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+          format: password
+    CodeInput:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          minLength: 6
+          maxLength: 20
+          description: Código de 6 dígitos do aplicativo ou um código de recuperação
+    AppCodeInput:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          minLength: 6
+          maxLength: 20
+          description: Código de 6 dígitos do aplicativo; código de recuperação dá invalid_code
+    PasswordInput:
+      type: object
+      required:
+        - current_password
+        - new_password
+      properties:
+        current_password:
+          type: string
+          format: password
+        new_password:
+          type: string
+          minLength: 12
+          maxLength: 128
+          format: password
+    SessionState:
+      type: object
+      required:
+        - stage
+      properties:
+        stage:
+          type: string
+          enum:
+            - second_factor
+            - full
+          description: 'second_factor: a sessão só aceita o código e a saída'
+    Problem:
+      type: object
+      required:
+        - title
+        - status
+        - code
+      properties:
+        title:
+          type: string
+          description: Mensagem em português, pronta para exibir
+        status:
+          type: integer
+        code:
+          type: string
+          enum:
+            - invalid_request
+            - unauthenticated
+            - invalid_credentials
+            - invalid_code
+            - cross_origin
+            - not_found
+            - validation_failed
+            - rate_limited
+            - temporarily_unavailable
+            - internal_error
+            - step_up_required
+            - already_decided
+            - action_exists
+            - second_person_required
+            - insufficient_funds
+        fields:
+          type: object
+          description: Nome do campo e mensagem; em validation_failed e quando um not_found precisa dizer qual carteira
+          additionalProperties:
+            type: string
+        transaction_id:
+          type: string
+          format: uuid
+          description: Só quando a transferência rejeitada ficou registrada
+        trace_id:
+          type: string
+    Customer:
+      type: object
+      required:
+        - id
+        - email
+        - display_name
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        display_name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    AdminWallet:
+      type: object
+      required:
+        - id
+        - name
+        - balance_cents
+        - frozen_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        balance_cents:
+          $ref: '#/components/schemas/Balance'
+        frozen_at:
+          type: string
+          format: date-time
+          nullable: true
+    CustomerDetail:
+      type: object
+      required:
+        - customer
+        - second_factor_enabled
+        - daily_limit_cents
+        - daily_used_cents
+        - wallets
+      properties:
+        customer:
+          $ref: '#/components/schemas/Customer'
+        second_factor_enabled:
+          type: boolean
+        daily_limit_cents:
+          type: integer
+          format: int64
+        daily_used_cents:
+          type: integer
+          format: int64
+        wallets:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminWallet'
+    AdminTransaction:
+      type: object
+      required:
+        - id
+        - type
+        - status
+        - rejection_code
+        - amount_cents
+        - source_wallet_id
+        - destination_wallet_id
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/TransactionType'
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        rejection_code:
+          type: string
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/RejectionCode'
+        amount_cents:
+          $ref: '#/components/schemas/AmountCents'
+        source_wallet_id:
+          type: string
+          format: uuid
+          nullable: true
+        destination_wallet_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    AdminDeposit:
+      type: object
+      required:
+        - id
+        - user_id
+        - wallet_id
+        - amount_cents
+        - provider_amount_cents
+        - status
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        wallet_id:
+          type: string
+          format: uuid
+        amount_cents:
+          $ref: '#/components/schemas/AmountCents'
+        provider_amount_cents:
+          type: integer
+          format: int64
+          description: Valor informado pelo provedor, quando diverge
+          nullable: true
+        status:
+          $ref: '#/components/schemas/DepositStatus'
+        created_at:
+          type: string
+          format: date-time
+    ActionKind:
+      type: string
+      enum:
+        - freeze_wallet
+        - lower_limit
+        - revoke_sessions
+        - close_deposit
+        - unfreeze_wallet
+        - raise_limit
+        - reset_second_factor
+      description: Os três últimos ficam pendentes até outra pessoa confirmar, em até 24 horas; só um em aberto por alvo e tipo
+    ActionInput:
+      type: object
+      required:
+        - kind
+        - reason
+      properties:
+        kind:
+          $ref: '#/components/schemas/ActionKind'
+        user_id:
+          type: string
+          format: uuid
+          description: Em limite, sessões e segundo fator
+        wallet_id:
+          type: string
+          format: uuid
+          description: Em bloqueio e desbloqueio
+        deposit_id:
+          type: string
+          format: uuid
+          description: Em close_deposit
+        new_limit_cents:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100000000
+          description: Em raise_limit, maior que o atual; em lower_limit, menor ou igual
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    AdminAction:
+      type: object
+      required:
+        - id
+        - kind
+        - user_id
+        - wallet_id
+        - deposit_id
+        - new_limit_cents
+        - reason
+        - status
+        - requested_by
+        - requested_at
+        - decided_by
+        - decided_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/ActionKind'
+        user_id:
+          type: string
+          format: uuid
+          nullable: true
+        wallet_id:
+          type: string
+          format: uuid
+          nullable: true
+        deposit_id:
+          type: string
+          format: uuid
+          nullable: true
+        new_limit_cents:
+          type: integer
+          format: int64
+          nullable: true
+        reason:
+          type: string
+        status:
+          type: string
+          enum:
+            - pending
+            - applied
+            - denied
+            - cancelled
+            - expired
+          description: 'cancelled: uma proteção mais nova ou a saída de quem pediu o anulou. expired: 24 horas sem confirmação'
+        requested_by:
+          type: string
+          format: uuid
+        requested_at:
+          type: string
+          format: date-time
+        decided_by:
+          type: string
+          format: uuid
+          nullable: true
+        decided_at:
+          type: string
+          format: date-time
+          nullable: true
+    AdminReversal:
+      type: object
+      required:
+        - id
+        - transaction_id
+        - amount_cents
+        - sender_user_id
+        - recipient_user_id
+        - recipient_balance_cents
+        - reason
+        - status
+        - required_approvals
+        - approved_by
+        - created_at
+        - expires_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        transaction_id:
+          type: string
+          format: uuid
+        amount_cents:
+          $ref: '#/components/schemas/AmountCents'
+        sender_user_id:
+          type: string
+          format: uuid
+        recipient_user_id:
+          type: string
+          format: uuid
+        recipient_balance_cents:
+          $ref: '#/components/schemas/Balance'
+        reason:
+          type: string
+        status:
+          $ref: '#/components/schemas/ReversalStatus'
+        required_approvals:
+          type: integer
+        approved_by:
+          description: Quem aprovou; não inclui administrador removido, cuja aprovação deixou de contar
+          type: array
+          items:
+            type: string
+            format: uuid
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+    Alert:
+      type: object
+      required:
+        - id
+        - rule
+        - user_id
+        - transaction_ids
+        - detected_at
+        - status
+        - resolved_by
+        - resolution
+      properties:
+        id:
+          type: string
+          format: uuid
+        rule:
+          type: string
+        user_id:
+          type: string
+          format: uuid
+        transaction_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        detected_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+            - open
+            - dismissed
+            - confirmed
+        resolved_by:
+          type: string
+          format: uuid
+          nullable: true
+        resolution:
+          type: string
+          nullable: true
+    SystemStatus:
+      type: object
+      required:
+        - oldest_unpublished_event_seconds
+        - dead_messages
+        - last_audit_checkpoint_at
+        - last_reconciliation_at
+        - last_reconciliation_findings
+      properties:
+        oldest_unpublished_event_seconds:
+          type: integer
+        dead_messages:
+          type: integer
+          description: Eventos e webhooks parados no core; os do risk aparecem em `make verify`
+        last_audit_checkpoint_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_reconciliation_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_reconciliation_findings:
+          type: integer

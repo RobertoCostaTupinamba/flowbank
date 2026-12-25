@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mensagens entre os serviços do FlowBank",
+  "description": "Envelope comum e o conteúdo de cada tipo. Campo novo opcional mantém a versão; mudar ou remover campo cria .v2.",
+  "allOf": [
+    { "$ref": "#/$defs/envelope" }
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "type": { "const": "core.transaction.recorded.v1" },
+        "data": { "$ref": "#/$defs/core.transaction.recorded.v1" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "core.deposit.changed.v1" },
+        "data": { "$ref": "#/$defs/core.deposit.changed.v1" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "core.reversal_request.changed.v1" },
+        "data": { "$ref": "#/$defs/core.reversal_request.changed.v1" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "core.reversal_approval.recorded.v1" },
+        "data": { "$ref": "#/$defs/core.reversal_approval.recorded.v1" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "core.admin_action.changed.v1" },
+        "data": { "$ref": "#/$defs/core.admin_action.changed.v1" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "core.alert.resolved.v1" },
+        "data": { "$ref": "#/$defs/core.alert.resolved.v1" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "core.security.recorded.v1" },
+        "data": { "$ref": "#/$defs/core.security.recorded.v1" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "risk.alert.raised.v1" },
+        "data": { "$ref": "#/$defs/risk.alert.raised.v1" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "audit.checkpoint.signed.v1" },
+        "data": { "$ref": "#/$defs/audit.checkpoint.signed.v1" }
+      }
+    }
+  ],
+  "$defs": {
+    "envelope": {
+      "type": "object",
+      "required": ["id", "seq", "type", "occurred_at", "trace_id", "data"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid", "description": "Identidade do evento; é por ela que o consumidor reconhece repetição" },
+        "seq": { "type": ["integer", "null"], "minimum": 1, "description": "Contínua, sem lacunas, em eventos do core; nula nos do risk e do audit" },
+        "type": { "type": "string" },
+        "occurred_at": { "type": "string", "format": "date-time" },
+        "trace_id": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "data": { "type": "object" }
+      }
+    },
+    "core.transaction.recorded.v1": {
+      "description": "Toda transação gravada, concluída ou rejeitada. source_user_id é nulo em depósito.",
+      "type": "object",
+      "required": ["id", "type", "status", "rejection_code", "source_account_id", "source_user_id", "destination_account_id", "destination_user_id", "amount_cents", "deposit_id", "reverses_transaction_id", "initiated_by", "business_day", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "type": { "enum": ["deposit", "transfer", "reversal"] },
+        "status": { "enum": ["completed", "rejected"] },
+        "rejection_code": { "enum": ["insufficient_funds", "daily_limit_exceeded", "wallet_frozen", null] },
+        "source_account_id": { "type": "string", "format": "uuid" },
+        "source_user_id": { "type": ["string", "null"], "format": "uuid" },
+        "destination_account_id": { "type": "string", "format": "uuid" },
+        "destination_user_id": { "type": "string", "format": "uuid" },
+        "amount_cents": { "type": "integer", "minimum": 1 },
+        "deposit_id": { "type": ["string", "null"], "format": "uuid" },
+        "reverses_transaction_id": { "type": ["string", "null"], "format": "uuid" },
+        "initiated_by": { "type": "string", "format": "uuid" },
+        "business_day": { "type": "string", "format": "date", "description": "Dia do limite, em America/Sao_Paulo" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "core.deposit.changed.v1": {
+      "description": "Pedido de depósito criado ou com nova situação.",
+      "type": "object",
+      "required": ["id", "user_id", "wallet_id", "amount_cents", "status", "provider_charge_id", "provider_amount_cents", "business_day", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "user_id": { "type": "string", "format": "uuid" },
+        "wallet_id": { "type": "string", "format": "uuid" },
+        "amount_cents": { "type": "integer", "minimum": 1 },
+        "status": { "enum": ["requested", "awaiting_payment", "credited", "declined", "expired", "under_review", "closed"] },
+        "provider_charge_id": { "type": ["string", "null"] },
+        "provider_amount_cents": { "type": ["integer", "null"] },
+        "business_day": { "type": "string", "format": "date" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "core.reversal_request.changed.v1": {
+      "description": "Pedido de estorno criado ou decidido.",
+      "type": "object",
+      "required": ["id", "transaction_id", "requested_by", "amount_cents", "required_approvals", "status", "denied_by", "denial_reason", "created_at", "decided_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "transaction_id": { "type": "string", "format": "uuid" },
+        "requested_by": { "type": "string", "format": "uuid" },
+        "amount_cents": { "type": "integer", "minimum": 1 },
+        "required_approvals": { "enum": [1, 2] },
+        "status": { "enum": ["pending", "approved", "denied", "expired"] },
+        "denied_by": { "type": ["string", "null"], "format": "uuid" },
+        "denial_reason": { "type": ["string", "null"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "decided_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "core.reversal_approval.recorded.v1": {
+      "description": "Uma aprovação de estorno.",
+      "type": "object",
+      "required": ["request_id", "admin_id", "approved_at"],
+      "properties": {
+        "request_id": { "type": "string", "format": "uuid" },
+        "admin_id": { "type": "string", "format": "uuid" },
+        "approved_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "core.admin_action.changed.v1": {
+      "description": "Ato de administrador pedido, aplicado, recusado, cancelado ou vencido.",
+      "type": "object",
+      "required": ["id", "kind", "target_user_id", "target_wallet_id", "target_deposit_id", "new_limit_cents", "reason", "status", "requested_by", "requested_at", "decided_by", "decided_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "kind": { "enum": ["freeze_wallet", "lower_limit", "revoke_sessions", "close_deposit", "unfreeze_wallet", "raise_limit", "reset_second_factor"] },
+        "target_user_id": { "type": ["string", "null"], "format": "uuid" },
+        "target_wallet_id": { "type": ["string", "null"], "format": "uuid" },
+        "target_deposit_id": { "type": ["string", "null"], "format": "uuid" },
+        "new_limit_cents": { "type": ["integer", "null"] },
+        "reason": { "type": "string" },
+        "status": { "enum": ["pending", "applied", "denied", "cancelled", "expired"] },
+        "requested_by": { "type": "string", "format": "uuid" },
+        "requested_at": { "type": "string", "format": "date-time" },
+        "decided_by": { "type": ["string", "null"], "format": "uuid" },
+        "decided_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "core.alert.resolved.v1": {
+      "description": "Alerta concluído por um administrador.",
+      "type": "object",
+      "required": ["id", "rule", "subject_user_id", "transaction_ids", "detected_at", "status", "resolved_by", "resolution", "resolved_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "rule": { "type": "string" },
+        "subject_user_id": { "type": "string", "format": "uuid" },
+        "transaction_ids": {
+          "type": "array",
+          "items": { "type": "string", "format": "uuid" }
+        },
+        "detected_at": { "type": "string", "format": "date-time" },
+        "status": { "enum": ["dismissed", "confirmed"] },
+        "resolved_by": { "type": "string", "format": "uuid" },
+        "resolution": { "type": "string" },
+        "resolved_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "core.security.recorded.v1": {
+      "description": "Acesso, credencial, carteira criada, limite baixado pela própria pessoa ou consulta de administrador. actor_user_id é quem fez, nulo quando não se sabe (login com falha, ato no terminal). subject_user_id é a conta atingida, nula quando o e-mail ou a busca não achou ninguém. Nunca leva e-mail, senha ou código.",
+      "type": "object",
+      "required": ["action", "actor_user_id", "subject_user_id", "process", "details"],
+      "properties": {
+        "action": { "type": "string" },
+        "actor_user_id": { "type": ["string", "null"], "format": "uuid" },
+        "subject_user_id": { "type": ["string", "null"], "format": "uuid" },
+        "process": { "enum": ["core_api", "core_admin", "core_worker", "core_owner"] },
+        "details": { "type": "object" }
+      },
+      "oneOf": [
+        {
+          "description": "Sem details",
+          "properties": {
+            "action": {
+              "enum": ["login_succeeded", "login_failed", "second_factor_failed", "recovery_code_used", "second_factor_enabled", "second_factor_disabled", "password_changed", "logout", "signed_up", "admin_created", "admin_reset", "admin_removed"]
+            },
+            "details": { "maxProperties": 0 }
+          }
+        },
+        {
+          "description": "actor é o administrador; subject, o cliente consultado",
+          "properties": {
+            "action": { "const": "customer_viewed" },
+            "actor_user_id": { "type": "string" },
+            "details": {
+              "required": ["view"],
+              "properties": { "view": { "enum": ["search", "profile", "transactions"] } },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": { "const": "second_factor_replaced" },
+            "details": {
+              "required": ["method"],
+              "properties": { "method": { "enum": ["app_code", "recovery_code"] } },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": { "const": "limit_lowered" },
+            "details": {
+              "required": ["new_limit_cents"],
+              "properties": { "new_limit_cents": { "type": "integer", "minimum": 0 } },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "properties": {
+            "action": { "const": "wallet_created" },
+            "details": {
+              "required": ["wallet_id"],
+              "properties": { "wallet_id": { "type": "string", "format": "uuid" } },
+              "additionalProperties": false
+            }
+          }
+        }
+      ]
+    },
+    "risk.alert.raised.v1": {
+      "description": "Do risk para o core. O id é um UUID v5 da regra, da pessoa e do dia: repetir não cria outro.",
+      "type": "object",
+      "required": ["id", "rule", "subject_user_id", "transaction_ids", "detected_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "rule": { "enum": ["many_transfers", "pass_through", "below_threshold", "new_recipient_high_value", "many_rejections", "admin_browsing"] },
+        "subject_user_id": { "type": "string", "format": "uuid" },
+        "transaction_ids": {
+          "type": "array",
+          "items": { "type": "string", "format": "uuid" }
+        },
+        "detected_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "audit.checkpoint.signed.v1": {
+      "description": "Do audit para o core. Os bytes assinados estão em auditoria-e-risco.md.",
+      "type": "object",
+      "required": ["position", "signed_at", "head_hash", "signature"],
+      "properties": {
+        "position": { "type": "integer", "minimum": 1 },
+        "signed_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$" },
+        "head_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "signature": { "type": "string", "contentEncoding": "base64" }
+      }
+    },
+    "charge.v1": {
+      "description": "Corpo do webhook do provedor. Não usa o envelope: segue Standard Webhooks, e a identificação vai nos cabeçalhos.",
+      "type": "object",
+      "required": ["type", "timestamp", "data"],
+      "properties": {
+        "type": { "enum": ["charge.paid", "charge.declined", "charge.expired"] },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "data": {
+          "type": "object",
+          "required": ["charge_id", "reference", "amount_cents"],
+          "properties": {
+            "charge_id": { "type": "string" },
+            "reference": { "type": "string", "format": "uuid" },
+            "amount_cents": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "019b5170-0a00-7000-8000-00000000000a",
+      "seq": 42,
+      "type": "core.transaction.recorded.v1",
+      "occurred_at": "2026-12-24T18:00:00.123456Z",
+      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "data": {
+        "id": "019b5170-0a00-7000-8000-000000000002",
+        "type": "transfer",
+        "status": "completed",
+        "rejection_code": null,
+        "source_account_id": "019b5170-0a00-7000-8000-000000000003",
+        "source_user_id": "019b5170-0a00-7000-8000-000000000004",
+        "destination_account_id": "019b5170-0a00-7000-8000-000000000005",
+        "destination_user_id": "019b5170-0a00-7000-8000-000000000006",
+        "amount_cents": 1500,
+        "deposit_id": null,
+        "reverses_transaction_id": null,
+        "initiated_by": "019b5170-0a00-7000-8000-000000000004",
+        "business_day": "2026-12-24",
+        "created_at": "2026-12-24T18:00:00.120001Z"
+      }
+    }
+  ]
+}
