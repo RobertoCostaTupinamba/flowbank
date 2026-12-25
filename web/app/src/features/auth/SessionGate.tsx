@@ -6,10 +6,10 @@ import { useNavigate } from 'react-router'
 import { meQuery } from '../../queries'
 import { isResuming, watchIdle } from './idle'
 import { codeOf } from './problems'
-import { rememberedUser, rememberUser } from './rememberUser'
-import { currentUser, onSignal } from './session'
+import { hasExpired, noteExpired, rememberedUser, rememberUser } from './rememberUser'
+import { currentUser, leaving, onSignal } from './session'
 
-type End = 'out' | 'switch' | 'drop'
+type End = 'out' | 'expired' | 'switch' | 'drop'
 
 // Envolve todas as rotas com sessão, e é o único lugar que decide que ela acabou ou trocou de dono.
 // Nada aparece antes de um GET /me desta entrada; enquanto uma conferência não termina, a tela fica
@@ -54,6 +54,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       personRef.current = data.id
       queryClient.setQueryData(meQuery.queryKey, data)
       rememberUser(data.id)
+      noteExpired(false)
       setPerson(data.id)
       setCheck('ok')
       checking.current = false
@@ -66,11 +67,14 @@ export function SessionGate({ children }: { children: ReactNode }) {
       if (ended.current || mine !== turn.current) return
       checking.current = false
       if (codeOf(error) !== 'unauthenticated') return setCheck({ error })
-      setEnd('out')
+      // Quem nunca entrou, ou saiu por vontade própria, não tem sessão que explicar.
+      const expired = !leaving.current && (owner !== null || hasExpired())
+      setEnd((decided) => decided ?? (expired ? 'expired' : 'out'))
       // A tela pode ter ido para o login sozinha: a limpeza não pode depender do portão estar montado.
       // Se outra pessoa já entrou, o marcador e os dados são dela.
       if (!mounted.current && [owner, null].includes(rememberedUser())) {
         queryClient.clear()
+        noteExpired(expired)
         rememberUser(null)
       }
     }
@@ -133,10 +137,11 @@ export function SessionGate({ children }: { children: ReactNode }) {
     void queryClient.cancelQueries()
     queryClient.clear()
     // Na troca, o marcador pode já ser da pessoa nova; no aviso de outra aba, foi ela que o mudou.
-    // As pendências de operação ficam.
-    if (ending === 'out' || (ending === 'switch' && rememberedUser() === personRef.current)) rememberUser(null)
+    // As pendências de operação ficam. O motivo vai antes: apagar o marcador é o que avisa as outras abas.
+    if (ending === 'expired') noteExpired(true)
+    if (ending === 'out' || ending === 'expired' || (ending === 'switch' && rememberedUser() === personRef.current)) rememberUser(null)
     if (ending === 'switch') window.location.reload()
-    if (ending === 'out') void navigate('/entrar', { replace: true })
+    if (ending === 'out' || ending === 'expired') void navigate('/entrar', { replace: true, state: ending })
   }, [ending, navigate, queryClient])
 
   // O navegador tira o foco do que é escondido e, com a página mais curta, a leva ao topo: devolve os dois.

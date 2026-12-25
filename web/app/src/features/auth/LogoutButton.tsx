@@ -3,7 +3,7 @@ import { ApiProblem } from '@flowbank/shared/problem'
 import { useState } from 'react'
 import { api } from '../../api'
 import { codeOf } from './problems'
-import { currentUser, signal } from './session'
+import { currentUser, leaving, signal } from './session'
 
 const unauthenticated = (error: unknown) => {
   if (codeOf(error) !== 'unauthenticated') throw error
@@ -17,6 +17,7 @@ export function LogoutButton() {
   async function leave() {
     setBusy(true)
     setProblem(null)
+    leaving.current = true
     try {
       await api.DELETE('/sessions/current').catch(async (error: unknown) => {
         unauthenticated(error)
@@ -31,9 +32,11 @@ export function LogoutButton() {
           : error,
       )
       setBusy(false)
+      leaving.current = false
       return
     }
     signal('logout')
+    leaving.current = false
   }
 
   return (

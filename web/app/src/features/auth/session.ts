@@ -9,6 +9,9 @@ export type Signal =
   | 'logout' // a pessoa saiu
   | 'drop' // outra aba trocou de usuário: sumir agora, quem chamou recarrega
 
+// A pessoa tocou em "Sair" e a resposta está a caminho: um 401 agora não é a sessão que acabou sozinha.
+export const leaving = { current: false }
+
 const listeners = new Set<(signal: Signal) => void>()
 export const signal = (value: Signal) => listeners.forEach((listener) => listener(value))
 export function onSignal(listener: (signal: Signal) => void) {

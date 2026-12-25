@@ -136,6 +136,7 @@ describe('código de acesso', () => {
     const app = await toCode()
     await send(app, '123456')
     await h1('Entrar')
+    expect(screen.getByRole('alert').textContent).toMatch(/Sua sessão terminou: passou do tempo/)
   })
 })
 

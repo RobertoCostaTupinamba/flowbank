@@ -8,6 +8,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { Link } from 'react-router'
 import { api } from '../api'
 import { codeOf } from '../features/auth/problems'
+import { TodayLimit } from '../features/limits/TodayLimit'
 import { meQuery, walletsQuery } from '../queries'
 import type { components } from '../schema'
 import { rejectionText } from './labels'
@@ -287,11 +288,13 @@ function Details({ id, userId, pending }: { id: string; userId: string; pending:
 }
 
 function Refusal({ problem }: { problem: ApiProblem }) {
-  // Só interessa para second_factor_too_new: diz quando o teto acaba.
+  // Só interessa para second_factor_too_new: qual é o teto e quando ele acaba.
   const { data: me } = useQuery(meQuery)
   return (
     <>
-      <ProblemAlert problem={problem} />
+      <ProblemAlert problem={me && problem.code === 'second_factor_too_new' ? tooNew(problem, me.step_up_above_cents) : problem} />
+      {problem.code === 'daily_limit_exceeded' && <LimitInfo />}
+      {problem.code === 'daily_deposit_limit_exceeded' && renewal}
       {problem.code === 'second_factor_too_new' && me?.second_factor_trusted_at && (
         <p>O teto acaba em {formatDateTime(me.second_factor_trusted_at)}.</p>
       )}
@@ -305,6 +308,26 @@ function Refusal({ problem }: { problem: ApiProblem }) {
           Ver transação
         </Link>
       )}
+    </>
+  )
+}
+
+// A mensagem do servidor só fala em ligar, e a espera vale também para quem trocou de aparelho.
+const tooNew = ({ code, status }: ApiProblem, ceiling: number) =>
+  new ApiProblem({
+    code,
+    status,
+    title: `Seu segundo fator foi ligado ou trocado há menos de 24 horas. Até completar esse prazo, você pode enviar até ${formatCents(ceiling)} por dia.`,
+  })
+
+const renewal = <p>O limite se renova à meia-noite, no horário de Brasília.</p>
+
+function LimitInfo() {
+  const { data: me, dataUpdatedAt } = useQuery(meQuery)
+  return (
+    <>
+      {me && <TodayLimit me={me} now={dataUpdatedAt} />}
+      {renewal}
     </>
   )
 }
@@ -334,6 +357,7 @@ function Receipt({ kind, result }: { kind: ReturnType<typeof kindOf>; result: Re
         <p className="break-all text-sm text-muted">Comprovante {transaction.id}</p>
       </Card>
       {transaction.rejection_code && <p role="alert">{rejectionText[transaction.rejection_code]}</p>}
+      {transaction.rejection_code === 'daily_limit_exceeded' && <LimitInfo />}
       <Link to={`/transacoes/${transaction.id}`} className={link}>
         Ver transação
       </Link>
