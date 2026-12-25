@@ -264,7 +264,10 @@ func (c *contract) rejectedMovesNothing(t *testing.T) {
 	}
 }
 
-// Só o saldo final não basta: as novas tentativas de db.InTx esconderiam os deadlocks.
+// Aqui a fila é o próprio caso: cada transferência espera por até 19 outras nas mesmas contas, e em uma máquina cheia isso
+// passa dos 3 s de um comando e dos 8 s de db.InTx sem defeito nenhum. Por isso as transações correm sem db.InTx e sem os
+// prazos do banco, que têm teste próprio em pkg/platform/db. O deadlock não depende deles: o PostgreSQL o acha sozinho e,
+// sem nova tentativa, ele chega aqui como erro. O contador acusa o que o próprio ledger escondesse.
 func (c *contract) crossedTransfers(t *testing.T) {
 	ana, bia := c.ana, c.bia
 	a, b := c.wallet(t, ana, 10_000), c.wallet(t, bia, 10_000)
@@ -279,7 +282,16 @@ func (c *contract) crossedTransfers(t *testing.T) {
 				if i%2 == 1 {
 					p = params(bia, b, a, 2)
 				}
-				if _, err := c.transfer(t, api, p); err != nil {
+				if err := pgx.BeginFunc(t.Context(), c.pools[api], func(tx pgx.Tx) error {
+					if _, err := tx.Exec(t.Context(), "SET LOCAL statement_timeout = 0; SET LOCAL idle_in_transaction_session_timeout = 0"); err != nil {
+						return err
+					}
+					if _, err := c.Lock(t.Context(), tx, p.SourceID, p.DestinationID); err != nil {
+						return err
+					}
+					_, err := c.Transfer(t.Context(), tx, p)
+					return err
+				}); err != nil {
 					t.Errorf("transfer: %v", err)
 					return
 				}
