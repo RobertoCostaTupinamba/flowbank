@@ -35,3 +35,14 @@ func TestBinariesCarryOnlyTheirService(t *testing.T) {
 		}
 	}
 }
+
+// O gate lê o que passa entre o navegador e as páginas: nada de terceiros nem dos serviços entra nele.
+func TestGateUsesOnlyTheStandardLibrary(t *testing.T) {
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "flowbank/cmd/gate").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := strings.TrimSpace(string(out)); got != "flowbank/cmd/gate" {
+		t.Errorf("gate carries %s", got)
+	}
+}

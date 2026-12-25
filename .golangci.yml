@@ -32,6 +32,10 @@ linters:
             - {pkg: flowbank/core/internal/session/sessiontest, desc: só testes o usam}
             - {pkg: flowbank/internal/pgtest, desc: só testes o usam}
             - {pkg: flowbank/internal/natstest, desc: só testes o usam}
+        gate: # lê o que passa entre o navegador e as páginas, então nada de terceiros entra nele
+          list-mode: strict
+          files: ["**/cmd/gate/*.go"]
+          allow: [$gostd]
     errcheck:
       check-type-assertions: true
   exclusions:
