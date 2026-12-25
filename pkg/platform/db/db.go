@@ -130,6 +130,9 @@ func poolConfig(c Config) (*pgxpool.Config, error) {
 // traceable recusa os erros que repetem o valor de um parâmetro: a classe 22 do PostgreSQL e o que o pgx não
 // consegue codificar. O span fica sem o erro. Quem os recebe também não deve registrar o texto deles no log.
 func traceable(err error) bool {
+	if strings.Contains(err.Error(), "unable to encode") { // no COPY, o servidor o devolve com código próprio
+		return false
+	}
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
 		return !strings.HasPrefix(pg.Code, "22")
