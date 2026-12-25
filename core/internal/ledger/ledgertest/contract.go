@@ -58,6 +58,7 @@ func Contract(t *testing.T, l Ledger) {
 	t.Run("database errors arrive whole", c.errorsArriveWhole)
 	t.Run("lock waits and reads current values", c.lockIsCurrent)
 	t.Run("accounts are locked in id order", c.lockOrder)
+	t.Run("deposit holds the provider account", c.depositHoldsProvider)
 	t.Run("reconciliation", func(t *testing.T) { coretest.WantReconciled(t, pg) })
 }
 
@@ -762,5 +763,23 @@ func (c *contract) lockOrder(t *testing.T) {
 				t.Errorf("after the wait: %v", err)
 			}
 		})
+	}
+}
+
+// Esperar pela conta do provedor não prova que o crédito a travou: a chave estrangeira também espera, mas com uma trava
+// que dois créditos dividem, e os saldos dos lançamentos sairiam fora de ordem. Com a carteira presa, o provedor já tem
+// de estar fechado até para a chave estrangeira de outro.
+func (c *contract) depositHoldsProvider(t *testing.T) {
+	wallet := c.wallet(t, c.ana, 0)
+	deposit := c.requestDeposit(t, c.ana, wallet, 10)
+	holder, tx := c.begin(t, c.pg.Owner), c.begin(t, c.pools[worker])
+	_, err := holder.Exec(t.Context(), "SELECT FROM accounts WHERE id = $1 FOR UPDATE", wallet)
+	must(t, err)
+	result := c.blocked(t, tx, func() error { _, err := c.CreditDeposit(t.Context(), tx, deposit, traceID); return err })
+	_, err = c.pg.Owner.Exec(t.Context(), "SELECT FROM accounts WHERE id = $1 FOR KEY SHARE NOWAIT", settlement)
+	wantCode(t, "locking the provider account while the deposit waits", err, "55P03")
+	must(t, holder.Rollback(t.Context()))
+	if err := <-result; err != nil {
+		t.Errorf("after the wait: %v", err)
 	}
 }
