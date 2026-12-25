@@ -19,9 +19,10 @@ type Rule struct {
 	window time.Duration
 }
 
-// O comentário diz o who de cada uma.
+// O comentário diz o who de cada uma. O IP é o de web.ClientIP. O e-mail só vira chave depois de validado, com tamanho
+// limitado, e em minúsculas: como foi digitado, cada variação teria o próprio contador, e um enorme ou com \x00 daria 500.
 var (
-	LoginByIPAndEmail = Rule{"login_ip_email", 5, time.Minute}    // IP e e-mail
+	LoginByIPAndEmail = Rule{"login_ip_email", 5, time.Minute}    // IP + " " + e-mail
 	LoginByIP         = Rule{"login_ip", 30, time.Minute}         // IP
 	SecondFactor      = Rule{"second_factor", 5, 5 * time.Minute} // id da pessoa
 	Registration      = Rule{"registration", 30, time.Minute}     // IP
@@ -38,7 +39,8 @@ type Querier interface {
 // desconta dessa. audience é "app" ou "admin", o público do processo; o banco recusa o do outro.
 //
 // No limite, não soma e devolve o web.Problem 429, com a espera em RetryAfter. Com dois contadores em uma transação,
-// devolver esse erro à db.InTx desfaz também o que já foi somado no outro.
+// devolver esse erro à db.InTx desfaz também o que já foi somado no outro. Some LoginByIPAndEmail sempre antes de
+// LoginByIP: na ordem trocada, dois logins podem esperar um pelo outro.
 func Count(ctx context.Context, q Querier, audience string, rule Rule, who string) (windowStart time.Time, err error) {
 	var refused bool
 	var wait time.Duration
