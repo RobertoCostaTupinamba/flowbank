@@ -127,18 +127,23 @@ func poolConfig(c Config) (*pgxpool.Config, error) {
 	return config, nil
 }
 
-// traceable recusa os erros que repetem o valor de um parâmetro: a classe 22 do PostgreSQL e o que o pgx não
-// consegue codificar. O span fica sem o erro. Quem os recebe também não deve registrar o texto deles no log.
-func traceable(err error) bool {
-	if strings.Contains(err.Error(), "unable to encode") { // no COPY, o servidor o devolve com código próprio
-		return false
+// SafeText é o texto de err para o log, para o trace ou para guardar. Troca por outro o dos erros que repetem o valor de
+// um parâmetro, que pode ser dado de uma pessoa: a classe 22 do PostgreSQL e o que o pgx não consegue codificar.
+// Procura no texto porque o pgx não dá um tipo a estes, e ErrUnavailable não guarda a causa.
+func SafeText(err error) string {
+	text := err.Error()
+	if _, after, found := strings.Cut(text, "(SQLSTATE 22"); found {
+		return "o banco recusou um valor (SQLSTATE 22" + after[:min(3, len(after))] + ")"
 	}
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) {
-		return !strings.HasPrefix(pg.Code, "22")
+	// O segundo também vem do COPY, em que o servidor o devolve com código próprio.
+	if strings.Contains(text, "failed to encode args[") || strings.Contains(text, "unable to encode") {
+		return "um parâmetro não pôde ser codificado para o banco"
 	}
-	return !strings.Contains(err.Error(), "failed to encode args[") // o pgx não dá um tipo a este erro
+	return text
 }
+
+// traceable: sem ele, o span leva o texto inteiro do erro. Com um valor nele, o span fica sem o erro.
+func traceable(err error) bool { return SafeText(err) == err.Error() }
 
 // waitForRole repete até o banco responder, uma recusa definitiva ou o fim de ctx.
 func waitForRole(ctx context.Context, pool *pgxpool.Pool) (role string, err error) {

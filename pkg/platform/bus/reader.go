@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"flowbank/pkg/messages"
+	"flowbank/pkg/platform/db"
 	"flowbank/pkg/platform/fault"
 	"flowbank/pkg/platform/telemetry"
 )
@@ -202,16 +203,7 @@ func (r *reading) keepAlive(ctx context.Context, msg jetstream.Msg, id string, e
 	}
 }
 
-// safeText tira o texto dos erros que repetem o valor de um parâmetro, que pode ser dado de uma pessoa: a classe
-// 22 do PostgreSQL e o que o pgx não consegue codificar. Procura no texto porque db.InTx nem sempre guarda a causa.
-// Troca também o que uma coluna text não aceita, que impediria de guardar a mensagem morta.
+// safeText é db.SafeText sem o que uma coluna text não aceita, que impediria de guardar a mensagem morta.
 func safeText(err error) string {
-	text := strings.ReplaceAll(strings.ToValidUTF8(err.Error(), "\uFFFD"), "\x00", "\uFFFD")
-	if _, after, found := strings.Cut(text, "(SQLSTATE 22"); found && len(after) >= 3 {
-		return "o banco recusou um valor (SQLSTATE 22" + after[:3] + ")"
-	}
-	if strings.Contains(text, "failed to encode args[") {
-		return "um parâmetro não pôde ser codificado para o banco"
-	}
-	return text
+	return strings.ReplaceAll(strings.ToValidUTF8(db.SafeText(err), "\uFFFD"), "\x00", "\uFFFD")
 }

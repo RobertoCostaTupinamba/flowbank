@@ -445,6 +445,7 @@ func testFeedback(t *testing.T, worker, risk jetstream.JetStream) {
 		fmt.Errorf("insert: %w", &pgconn.PgError{Severity: "ERROR", Code: "22P02", Message: "invalid input syntax for type uuid: " + private}),
 		errors.New("banco indisponível: prazo esgotado: ERROR: value too long: " + private + " (SQLSTATE 22001)"),
 		errors.New("failed to encode args[0]: unable to encode " + private),
+		errors.New("unable to encode \"" + private + "\" into binary format for uuid"), // no COPY e no protocolo simples
 	} {
 		id, _ := send(t, risk, subject)
 		leaks[id] = err

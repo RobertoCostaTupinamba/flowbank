@@ -66,10 +66,10 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		p = errUnauthenticated
 	case unavailable(err):
 		p = errUnavailable
-		slog.WarnContext(r.Context(), "serviço indisponível", "error", logText(err))
+		slog.WarnContext(r.Context(), "serviço indisponível", "error", db.SafeText(err))
 	default:
 		p = errInternal
-		slog.ErrorContext(r.Context(), "erro interno", "error", logText(err))
+		slog.ErrorContext(r.Context(), "erro interno", "error", db.SafeText(err))
 	}
 	p.write(w, r)
 }
@@ -142,16 +142,4 @@ func unavailable(err error) bool {
 	return errors.Is(err, db.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
 		errors.As(err, &connect) || errors.As(err, &pg) && (pg.Code == "25P03" || // transação parada por tempo demais
 		strings.HasPrefix(pg.Code, "08") || strings.HasPrefix(pg.Code, "53") || strings.HasPrefix(pg.Code, "57"))
-}
-
-// logText tira do log o erro que repete o valor de um parâmetro: a classe 22 do PostgreSQL e o que o pgx não
-// consegue codificar. Procura no texto porque db.ErrUnavailable não guarda o erro original.
-func logText(err error) string {
-	text := err.Error()
-	for _, mark := range []string{"(SQLSTATE 22", "unable to encode", "failed to encode args["} {
-		if strings.Contains(text, mark) {
-			return "omitido, porque repete o valor de um parâmetro: " + mark
-		}
-	}
-	return text
 }
