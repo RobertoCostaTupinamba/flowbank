@@ -280,6 +280,9 @@ Protótipo em Go sobre o código da etapa 0, com PostgreSQL 18.7 e o papel `core
 |---|---|
 | `reversal_requestable`, comparado com o banco aceitar ou recusar o pedido: depósito, 90 dias vencidos, recente, entre carteiras próprias, rejeitada, com pedido aberto, vencido e negado, vistos por quem enviou, quem recebeu e um terceiro | Igual em todos |
 | Transação rejeitada vista por quem receberia; qualquer uma vista por um terceiro | Fica de fora, como a que não existe |
+| 40 logins somando os dois contadores, com a limpeza de **todas as linhas de uma vez** rodando junto | 10 impasses em 6 s |
+| O mesmo, com uma linha por transação | Nenhum impasse, em 51 mil tentativas |
+| `FOR UPDATE SKIP LOCKED` em `auth_counters` e em `sessions`, com `core_worker` | Recusado pelo banco, por falta de permissão |
 | `Load` dentro da transação que grava, antes do `COMMIT` | Devolve a transação nova |
 | Páginas do histórico, com uma transferência nova no meio, e do extrato | Nada se repete nem falta |
 | 200 mil transações: página de 20; `Load` de 100 | Lê 4 blocos; 3 ms |

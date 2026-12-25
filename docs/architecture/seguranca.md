@@ -105,7 +105,7 @@ Conferir a senha demora e acontece fora de transação. Nesse intervalo, a senha
 **Ordem das travas.** Toda transação que mexe em credencial trava nesta ordem: `users`, `sessions`, `recovery_codes`, `second_factors`. Todas começam por `users`:
 
 - Quem vai mudar `users` começa pelo `UPDATE`. Quem só precisa que ela não mude usa `FOR SHARE`. Nunca `FOR SHARE` e depois `UPDATE`: duas assim travam uma à outra.
-- Sair, renovar o prazo da sessão e limpar as vencidas tocam só `sessions` e não pegam outra trava depois.
+- Sair e renovar o prazo da sessão tocam uma linha de `sessions` e não pegam outra trava depois. A [limpeza](#limpeza-do-que-venceu) também, porque apaga uma por transação.
 - Os contadores de tentativas ficam em transação própria, fora desta.
 - `remove_admin` apaga `second_factors` antes de `recovery_codes`. Não há risco, porque já segura `users` com exclusividade.
 
@@ -125,8 +125,10 @@ Conferir a senha demora e acontece fora de transação. Nesse intervalo, a senha
 - **Conta só quem já tem uma das 4 vagas de cálculo da senha.** Contando quem ainda está na fila, 100 pessoas com a senha certa, entrando juntas de navegadores novos, geravam 59 recusas falsas; assim, nenhuma.
 - **Os dois contadores de login somam na mesma transação**, sempre o de IP + e-mail primeiro. Se um deles passar do limite, nada é somado e a senha não é conferida: uma tentativa recusada não prejudica outra pessoa.
 - Atingido o limite, até a senha certa recebe 429, com `Retry-After`. Se passasse, quem adivinha saberia que acertou.
-- **Atrás da rede do Docker todos podem aparecer com o mesmo IP.** Daí três efeitos aceitos. Enquanto alguém tenta senhas em muitas contas, quem entra por um navegador **novo** espera; quem já usa o sistema não percebe. Quem errar de propósito a senha de alguém faz essa pessoa esperar até um minuto, mesmo em navegador conhecido. E quem fizer 30 cadastros por minuto atrasa os cadastros dos outros.
+- **O IP é o da conexão**, dado por `web.ClientIP(ctx)`, sem a porta. `X-Forwarded-For` e parecidos são ignorados, porque qualquer um os escreve.
+- **Pelo `gate`, todos aparecem com o mesmo IP**, o dele. Daí três efeitos aceitos. Enquanto alguém tenta senhas em muitas contas, quem entra por um navegador **novo** espera; quem já usa o sistema não percebe. Quem errar de propósito a senha de alguém faz essa pessoa esperar até um minuto, mesmo em navegador conhecido. E quem fizer 30 cadastros por minuto atrasa os cadastros dos outros.
 - **O que ainda passa:** uma senha comum pode ser tentada em 30 contas por minuto a partir de cada endereço. Sem o contador por IP, seriam cerca de 200 por segundo.
+- **Em IPv6 conta o endereço inteiro**, e quem tem uma faixa deles escaparia do limite por IP. Aceito em uso local: as redes do projeto não têm IPv6, e o core só vê o endereço do `gate`. O limite por IP + e-mail também usa o IP. **Fora do uso local** são precisas duas mudanças juntas: receber o IP verdadeiro de um intermediário confiável e, em IPv6, contar pelo prefixo /64. Uma sem a outra não resolve.
 - Não há bloqueio permanente de conta, para que um atacante não tranque a vítima de vez.
 
 ### Como uma tentativa é contada
@@ -136,6 +138,12 @@ Conferir a senha demora e acontece fora de transação. Nesse intervalo, a senha
 3. **Se der certo:** desconta 1 de cada contador somado, só `WHERE window_started_at` for o mesmo que a contagem devolveu. Se a janela virou enquanto a senha era conferida, não há o que descontar: tirar da janela nova daria palpites a mais.
 
 O desconto do segundo fator segue a mesma regra. Nenhuma conexão com o banco fica presa durante a fila ou o cálculo da senha.
+
+### Limpeza do que venceu
+
+Um laço do `core-worker` apaga contadores com janela iniciada há mais de 1 hora e sessões vencidas. **Lê as chaves e apaga uma linha por transação**, repetindo no `DELETE` a condição de vencida, porque ela pode ter sido renovada depois da leitura.
+
+Apagar muitas linhas em um só comando as trava em qualquer ordem e cruza com um login ou uma troca de senha. `FOR UPDATE SKIP LOCKED` evitaria isso, mas o banco o recusa ao `core_worker`: exige `UPDATE`, e ele só tem `SELECT` e `DELETE`. Com uma trava por vez, não há como formar um círculo, e nenhuma permissão nova é necessária.
 
 ### Navegador conhecido
 

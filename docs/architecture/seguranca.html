@@ -244,7 +244,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p><strong>Ordem das travas.</strong> Toda transação que mexe em credencial trava nesta ordem: <code>users</code>, <code>sessions</code>, <code>recovery_codes</code>, <code>second_factors</code>. Todas começam por <code>users</code>:</p>
 <ul>
 <li>Quem vai mudar <code>users</code> começa pelo <code>UPDATE</code>. Quem só precisa que ela não mude usa <code>FOR SHARE</code>. Nunca <code>FOR SHARE</code> e depois <code>UPDATE</code>: duas assim travam uma à outra.</li>
-<li>Sair, renovar o prazo da sessão e limpar as vencidas tocam só <code>sessions</code> e não pegam outra trava depois.</li>
+<li>Sair e renovar o prazo da sessão tocam uma linha de <code>sessions</code> e não pegam outra trava depois. A <a href="#limpeza-do-que-venceu">limpeza</a> também, porque apaga uma por transação.</li>
 <li>Os contadores de tentativas ficam em transação própria, fora desta.</li>
 <li><code>remove_admin</code> apaga <code>second_factors</code> antes de <code>recovery_codes</code>. Não há risco, porque já segura <code>users</code> com exclusividade.</li>
 </ul>
@@ -295,8 +295,10 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><strong>Conta só quem já tem uma das 4 vagas de cálculo da senha.</strong> Contando quem ainda está na fila, 100 pessoas com a senha certa, entrando juntas de navegadores novos, geravam 59 recusas falsas; assim, nenhuma.</li>
 <li><strong>Os dois contadores de login somam na mesma transação</strong>, sempre o de IP + e-mail primeiro. Se um deles passar do limite, nada é somado e a senha não é conferida: uma tentativa recusada não prejudica outra pessoa.</li>
 <li>Atingido o limite, até a senha certa recebe 429, com <code>Retry-After</code>. Se passasse, quem adivinha saberia que acertou.</li>
-<li><strong>Atrás da rede do Docker todos podem aparecer com o mesmo IP.</strong> Daí três efeitos aceitos. Enquanto alguém tenta senhas em muitas contas, quem entra por um navegador <strong>novo</strong> espera; quem já usa o sistema não percebe. Quem errar de propósito a senha de alguém faz essa pessoa esperar até um minuto, mesmo em navegador conhecido. E quem fizer 30 cadastros por minuto atrasa os cadastros dos outros.</li>
+<li><strong>O IP é o da conexão</strong>, dado por <code>web.ClientIP(ctx)</code>, sem a porta. <code>X-Forwarded-For</code> e parecidos são ignorados, porque qualquer um os escreve.</li>
+<li><strong>Pelo <code>gate</code>, todos aparecem com o mesmo IP</strong>, o dele. Daí três efeitos aceitos. Enquanto alguém tenta senhas em muitas contas, quem entra por um navegador <strong>novo</strong> espera; quem já usa o sistema não percebe. Quem errar de propósito a senha de alguém faz essa pessoa esperar até um minuto, mesmo em navegador conhecido. E quem fizer 30 cadastros por minuto atrasa os cadastros dos outros.</li>
 <li><strong>O que ainda passa:</strong> uma senha comum pode ser tentada em 30 contas por minuto a partir de cada endereço. Sem o contador por IP, seriam cerca de 200 por segundo.</li>
+<li><strong>Em IPv6 conta o endereço inteiro</strong>, e quem tem uma faixa deles escaparia do limite por IP. Aceito em uso local: as redes do projeto não têm IPv6, e o core só vê o endereço do <code>gate</code>. O limite por IP + e-mail também usa o IP. <strong>Fora do uso local</strong> são precisas duas mudanças juntas: receber o IP verdadeiro de um intermediário confiável e, em IPv6, contar pelo prefixo /64. Uma sem a outra não resolve.</li>
 <li>Não há bloqueio permanente de conta, para que um atacante não tranque a vítima de vez.</li>
 </ul>
 <h3 id="como-uma-tentativa-é-contada">Como uma tentativa é contada</h3>
@@ -306,6 +308,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><strong>Se der certo:</strong> desconta 1 de cada contador somado, só <code>WHERE window_started_at</code> for o mesmo que a contagem devolveu. Se a janela virou enquanto a senha era conferida, não há o que descontar: tirar da janela nova daria palpites a mais.</li>
 </ol>
 <p>O desconto do segundo fator segue a mesma regra. Nenhuma conexão com o banco fica presa durante a fila ou o cálculo da senha.</p>
+<h3 id="limpeza-do-que-venceu">Limpeza do que venceu</h3>
+<p>Um laço do <code>core-worker</code> apaga contadores com janela iniciada há mais de 1 hora e sessões vencidas. <strong>Lê as chaves e apaga uma linha por transação</strong>, repetindo no <code>DELETE</code> a condição de vencida, porque ela pode ter sido renovada depois da leitura.</p>
+<p>Apagar muitas linhas em um só comando as trava em qualquer ordem e cruza com um login ou uma troca de senha. <code>FOR UPDATE SKIP LOCKED</code> evitaria isso, mas o banco o recusa ao <code>core_worker</code>: exige <code>UPDATE</code>, e ele só tem <code>SELECT</code> e <code>DELETE</code>. Com uma trava por vez, não há como formar um círculo, e nenhuma permissão nova é necessária.</p>
 <h3 id="navegador-conhecido">Navegador conhecido</h3>
 <p>Um cookie que diz &quot;esta conta já entrou neste navegador&quot;. Serve <strong>só</strong> para não contar no limite de login por IP. Não abre sessão, não dispensa a senha nem o segundo fator, e o limite por IP + e-mail continua valendo.</p>
 <div class="table"><table>

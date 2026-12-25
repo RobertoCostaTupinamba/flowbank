@@ -821,6 +821,18 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Fica de fora, como a que não existe</td>
 </tr>
 <tr>
+<td>40 logins somando os dois contadores, com a limpeza de <strong>todas as linhas de uma vez</strong> rodando junto</td>
+<td>10 impasses em 6 s</td>
+</tr>
+<tr>
+<td>O mesmo, com uma linha por transação</td>
+<td>Nenhum impasse, em 51 mil tentativas</td>
+</tr>
+<tr>
+<td><code>FOR UPDATE SKIP LOCKED</code> em <code>auth_counters</code> e em <code>sessions</code>, com <code>core_worker</code></td>
+<td>Recusado pelo banco, por falta de permissão</td>
+</tr>
+<tr>
 <td><code>Load</code> dentro da transação que grava, antes do <code>COMMIT</code></td>
 <td>Devolve a transação nova</td>
 </tr>

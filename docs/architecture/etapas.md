@@ -130,18 +130,21 @@ Cada frente é dona exclusiva dos seus diretórios.
 | **B2** Dinheiro | `core/internal/{ledger,payments}` | Carteiras, transferência, limite diário, idempotência; o crédito que B4 usa | `testkit` |
 | **B3** Consultas | `core/internal/reporting` | Histórico, extrato, dashboard | Registros do `testkit` |
 | **B4** Depósitos e avisos | `core/internal/{deposits,notifications}` | Cobrança, webhook, consulta, avisos | Provedor falso. **O crédito depende do `ledger` de B2:** até ele chegar, usa a assinatura congelada, com uma versão de teste |
-| **P1** Provedor | `provider/` | Contas fictícias, cobranças, página, webhooks; filtrar o erro que `provider/internal/api/api.go` registra, como o core já faz, para que um valor recebido não vá para o log | Receptor falso |
+| **P1** Provedor | `provider/` | Contas fictícias, cobranças, página, webhooks; filtrar com `telemetry.SafeText`, de `pkg/platform/telemetry`, o erro que `provider/internal/api/api.go` registra, para que um valor recebido não vá para o log | Receptor falso |
 | **F1** Conta | `web/app/src/features/{auth,security,wallets,dashboard}` | Entrada, segundo fator, carteiras, dashboard | MSW |
 | **F2** Movimentação | `web/app/src/features/{deposits,transfers,transactions,statement,notifications}` | Depósito, transferência, histórico, extrato, avisos | MSW |
 
-**Ninguém edita `core/core.go`:** B1 e B4 preenchem o `Loops` do próprio módulo.
+**Ninguém edita `core/core.go`:** B1 e B4 preenchem o `Loops` do próprio módulo. Cada um prova o seu laço com o processo `core worker` de verdade, iniciado pelo `testkit`, e não só chamando `Loops`: nenhum outro teste percebe se `core.go` deixar de ligar um módulo.
+
+**A limpeza de B1** segue [esta regra](seguranca.md#limpeza-do-que-venceu): uma linha por transação.
 
 **Os testes de B1 incluem**, além das linhas de contas e sessões do [modelo de ameaças](modelo-de-ameacas.md#contas-e-sessões):
 
 - **Login que [cruza com uma troca](seguranca.md#login-que-cruza-com-uma-troca-de-credencial).** O teste para o login entre a leitura da senha e a gravação da sessão. No meio: trocar a senha, encerrar as outras sessões, um administrador encerrar as sessões, dois apagarem o segundo fator, `admin reset` e `admin remove`. Depois, o mesmo com a sessão à espera do código. Cada caso nas duas ordens, conferindo resposta, sessões restantes, cookie e código não gasto.
 - **Duas sessões que mandam encerrar as outras ao mesmo tempo:** uma recebe 204 e fica; a outra, 401.
 - **Ordem das travas:** login, código, troca de senha, troca de aparelho e encerramento de sessões misturados na mesma conta, com `pg_stat_database.deadlocks` igual antes e depois.
-- **Janela que vira durante o cálculo da senha:** o acerto não desconta da janela nova.
+- **Janela que vira durante o cálculo da senha:** o acerto não desconta da janela nova. Somar, envelhecer a janela em 1 minuto, somar de novo e descontar com o início da primeira: o contador continua em 1.
+- **Limpeza contra login:** 40 logins ao mesmo tempo, com os dois contadores, enquanto o laço apaga os vencidos, com `pg_stat_database.deadlocks` igual antes e depois. O mesmo para a limpeza de `sessions` contra trocas de senha.
 - **Já no limite, com as 4 vagas ocupadas:** o 429 sai sem esperar vaga. Os 50 palpites simultâneos continuam com 5 conferidos.
 
 **Ordem de junção:** B1, B2, B3, P1, B4, F1, F2. B2 é a frente crítica e merece o revisor mais atento.

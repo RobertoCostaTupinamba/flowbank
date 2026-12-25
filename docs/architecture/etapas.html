@@ -243,7 +243,7 @@ func Cut[T any](rows []T, size int, id func(T) uuid.UUID) (items []T, next *stri
 <tr>
 <td><strong>P1</strong> Provedor</td>
 <td><code>provider/</code></td>
-<td>Contas fictícias, cobranças, página, webhooks; filtrar o erro que <code>provider/internal/api/api.go</code> registra, como o core já faz, para que um valor recebido não vá para o log</td>
+<td>Contas fictícias, cobranças, página, webhooks; filtrar com <code>telemetry.SafeText</code>, de <code>pkg/platform/telemetry</code>, o erro que <code>provider/internal/api/api.go</code> registra, para que um valor recebido não vá para o log</td>
 <td>Receptor falso</td>
 </tr>
 <tr>
@@ -260,13 +260,15 @@ func Cut[T any](rows []T, size int, id func(T) uuid.UUID) (items []T, next *stri
 </tr>
 </tbody></table>
 </div>
-<p><strong>Ninguém edita <code>core/core.go</code>:</strong> B1 e B4 preenchem o <code>Loops</code> do próprio módulo.</p>
+<p><strong>Ninguém edita <code>core/core.go</code>:</strong> B1 e B4 preenchem o <code>Loops</code> do próprio módulo. Cada um prova o seu laço com o processo <code>core worker</code> de verdade, iniciado pelo <code>testkit</code>, e não só chamando <code>Loops</code>: nenhum outro teste percebe se <code>core.go</code> deixar de ligar um módulo.</p>
+<p><strong>A limpeza de B1</strong> segue <a href="seguranca.html#limpeza-do-que-venceu">esta regra</a>: uma linha por transação.</p>
 <p><strong>Os testes de B1 incluem</strong>, além das linhas de contas e sessões do <a href="modelo-de-ameacas.html#contas-e-sessões">modelo de ameaças</a>:</p>
 <ul>
 <li><strong>Login que <a href="seguranca.html#login-que-cruza-com-uma-troca-de-credencial">cruza com uma troca</a>.</strong> O teste para o login entre a leitura da senha e a gravação da sessão. No meio: trocar a senha, encerrar as outras sessões, um administrador encerrar as sessões, dois apagarem o segundo fator, <code>admin reset</code> e <code>admin remove</code>. Depois, o mesmo com a sessão à espera do código. Cada caso nas duas ordens, conferindo resposta, sessões restantes, cookie e código não gasto.</li>
 <li><strong>Duas sessões que mandam encerrar as outras ao mesmo tempo:</strong> uma recebe 204 e fica; a outra, 401.</li>
 <li><strong>Ordem das travas:</strong> login, código, troca de senha, troca de aparelho e encerramento de sessões misturados na mesma conta, com <code>pg_stat_database.deadlocks</code> igual antes e depois.</li>
-<li><strong>Janela que vira durante o cálculo da senha:</strong> o acerto não desconta da janela nova.</li>
+<li><strong>Janela que vira durante o cálculo da senha:</strong> o acerto não desconta da janela nova. Somar, envelhecer a janela em 1 minuto, somar de novo e descontar com o início da primeira: o contador continua em 1.</li>
+<li><strong>Limpeza contra login:</strong> 40 logins ao mesmo tempo, com os dois contadores, enquanto o laço apaga os vencidos, com <code>pg_stat_database.deadlocks</code> igual antes e depois. O mesmo para a limpeza de <code>sessions</code> contra trocas de senha.</li>
 <li><strong>Já no limite, com as 4 vagas ocupadas:</strong> o 429 sai sem esperar vaga. Os 50 palpites simultâneos continuam com 5 conferidos.</li>
 </ul>
 <p><strong>Ordem de junção:</strong> B1, B2, B3, P1, B4, F1, F2. B2 é a frente crítica e merece o revisor mais atento.</p>
