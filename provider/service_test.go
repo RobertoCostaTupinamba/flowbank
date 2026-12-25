@@ -638,3 +638,39 @@ func TestCommands(t *testing.T) {
 		ids[c.ID] = true
 	}
 }
+
+// O serviço volta depois de parado por mais de um dia: o que passou de 24 h não sai mais, e não atrasa o resto.
+func TestStaleQueue(t *testing.T) {
+	s := start(t, 1)
+	c := s.create(t, 100)
+	s.Kill(t)
+	db := s.open(t)
+	insert := func(id string, happened, next time.Time) {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(), "INSERT INTO webhook_deliveries (id, charge_id, body, attempts, next_attempt_at) VALUES (?, ?, ?, 2, ?)",
+			id, c.ID, `{"type":"charge.paid","timestamp":"`+happened.UTC().Format(time.RFC3339)+`"}`,
+			next.UTC().Format("2006-01-02T15:04:05.000000Z")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-25 * time.Hour)
+	for i := range 400 { // muito mais que um lote, e todos na frente do recente
+		insert("msg_old"+strconv.Itoa(i), old, old.Add(4*time.Second))
+	}
+	insert("msg_recent", time.Now().Add(-23*time.Hour), time.Now().Add(-time.Second))
+	s.Restart(t)
+	s.ready(t)
+	began := time.Now()
+	got := s.wait(t, 1)
+	if waited := time.Since(began); waited > 2*time.Second {
+		t.Errorf("the recent one waited %v", waited)
+	}
+	time.Sleep(time.Second)
+	if got = s.deliveries(); len(got) != 1 || got[0].id != "msg_recent" {
+		t.Errorf("%d deliveries, first %q", len(got), got[0].id)
+	}
+	var untouched int
+	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM webhook_deliveries WHERE next_attempt_at = '9999' AND attempts = 2 AND delivered_at IS NULL").Scan(&untouched); err != nil || untouched != 400 {
+		t.Errorf("%d given up without an attempt, %v; want 400", untouched, err)
+	}
+}

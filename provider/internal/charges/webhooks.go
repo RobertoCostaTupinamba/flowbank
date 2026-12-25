@@ -70,6 +70,18 @@ func (s *Sender) pass(ctx context.Context) error {
 	var due []delivery
 	err := s.store.write(ctx, func(tx *sql.Tx, now time.Time) error {
 		due = nil
+		// Antes de escolher o lote, e de uma vez: o que passou de 24 h, como depois de uma parada, não é assinado nem
+		// chega ao destino, e uma fila antiga grande não atrasa os recentes.
+		stale, err := tx.ExecContext(ctx, "UPDATE webhook_deliveries SET next_attempt_at = ? WHERE delivered_at IS NULL AND next_attempt_at < ? AND unixepoch(json_extract(body, '$.timestamp')) < ?",
+			never, never, now.Add(-giveUp).Unix())
+		if err != nil {
+			return err
+		}
+		if n, err := stale.RowsAffected(); err != nil {
+			return err
+		} else if n > 0 {
+			slog.WarnContext(ctx, "webhooks abandonados depois de 24 h", "count", n)
+		}
 		rows, err := tx.QueryContext(ctx, "SELECT id, body, attempts FROM webhook_deliveries WHERE delivered_at IS NULL AND next_attempt_at <= ? ORDER BY next_attempt_at LIMIT ?",
 			now.Format(stamp), batch)
 		if err != nil {
