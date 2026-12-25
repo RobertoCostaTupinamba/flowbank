@@ -7,12 +7,9 @@ package cli
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
-	"encoding/base32"
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -65,19 +62,9 @@ func CreateAdmin(ctx context.Context, in io.Reader, out io.Writer, pool *pgxpool
 	if n := utf8.RuneCountInString(name); n < 1 || n > 80 || !printable(name) {
 		return errors.New("o nome precisa ter de 1 a 80 caracteres, sem caracteres de controle")
 	}
-	password, err := t.askPassword("Senha: ")
+	password, err := t.askNewPassword(email)
 	if err != nil {
 		return err
-	}
-	if err := credential.CheckPassword(email, password); err != nil {
-		return fmt.Errorf("a senha %w", err)
-	}
-	again, err := t.askPassword("Senha, de novo: ")
-	if err != nil {
-		return err
-	}
-	if again != password {
-		return errors.New("as duas senhas não são iguais")
 	}
 	passwordHash, err := hash(ctx, password)
 	if err != nil {
@@ -266,6 +253,32 @@ func (t terminal) askPassword(question string) (string, error) {
 	return string(password), t.say("\n")
 }
 
+// askNewPassword repete a pergunta até a senha servir e ser digitada duas vezes igual.
+func (t terminal) askNewPassword(email string) (string, error) {
+	for {
+		password, err := t.askPassword("Senha, com no mínimo 12 caracteres: ")
+		if err != nil {
+			return "", err
+		}
+		problem := ""
+		if err := credential.CheckPassword(email, password); err != nil {
+			problem = "A senha " + err.Error() + "."
+		} else {
+			again, err := t.askPassword("Senha, de novo: ")
+			if err != nil {
+				return "", err
+			}
+			if again == password {
+				return password, nil
+			}
+			problem = "As duas senhas não são iguais."
+		}
+		if err := t.say(problem + "\n"); err != nil {
+			return "", err
+		}
+	}
+}
+
 func (t terminal) askEmail() (string, error) {
 	typed, err := t.ask("E-mail: ")
 	if err != nil {
@@ -294,17 +307,14 @@ func (t terminal) askAdmin(ctx context.Context, pool *pgxpool.Pool) (email strin
 
 // enroll mostra um segundo fator novo e os códigos de recuperação, e só volta sem erro depois de um código correto.
 func (t terminal) enroll(email string, key []byte) (f factor, err error) {
-	f.key, f.secret = key, make([]byte, 20)
-	_, _ = rand.Read(f.secret) // nunca falha desde o Go 1.24
+	secret, typed, uri := credential.NewTOTP(email)
+	f.key, f.secret = key, secret
 	codes, hashes, err := credential.NewRecoveryCodes()
 	if err != nil {
 		return f, err
 	}
 	f.hashes = hashes
-	typed := base32.StdEncoding.EncodeToString(f.secret)
-	uri := url.URL{Scheme: "otpauth", Host: "totp", Path: "/FlowBank:" + email,
-		RawQuery: url.Values{"issuer": {"FlowBank"}, "secret": {typed}}.Encode()}
-	picture, err := drawQR(uri.String())
+	picture, err := drawQR(uri)
 	if err != nil {
 		return f, err
 	}

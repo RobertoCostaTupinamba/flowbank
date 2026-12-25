@@ -1,6 +1,7 @@
 package identity_test
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -256,11 +257,12 @@ func TestLimits(t *testing.T) {
 		_, err = tx.Exec(t.Context(), "LOCK TABLE outbox_events IN SHARE MODE") // ninguém passa da gravação da sessão
 		must(t, err)
 		most := make(chan int, 1)
-		go func() {
+		go func() { // os defer valem também quando waitForLocks desiste: sem eles, o teste travaria em vez de falhar
+			defer close(most)
+			defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
 			w.waitForLocks(t, 4)
 			time.Sleep(500 * time.Millisecond) // tempo para outros somarem, se pudessem
 			most <- w.failures(t, ip)
-			_ = tx.Rollback(t.Context())
 		}()
 		answers := make([]answer, len(emails))
 		together(len(emails), func(i int) { answers[i] = w.browser(t, "app", ip).login(t, emails[i], anotherPassword) })

@@ -9,7 +9,6 @@ import (
 	"flowbank/core/internal/adminapi"
 	"flowbank/core/internal/appapi"
 	"flowbank/core/internal/session"
-	"flowbank/core/internal/web"
 )
 
 // AppHandler tem as operações do cliente.
@@ -55,12 +54,18 @@ func (h AppHandler) LogoutOthers(ctx context.Context, _ appapi.LogoutOthersReque
 	return appapi.LogoutOthers204Response{}, nil
 }
 
-func (AppHandler) SubmitSecondFactor(context.Context, appapi.SubmitSecondFactorRequestObject) (appapi.SubmitSecondFactorResponseObject, error) {
-	return nil, web.ErrNotImplemented
+func (h AppHandler) SubmitSecondFactor(ctx context.Context, request appapi.SubmitSecondFactorRequestObject) (appapi.SubmitSecondFactorResponseObject, error) {
+	if err := h.submitSecondFactor(ctx, request.Body.Code); err != nil {
+		return nil, err
+	}
+	return appapi.SubmitSecondFactor200JSONResponse{Body: appapi.SessionState{Stage: appapi.Full}}, nil
 }
 
-func (AppHandler) StepUp(context.Context, appapi.StepUpRequestObject) (appapi.StepUpResponseObject, error) {
-	return nil, web.ErrNotImplemented
+func (h AppHandler) StepUp(ctx context.Context, request appapi.StepUpRequestObject) (appapi.StepUpResponseObject, error) {
+	if err := h.stepUp(ctx, request.Body.Code); err != nil {
+		return nil, err
+	}
+	return appapi.StepUp200JSONResponse{Body: appapi.SessionState{Stage: appapi.Full}}, nil
 }
 
 func (h AppHandler) GetMe(ctx context.Context, _ appapi.GetMeRequestObject) (appapi.GetMeResponseObject, error) {
@@ -79,16 +84,29 @@ func (h AppHandler) ChangePassword(ctx context.Context, request appapi.ChangePas
 	return appapi.ChangePassword204Response{}, nil
 }
 
-func (AppHandler) StartSecondFactor(context.Context, appapi.StartSecondFactorRequestObject) (appapi.StartSecondFactorResponseObject, error) {
-	return nil, web.ErrNotImplemented
+func (h AppHandler) StartSecondFactor(ctx context.Context, request appapi.StartSecondFactorRequestObject) (appapi.StartSecondFactorResponseObject, error) {
+	setup, err := h.startSecondFactor(ctx, request.Body.Password, request.Body.Code)
+	if err != nil {
+		return nil, err
+	}
+	return appapi.StartSecondFactor200JSONResponse(setup), nil
 }
 
-func (AppHandler) ConfirmSecondFactor(context.Context, appapi.ConfirmSecondFactorRequestObject) (appapi.ConfirmSecondFactorResponseObject, error) {
-	return nil, web.ErrNotImplemented
+func (h AppHandler) ConfirmSecondFactor(ctx context.Context, request appapi.ConfirmSecondFactorRequestObject) (appapi.ConfirmSecondFactorResponseObject, error) {
+	codes, err := h.confirmSecondFactor(ctx, request.Body.Code)
+	if err != nil {
+		return nil, err
+	}
+	var answer appapi.ConfirmSecondFactor200JSONResponse
+	answer.Body.RecoveryCodes = codes[:]
+	return answer, nil
 }
 
-func (AppHandler) RemoveSecondFactor(context.Context, appapi.RemoveSecondFactorRequestObject) (appapi.RemoveSecondFactorResponseObject, error) {
-	return nil, web.ErrNotImplemented
+func (h AppHandler) RemoveSecondFactor(ctx context.Context, _ appapi.RemoveSecondFactorRequestObject) (appapi.RemoveSecondFactorResponseObject, error) {
+	if err := h.removeSecondFactor(ctx); err != nil {
+		return nil, err
+	}
+	return appapi.RemoveSecondFactor204Response{}, nil
 }
 
 // AdminHandler tem as operações do administrador.
@@ -119,12 +137,18 @@ func (h AdminHandler) Logout(ctx context.Context, _ adminapi.LogoutRequestObject
 	return adminapi.Logout204Response{}, nil
 }
 
-func (AdminHandler) SubmitSecondFactor(context.Context, adminapi.SubmitSecondFactorRequestObject) (adminapi.SubmitSecondFactorResponseObject, error) {
-	return nil, web.ErrNotImplemented
+func (h AdminHandler) SubmitSecondFactor(ctx context.Context, request adminapi.SubmitSecondFactorRequestObject) (adminapi.SubmitSecondFactorResponseObject, error) {
+	if err := h.submitSecondFactor(ctx, request.Body.Code); err != nil {
+		return nil, err
+	}
+	return adminapi.SubmitSecondFactor200JSONResponse{Body: adminapi.SessionState{Stage: adminapi.Full}}, nil
 }
 
-func (AdminHandler) StepUp(context.Context, adminapi.StepUpRequestObject) (adminapi.StepUpResponseObject, error) {
-	return nil, web.ErrNotImplemented
+func (h AdminHandler) StepUp(ctx context.Context, request adminapi.StepUpRequestObject) (adminapi.StepUpResponseObject, error) {
+	if err := h.stepUp(ctx, request.Body.Code); err != nil {
+		return nil, err
+	}
+	return adminapi.StepUp200JSONResponse{Body: adminapi.SessionState{Stage: adminapi.Full}}, nil
 }
 
 func (h AdminHandler) GetMe(ctx context.Context, _ adminapi.GetMeRequestObject) (adminapi.GetMeResponseObject, error) {
