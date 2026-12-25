@@ -102,7 +102,7 @@ func TestCoreMigration(t *testing.T) {
 		if _, err := pgx.ForEachRow(rows, []any{&role, &limit}, func() error { limits[role] = limit; return nil }); err != nil {
 			t.Fatal(err)
 		}
-		if want := map[string]int{"core_owner": -1, "core_api": 42, "core_admin": 20, "core_worker": 20, "core_auditor": 10}; !maps.Equal(limits, want) {
+		if want := map[string]int{"core_owner": -1, "core_api": 42, "core_admin": 22, "core_worker": 20, "core_auditor": 8}; !maps.Equal(limits, want) {
 			t.Errorf("limits %v, want %v", limits, want)
 		}
 		var free int
@@ -118,7 +118,7 @@ func TestCoreMigration(t *testing.T) {
 			c, err := pgx.Connect(t.Context(), db.URL("postgres", "core_auditor"))
 			if err != nil {
 				var pg *pgconn.PgError
-				if !errors.As(err, &pg) || pg.Code != "53300" || opened > 10 {
+				if !errors.As(err, &pg) || pg.Code != "53300" || opened > 8 {
 					t.Errorf("core_auditor stopped at %d connections with %v", opened, err)
 				}
 				break

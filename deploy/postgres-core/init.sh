@@ -4,9 +4,6 @@ set -Eeuo pipefail
 
 database=flowbank
 roles=(core_owner core_api core_admin core_worker core_auditor) # o primeiro é o dono do banco
-# Conexões por papel, para que um serviço não ocupe o banco de todos. Somam 92 das 97 que o PostgreSQL deixa para
-# quem não é superusuário; as outras ficam para o dono. Cabem duas cópias de core-api e de core-worker.
-declare -A connections=([core_api]=42 [core_admin]=20 [core_worker]=20 [core_auditor]=10)
 
 sql() { psql -v ON_ERROR_STOP=1 --no-psqlrc --quiet --username "$POSTGRES_USER" --dbname postgres "$@"; }
 
@@ -32,14 +29,23 @@ unset password
 for role in "${roles[@]}"; do
   # O psql lê a senha do arquivo: ela não passa por argumento nem variável de ambiente.
   # Os SET impedem que o comando, com a senha, vá para o log do servidor.
-  ROLE=$role sql -v role="$role" -v connections="${connections[$role]:--1}" <<'SQL'
+  ROLE=$role sql -v role="$role" <<'SQL'
 SET log_statement = none;
 SET log_min_duration_statement = -1;
 SET log_min_error_statement = panic;
 \set password `cat "/run/secrets/db_$ROLE"`
-CREATE ROLE :"role" LOGIN PASSWORD :'password' CONNECTION LIMIT :connections;
+CREATE ROLE :"role" LOGIN PASSWORD :'password';
 SQL
 done
+
+# Um papel invadido não toma as conexões dos outros. Das 97 que a imagem deixa a quem não é superusuário, sobram 5 para
+# o dono: migração, admin create, cópia e terminal. Cada limite cobre duas cópias do processo, com a conexão do /readyz.
+sql <<'SQL'
+ALTER ROLE core_api     CONNECTION LIMIT 42;  -- 2 × (20 + 1)
+ALTER ROLE core_admin   CONNECTION LIMIT 22;  -- 2 × (10 + 1)
+ALTER ROLE core_worker  CONNECTION LIMIT 20;  -- 2 × (8 + 1), e 2 para os comandos de terminal
+ALTER ROLE core_auditor CONNECTION LIMIT 8;   -- 2 × 2, e 4 para os comandos e o psql
+SQL
 
 sql -c "CREATE DATABASE $database OWNER ${roles[0]}"
 
