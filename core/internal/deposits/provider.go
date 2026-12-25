@@ -46,7 +46,7 @@ func newProvider() (p provider, err error) {
 	}
 	p.page = page + "/pay/"
 	address := cmp.Or(os.Getenv("PROVIDER_URL"), "https://provider:8443/v1")
-	if u, err := url.Parse(address); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+	if u, err := url.Parse(address); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "/v1" {
 		return p, fmt.Errorf("PROVIDER_URL=%s: use https, nome, porta e caminho, como https://provider:8443/v1", process.Quote(address))
 	}
 	config, err := tlsconf.Client("core-worker-client")
@@ -105,7 +105,7 @@ func read(response *http.Response, into any) error {
 		}
 		return nil
 	}
-	// Só vale o 404 do contrato: o de um endereço errado levaria todos os depósitos para análise.
+	// Só vale o 404 do contrato. O de um caminho errado do provedor é igual a ele: newProvider é que o impede.
 	var problem providerclient.Problem
 	if response.StatusCode == http.StatusNotFound && body.Decode(&problem) == nil && problem.Code == "not_found" {
 		return errUnknownCharge
