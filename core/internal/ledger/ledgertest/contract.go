@@ -96,12 +96,6 @@ func must(t *testing.T, err error) {
 	}
 }
 
-func (c *contract) exec(t *testing.T, sql string, args ...any) {
-	t.Helper()
-	_, err := c.pg.Owner.Exec(t.Context(), sql, args...)
-	must(t, err)
-}
-
 func (c *contract) wallet(t *testing.T, owner *coretest.Person, cents int64) uuid.UUID {
 	t.Helper()
 	id := coretest.Wallet(t, c.pg, owner.ID)
@@ -113,7 +107,8 @@ func (c *contract) wallet(t *testing.T, owner *coretest.Person, cents int64) uui
 
 func (c *contract) freeze(t *testing.T, wallets ...uuid.UUID) {
 	t.Helper()
-	c.exec(t, "UPDATE accounts SET frozen_at = clock_timestamp() WHERE id = ANY($1)", wallets)
+	_, err := c.pg.Owner.Exec(t.Context(), "UPDATE accounts SET frozen_at = clock_timestamp() WHERE id = ANY($1)", wallets)
+	must(t, err)
 }
 
 func (c *contract) wantBalance(t *testing.T, account uuid.UUID, want int64) {

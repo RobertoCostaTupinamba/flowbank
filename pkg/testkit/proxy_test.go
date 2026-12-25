@@ -122,8 +122,13 @@ func TestProxySwallowsOneResponse(t *testing.T) {
 	default:
 	}
 	c.wantDropped(t, "two")
-	if got := <-received; got != "two" { // o servidor fez a sua parte
-		t.Errorf("the server received %q", got)
+	select {
+	case got := <-received: // o servidor fez a sua parte
+		if got != "two" {
+			t.Errorf("the server received %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request did not reach the server")
 	}
 	<-swallowed
 	dial(t, p.Addr()).want(t, "three") // só uma
