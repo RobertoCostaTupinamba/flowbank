@@ -1,11 +1,11 @@
-import { Amount, Card, EmptyState, focusRing, ListRow, ProblemAlert, QuickAction, Skeleton } from '@flowbank/shared/components'
-import { formatDate } from '@flowbank/shared/format'
+import { Amount, Card, EmptyState, focusRing, ProblemAlert, QuickAction, Skeleton } from '@flowbank/shared/components'
 import { formatCents } from '@flowbank/shared/money'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { Link } from 'react-router'
 import { api } from '../../api'
 import { live, meQuery, walletsQuery } from '../../queries'
+import { RecentRow } from './RecentRow'
 
 const dashboardQuery = queryOptions({
   ...live,
@@ -13,14 +13,20 @@ const dashboardQuery = queryOptions({
   queryFn: async ({ signal }) => (await api.GET('/dashboard', { signal })).data!,
 })
 
+// O painel só traz totais por dia: com quem foi cada movimento vem do histórico.
+const recentQuery = queryOptions({
+  ...live,
+  queryKey: ['transactions', 'recent'],
+  queryFn: async ({ signal }) => (await api.GET('/transactions', { params: { query: { limit: 5 } }, signal })).data!.items,
+})
+
 export function DashboardScreen() {
   const me = useQuery(meQuery)
   const wallets = useQuery(walletsQuery)
   const dashboard = useQuery(dashboardQuery)
+  const recent = useQuery(recentQuery)
   const movementsId = useId()
   const first = wallets.data?.[0]
-  // O painel traz totais por dia: os últimos movimentos são os dias em que algo entrou ou saiu.
-  const movements = dashboard.data?.days.filter((day) => day.in_cents || day.out_cents).reverse().slice(0, 5)
 
   return (
     <div className="flex flex-col gap-8">
@@ -59,37 +65,31 @@ export function DashboardScreen() {
               <QuickAction to="/carteiras" icon="wallets" label="Carteiras" />
             </nav>
           )}
-          {dashboard.data && movements && (
-            <section>
-              <h2 id={movementsId} className="font-bold">
-                Últimos movimentos
-              </h2>
-              {movements.length === 0 ? (
-                <p className="mt-2 text-muted">Nenhum movimento nos últimos 30 dias.</p>
-              ) : (
-                <ul aria-labelledby={movementsId} className="divide-y divide-brand-soft">
-                  {movements.map((day) => (
-                    <ListRow
-                      key={day.date}
-                      title={formatDate(day.date)}
-                      end={
-                        <span className="flex flex-col">
-                          {day.in_cents > 0 && <Amount cents={day.in_cents} direction="in" />}
-                          {day.out_cents > 0 && <Amount cents={day.out_cents} direction="out" />}
-                        </span>
-                      }
-                    />
-                  ))}
-                </ul>
-              )}
+          <section>
+            <h2 id={movementsId} className="font-bold">
+              Últimos movimentos
+            </h2>
+            <ProblemAlert problem={recent.error} />
+            {recent.data === undefined ? (
+              !recent.error && <Skeleton />
+            ) : recent.data.length === 0 ? (
+              <p className="mt-2 text-muted">Nenhum movimento ainda.</p>
+            ) : (
+              <ul aria-labelledby={movementsId} className="divide-y divide-brand-soft">
+                {recent.data.map((transaction) => (
+                  <RecentRow key={transaction.id} transaction={transaction} />
+                ))}
+              </ul>
+            )}
+            {dashboard.data && (
               <p className="mt-2 text-sm text-muted">
                 Em 30 dias entraram {formatCents(dashboard.data.in_cents)} e saíram {formatCents(dashboard.data.out_cents)}.
               </p>
-              <Link to="/transacoes" className={`mt-2 inline-flex min-h-11 items-center rounded-sm font-semibold text-brand underline ${focusRing}`}>
-                Ver histórico
-              </Link>
-            </section>
-          )}
+            )}
+            <Link to="/transacoes" className={`mt-2 inline-flex min-h-11 items-center rounded-sm font-semibold text-brand underline ${focusRing}`}>
+              Ver histórico
+            </Link>
+          </section>
           {me.data && (
             <Card>Limite de hoje: ainda restam {formatCents(Math.max(0, me.data.daily_limit_cents - me.data.daily_used_cents))}</Card>
           )}
