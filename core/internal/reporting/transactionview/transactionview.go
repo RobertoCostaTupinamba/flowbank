@@ -16,8 +16,15 @@ type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
+// Visible é a condição SQL de quem vê a transação t: a concluída é dos dois lados, e a rejeitada, só de quem a pediu.
+// Load a aplica, e quem escolhe ids a aplica antes dos limites. viewer, source e destination são expressões do comando
+// de quem chama: a pessoa e os donos das contas.
+func Visible(viewer, source, destination string) string {
+	return "CASE t.status WHEN 'completed' THEN " + viewer + " IN (" + source + ", " + destination + ") ELSE t.initiated_by = " + viewer + " END"
+}
+
 // Load devolve as transações como viewer as vê, na ordem de ids. A que não existe e a que ele não pode ver ficam de
-// fora, sem diferença entre as duas: a concluída é dos dois lados, e a rejeitada, só de quem a pediu.
+// fora, sem diferença entre as duas.
 func Load(ctx context.Context, q Querier, viewer uuid.UUID, ids ...uuid.UUID) ([]appapi.Transaction, error) {
 	rows, err := q.Query(ctx, `
 		SELECT t.id, t.type, t.status, t.rejection_code, t.amount_cents, t.description, t.reverses_transaction_id, t.created_at, r.id,
@@ -32,7 +39,7 @@ func Load(ctx context.Context, q Querier, viewer uuid.UUID, ids ...uuid.UUID) ([
 		  JOIN accounts s ON s.id = t.source_account_id LEFT JOIN users su ON su.id = s.user_id
 		  JOIN accounts d ON d.id = t.destination_account_id LEFT JOIN users du ON du.id = d.user_id
 		  LEFT JOIN transactions r ON r.reverses_transaction_id = t.id
-		 WHERE CASE t.status WHEN 'completed' THEN $1 IN (s.user_id, d.user_id) ELSE t.initiated_by = $1 END
+		 WHERE `+Visible("$1", "s.user_id", "d.user_id")+`
 		 ORDER BY place`, viewer, ids)
 	if err != nil {
 		return nil, err
