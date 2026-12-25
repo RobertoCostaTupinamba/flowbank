@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -142,5 +143,29 @@ func TestCloseDoesNotWaitForever(t *testing.T) {
 	Close("stuck", func() { <-stuck })
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("waited %v", took)
+	}
+}
+
+// O erro de um laço chega aqui como o módulo o devolveu.
+func TestTheEndDoesNotLogAParameter(t *testing.T) {
+	const private = "ana@example.com"
+	for name, run := range map[string]func(context.Context, string, func(context.Context) error) int{"task": Run, "daemon": Daemon} {
+		file, err := os.Create(filepath.Join(t.TempDir(), "log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout := os.Stdout
+		os.Stdout = file
+		ctx, stop := context.WithCancel(t.Context())
+		run(ctx, "test", func(context.Context) error {
+			stop() // no Daemon, é o caminho de quem foi encerrado a pedido
+			return errors.New("invalid input: " + private + " (SQLSTATE 22P02)")
+		})
+		os.Stdout = stdout
+		_ = file.Close()
+		log, err := os.ReadFile(file.Name())
+		if err != nil || strings.Contains(string(log), private) || !strings.Contains(string(log), "SQLSTATE 22P02") {
+			t.Errorf("%s: the log has %q, %v; want the code, without the value", name, log, err)
+		}
 	}
 }

@@ -20,7 +20,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"flowbank/pkg/messages"
-	"flowbank/pkg/platform/db"
 	"flowbank/pkg/platform/fault"
 	"flowbank/pkg/platform/telemetry"
 )
@@ -203,7 +202,7 @@ func (r *reading) keepAlive(ctx context.Context, msg jetstream.Msg, id string, e
 	}
 }
 
-// safeText é db.SafeText sem o que uma coluna text não aceita, que impediria de guardar a mensagem morta.
+// safeText é telemetry.SafeText sem o que uma coluna text não aceita, que impediria de guardar a mensagem morta.
 func safeText(err error) string {
-	return strings.ReplaceAll(strings.ToValidUTF8(db.SafeText(err), "\uFFFD"), "\x00", "\uFFFD")
+	return strings.ReplaceAll(strings.ToValidUTF8(telemetry.SafeText(err), "\uFFFD"), "\x00", "\uFFFD")
 }

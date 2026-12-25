@@ -40,7 +40,7 @@ func Run(ctx context.Context, service string, body func(context.Context) error) 
 		err = body(ctx)
 	}
 	if err != nil {
-		slog.Error("terminou com erro", "error", err)
+		slog.Error("terminou com erro", "error", telemetry.SafeText(err))
 		return 1
 	}
 	return 0
@@ -55,7 +55,7 @@ func Daemon(ctx context.Context, service string, body func(context.Context) erro
 		if ctx.Err() == nil || errors.As(err, &b) {
 			return err
 		}
-		slog.Info("encerrado a pedido", "interrupted", err)
+		slog.Info("encerrado a pedido", "interrupted", telemetry.SafeText(err))
 		return nil
 	})
 }

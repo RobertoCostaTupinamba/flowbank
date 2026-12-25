@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/exaring/otelpgx"
@@ -21,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"flowbank/pkg/platform/secrets"
+	"flowbank/pkg/platform/telemetry"
 	"flowbank/pkg/platform/tlsconf"
 )
 
@@ -127,23 +127,8 @@ func poolConfig(c Config) (*pgxpool.Config, error) {
 	return config, nil
 }
 
-// SafeText é o texto de err para o log, para o trace ou para guardar. Troca por outro o dos erros que repetem o valor de
-// um parâmetro, que pode ser dado de uma pessoa: a classe 22 do PostgreSQL e o que o pgx não consegue codificar.
-// Procura no texto porque o pgx não dá um tipo a estes, e ErrUnavailable não guarda a causa.
-func SafeText(err error) string {
-	text := err.Error()
-	if _, after, found := strings.Cut(text, "(SQLSTATE 22"); found {
-		return "o banco recusou um valor (SQLSTATE 22" + after[:min(3, len(after))] + ")"
-	}
-	// O segundo também vem do COPY, em que o servidor o devolve com código próprio.
-	if strings.Contains(text, "failed to encode args[") || strings.Contains(text, "unable to encode") {
-		return "um parâmetro não pôde ser codificado para o banco"
-	}
-	return text
-}
-
 // traceable: sem ele, o span leva o texto inteiro do erro. Com um valor nele, o span fica sem o erro.
-func traceable(err error) bool { return SafeText(err) == err.Error() }
+func traceable(err error) bool { return telemetry.SafeText(err) == err.Error() }
 
 // waitForRole repete até o banco responder, uma recusa definitiva ou o fim de ctx.
 func waitForRole(ctx context.Context, pool *pgxpool.Pool) (role string, err error) {

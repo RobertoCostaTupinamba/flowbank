@@ -30,6 +30,9 @@ func TestBinariesCarryOnlyTheirService(t *testing.T) {
 				}
 			}
 		}
+		if (service == "risk" || service == "provider") && bytes.Contains(out, []byte("jackc/pgx")) {
+			t.Errorf("%s does not talk to PostgreSQL", service)
+		}
 		if service == "provider" && bytes.Contains(out, []byte("nats-io")) {
 			t.Error("provider does not talk to the broker")
 		}
