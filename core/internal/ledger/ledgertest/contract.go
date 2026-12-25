@@ -478,12 +478,14 @@ func (c *contract) unknownRequest(t *testing.T) {
 // requestHash é o resumo de todos os pedidos de depósito e de estorno criados aqui.
 var requestHash = sha256.Sum256(nil)
 
-// requestReversal pede o estorno e o aprova com dois administradores, que só são exigidos acima de R$ 1.000,00, sem mudar a situação: isso é de quem chama Reverse.
+// requestReversal pede o estorno e o aprova com quantos administradores a regra pede, dois só acima de R$ 1.000,00. Não
+// muda a situação: isso é de quem chama Reverse.
 func (c *contract) requestReversal(t *testing.T, by *coretest.Person, transaction uuid.UUID) (id uuid.UUID) {
 	t.Helper()
+	var required int
 	must(t, c.pools[api].QueryRow(t.Context(), `INSERT INTO reversal_requests (transaction_id, requested_by, reason, idempotency_key, request_hash, trace_id)
-		VALUES ($1, $2, 'engano', $3, sha256(''), repeat('f', 32)) RETURNING id`, transaction, by.ID, uuid.New()).Scan(&id))
-	for _, by := range c.admins {
+		VALUES ($1, $2, 'engano', $3, sha256(''), repeat('f', 32)) RETURNING id, required_approvals`, transaction, by.ID, uuid.New()).Scan(&id, &required))
+	for _, by := range c.admins[:required] {
 		_, err := c.pools[admin].Exec(t.Context(), "INSERT INTO reversal_approvals (request_id, admin_id) VALUES ($1, $2)", id, by.ID)
 		must(t, err)
 	}
