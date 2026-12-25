@@ -56,6 +56,10 @@ func New(pool *pgxpool.Pool) (http.Handler, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
+	return routes(s), nil
+}
+
+func routes(s appapi.StrictServerInterface) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/", web.NotFound) // também o método errado, que sem isto daria um 405 em texto puro
 	strict := appapi.NewStrictHandlerWithOptions(s, []appapi.StrictMiddlewareFunc{web.WriteCookies}, appapi.StrictHTTPServerOptions{
@@ -64,5 +68,5 @@ func New(pool *pgxpool.Pool) (http.Handler, error) {
 	})
 	return appapi.HandlerWithOptions(strict, appapi.StdHTTPServerOptions{
 		BaseURL: "/v1", BaseRouter: mux, ErrorHandlerFunc: web.WriteRequestError,
-	}), nil
+	})
 }

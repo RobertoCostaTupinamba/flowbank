@@ -407,6 +407,27 @@ func TestClientGone(t *testing.T) {
 	}
 }
 
+func TestClientIP(t *testing.T) {
+	for remote, want := range map[string]string{
+		"192.0.2.7:1000":               "192.0.2.7",
+		"192.0.2.7:2000":               "192.0.2.7",
+		"[::ffff:192.0.2.7]:1000":      "192.0.2.7",
+		"[2001:DB8:0:0:0:0:0:1]:1000":  "2001:db8::1",
+		"[2001:db8::1]:2000":           "2001:db8::1",
+		"[fe80::1%en0]:1000":           "fe80::1",
+		"[::ffff:192.0.2.7%eth0]:1000": "192.0.2.7",
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/v1/sessions", strings.NewReader("{}"))
+		r.RemoteAddr = remote
+		r.Header.Set("X-Forwarded-For", "203.0.113.9")
+		got := "not called"
+		open(func(_ http.ResponseWriter, r *http.Request) { got = web.ClientIP(r.Context()) }).ServeHTTP(httptest.NewRecorder(), r)
+		if got != want {
+			t.Errorf("%s: got %q, want %q", remote, got, want)
+		}
+	}
+}
+
 type deadlineRecorder struct {
 	*httptest.ResponseRecorder
 	read time.Time

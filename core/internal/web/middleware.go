@@ -56,7 +56,7 @@ func Handler(audience string, api http.Handler, static fs.FS, pool *pgxpool.Pool
 			NotFound(w, r)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		mux.ServeHTTP(w, withClientIP(r))
 	})
 }
 
