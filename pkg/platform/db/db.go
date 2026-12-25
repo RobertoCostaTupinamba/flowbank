@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/exaring/otelpgx"
@@ -39,7 +40,7 @@ type Config struct {
 	Host             string // nome no certificado do servidor, com ":porta" se não for a 5432
 	Database, Role   string
 	MaxConns         int32         // 0 = o padrão do pgx
-	StatementTimeout time.Duration // 0 = 3 s
+	StatementTimeout time.Duration // 0 = 3 s; no mínimo 1 ms
 }
 
 var (
@@ -108,10 +109,13 @@ func poolConfig(c Config) (*pgxpool.Config, error) {
 	conn.Password = string(bytes.TrimRight(password, "\n")) // o init.sh também ignora a quebra de linha final
 	conn.TLSConfig = tlsConfig
 	conn.ConnectTimeout = connectTimeout
-	conn.Tracer = otelpgx.NewTracer() // grava o texto do comando, sem os valores dos parâmetros
+	conn.Tracer = otelpgx.NewTracer(otelpgx.WithSpanErrorFilter(traceable)) // grava o texto do comando, sem os parâmetros
 	limit := c.StatementTimeout
 	if limit == 0 {
 		limit = statementTimeout
+	}
+	if limit < time.Millisecond { // iria como 0, que para o PostgreSQL é não ter limite
+		return nil, fmt.Errorf("limite por comando de %v: o mínimo é 1 ms", limit)
 	}
 	conn.RuntimeParams = map[string]string{
 		"idle_in_transaction_session_timeout": strconv.FormatInt(idleInTxTimeout.Milliseconds(), 10),
@@ -121,6 +125,16 @@ func poolConfig(c Config) (*pgxpool.Config, error) {
 		config.MaxConns = c.MaxConns
 	}
 	return config, nil
+}
+
+// traceable recusa os erros que repetem o valor de um parâmetro: a classe 22 do PostgreSQL e o que o pgx não
+// consegue codificar. O span fica sem o erro. Quem os recebe também não deve registrar o texto deles no log.
+func traceable(err error) bool {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return !strings.HasPrefix(pg.Code, "22")
+	}
+	return !strings.Contains(err.Error(), "failed to encode args[") // o pgx não dá um tipo a este erro
 }
 
 // waitForRole repete até o banco responder, uma recusa definitiva ou o fim de ctx.
@@ -147,7 +161,14 @@ func permanent(err error) bool {
 		return true
 	}
 	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code != "57P03" && pg.Code != "53300" // subindo; conexões demais
+	if !errors.As(err, &pg) {
+		return false
+	}
+	switch pg.Code {
+	case "57P01", "57P02", "57P03", "53300": // encerrando, caiu, subindo; conexões demais
+		return false
+	}
+	return true
 }
 
 // sleep espera d e devolve false se ctx terminar antes.
@@ -175,9 +196,11 @@ func Acquire2s(ctx context.Context, p *pgxpool.Pool) (*pgxpool.Conn, error) {
 }
 
 // InTx executa fn em uma transação e faz o COMMIT. Refaz tudo, até 3 vezes ao todo e com espera de 10 a 50 ms, em
-// 40P01, 40001 e nos códigos de retryOn; por isso fn só pode ter efeitos na própria transação. Devolve
+// 40P01, 40001 e nos códigos de retryOn; por isso fn só pode ter efeitos na própria transação, e só usa
+// SET LOCAL: um SET ficaria na conexão e mudaria os limites de quem a usar depois. Devolve
 // ErrUnavailable se as tentativas acabarem, se um limite de tempo estourar ou se a conexão cair, e então o
-// resultado pode ser desconhecido. Passados 8 s, a conexão é fechada mesmo que fn use outro contexto. Os outros
+// resultado pode ser desconhecido. Também é, com context.Canceled, se quem chamou cancelar durante o COMMIT: a
+// transação pode ter sido gravada. Passados 8 s, a conexão é fechada mesmo que fn use outro contexto. Os outros
 // erros, inclusive os de fn, voltam como vieram.
 func InTx(ctx context.Context, p *pgxpool.Pool, fn func(pgx.Tx) error, retryOn ...string) error {
 	limited, cancel := context.WithTimeout(ctx, txTimeout)

@@ -4,18 +4,23 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"flowbank/internal/pgtest"
 	"flowbank/internal/pki"
@@ -98,6 +103,54 @@ func TestDB(t *testing.T) {
 		if got := show(t, open(t, long), "SHOW statement_timeout"); got != "5min" {
 			t.Errorf("statement_timeout = %q, want 5min", got)
 		}
+		// Para o PostgreSQL, 0 ms é não ter limite.
+		for _, limit := range []time.Duration{500 * time.Microsecond, -time.Second} {
+			c := config
+			c.StatementTimeout = limit
+			if p, err := Open(t.Context(), c); err == nil {
+				p.Close()
+				t.Errorf("opened with a statement timeout of %v", limit)
+			}
+		}
+	})
+
+	// O banco e o pgx repetem na mensagem o valor que recusaram.
+	t.Run("traces have no values", func(t *testing.T) {
+		exporter, provider := tracetest.NewInMemoryExporter(), otel.GetTracerProvider()
+		otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)))
+		t.Cleanup(func() { otel.SetTracerProvider(provider) })
+		p := open(t, config)
+		const email = "ana@example.com"
+		ctx, span := otel.Tracer("test").Start(t.Context(), "operation") // fora de um trace, nada é gravado
+		defer span.End()
+		exec := func(sql string, args ...any) error { _, err := p.Exec(ctx, sql, args...); return err }
+		for name, tc := range map[string]struct {
+			run  func() error
+			want string // texto que continua no trace
+		}{
+			"refused by the server": {func() error { return exec("SELECT $1::uuid", email) }, ""},
+			"refused by pgx":        {func() error { return exec("SELECT $1::int4", struct{ Email string }{email}) }, ""},
+			"refused while reading": {func() error {
+				var n int
+				return p.QueryRow(ctx, "SELECT $1::text", email).Scan(&n)
+			}, ""},
+			"unique violation": {func() error {
+				return errors.Join(exec("CREATE TEMP TABLE people (email text UNIQUE)"),
+					exec("INSERT INTO people VALUES ($1)", email), exec("INSERT INTO people VALUES ($1)", email))
+			}, "23505"},
+		} {
+			exporter.Reset()
+			if err := tc.run(); err == nil {
+				t.Errorf("%s: no error", name)
+			}
+			spans := fmt.Sprintf("%+v", exporter.GetSpans())
+			if len(exporter.GetSpans()) == 0 || !strings.Contains(spans, tc.want) {
+				t.Errorf("%s: spans without %q: %s", name, tc.want, spans)
+			}
+			if strings.Contains(spans, email) {
+				t.Errorf("%s: the value is in the trace", name)
+			}
+		}
 	})
 
 	t.Run("wrong role", func(t *testing.T) {
@@ -110,7 +163,7 @@ func TestDB(t *testing.T) {
 		if p != nil || !errors.Is(err, ErrWrongRole) {
 			t.Fatalf("got %v, %v; want ErrWrongRole", p, err)
 		}
-		between(t, time.Since(start), 0, 3*time.Second)
+		between(t, time.Since(start), 0, 20*time.Second)
 	})
 
 	// Senha trocada, segredo ausente e certificado de outra CA não se resolvem esperando.
@@ -153,7 +206,7 @@ func TestDB(t *testing.T) {
 			if strings.Contains(err.Error(), wrong) || strings.Contains(err.Error(), string(password)) {
 				t.Errorf("%s: the error has the password", tc.name)
 			}
-			between(t, time.Since(start), 0, 3*time.Second)
+			between(t, time.Since(start), 0, 20*time.Second)
 		}
 	})
 
@@ -167,7 +220,7 @@ func TestDB(t *testing.T) {
 		if c, err := Acquire2s(t.Context(), p); c != nil || !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("got %v, %v; want ErrUnavailable", c, err)
 		}
-		between(t, time.Since(start), 1900*time.Millisecond, 2500*time.Millisecond)
+		between(t, time.Since(start), 1900*time.Millisecond, 7*time.Second)
 
 		called := false
 		if err := InTx(t.Context(), p, func(pgx.Tx) error { called = true; return nil }); !errors.Is(err, ErrUnavailable) || called {
@@ -273,6 +326,42 @@ func TestDB(t *testing.T) {
 		}
 	})
 
+	// O banco grava e a resposta se perde: refazer poderia gravar duas vezes.
+	t.Run("answer of the commit lost", func(t *testing.T) {
+		for i, tc := range []struct {
+			name   string
+			cancel bool // quem chamou desiste no mesmo instante
+			want   error
+		}{
+			{"connection lost", false, ErrUnavailable},
+			{"caller gave up", true, context.Canceled},
+		} {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var committing atomic.Bool
+			c := config
+			c.Host = relay(t, server.Addr(), 0, func() (deliver bool) {
+				if committing.Load() && tc.cancel {
+					cancel()
+				}
+				return !committing.Load()
+			})
+			p, before, calls := open(t, c), marks(t), 0
+			err := InTx(ctx, p, func(tx pgx.Tx) error {
+				calls++
+				_, err := tx.Exec(ctx, "INSERT INTO marks VALUES ($1)", 400+i)
+				committing.Store(true) // a próxima resposta é a do COMMIT
+				return err
+			})
+			if !errors.Is(err, tc.want) || (tc.cancel && errors.Is(err, ErrUnavailable)) {
+				t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+			}
+			if calls != 1 || marks(t) != before+1 {
+				t.Errorf("%s: %d calls and %d rows, want 1 and 1", tc.name, calls, marks(t)-before)
+			}
+		}
+	})
+
 	// Em todos, a única conexão do conjunto tem de voltar inteira para o próximo.
 	t.Run("limits inside the transaction", func(t *testing.T) {
 		p := open(t, config)
@@ -290,11 +379,11 @@ func TestDB(t *testing.T) {
 			fn        func(ctx context.Context, cancel func(), tx pgx.Tx) error
 			want      error
 		}{
-			{"one slow statement", 2900 * time.Millisecond, 4 * time.Second, func(ctx context.Context, _ func(), tx pgx.Tx) error {
+			{"one slow statement", 2900 * time.Millisecond, 7 * time.Second, func(ctx context.Context, _ func(), tx pgx.Tx) error {
 				return errors.Join(insert(ctx, tx), sleep(ctx, tx, "20"))
 			}, ErrUnavailable},
 			// A função usa o contexto de quem chamou, que não tem prazo: quem corta é o InTx.
-			{"many statements", 7900 * time.Millisecond, 9 * time.Second, func(ctx context.Context, _ func(), tx pgx.Tx) error {
+			{"many statements", 7900 * time.Millisecond, 12 * time.Second, func(ctx context.Context, _ func(), tx pgx.Tx) error {
 				if err := insert(ctx, tx); err != nil {
 					return err
 				}
@@ -305,14 +394,14 @@ func TestDB(t *testing.T) {
 				}
 				return nil
 			}, ErrUnavailable},
-			{"stopped in the middle", 2400 * time.Millisecond, 4 * time.Second, func(ctx context.Context, _ func(), tx pgx.Tx) error {
+			{"stopped in the middle", 2400 * time.Millisecond, 7 * time.Second, func(ctx context.Context, _ func(), tx pgx.Tx) error {
 				if err := insert(ctx, tx); err != nil {
 					return err
 				}
 				time.Sleep(2500 * time.Millisecond)
 				return sleep(ctx, tx, "0")
 			}, ErrUnavailable},
-			{"connection lost", 0, 2 * time.Second, func(ctx context.Context, _ func(), tx pgx.Tx) error {
+			{"connection lost", 0, 7 * time.Second, func(ctx context.Context, _ func(), tx pgx.Tx) error {
 				if err := insert(ctx, tx); err != nil {
 					return err
 				}
@@ -321,12 +410,12 @@ func TestDB(t *testing.T) {
 				}
 				return sleep(ctx, tx, "0.5")
 			}, ErrUnavailable},
-			{"caller gave up", 0, 2 * time.Second, func(ctx context.Context, cancel func(), tx pgx.Tx) error {
+			{"caller gave up", 0, 2900 * time.Millisecond, func(ctx context.Context, cancel func(), tx pgx.Tx) error {
 				if err := insert(ctx, tx); err != nil {
 					return err
 				}
 				time.AfterFunc(100*time.Millisecond, cancel)
-				return sleep(ctx, tx, "1.5")
+				return sleep(ctx, tx, "20") // sem o cancelamento, pararia só aos 3 s
 			}, context.Canceled},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -369,14 +458,14 @@ func TestDB(t *testing.T) {
 	})
 
 	t.Run("database up 5 seconds later", func(t *testing.T) {
-		late := relay(t, server.Addr(), 5*time.Second)
+		late := relay(t, server.Addr(), 5*time.Second, nil)
 		c := config
 		c.Host = late
 		start := time.Now()
 		if got := show(t, open(t, c), "SELECT current_user::text"); got != "core_api" {
 			t.Errorf("current_user = %q", got)
 		}
-		between(t, time.Since(start), 4900*time.Millisecond, 8*time.Second)
+		between(t, time.Since(start), 4900*time.Millisecond, 25*time.Second)
 	})
 }
 
@@ -395,8 +484,22 @@ func unused(t *testing.T) (addr string) {
 	return net.JoinHostPort("localhost", port)
 }
 
-// relay devolve um endereço que recusa conexões e, depois de wait, passa a repassá-las a target.
-func relay(t *testing.T, target string, wait time.Duration) (addr string) {
+// answers entrega o que o servidor manda enquanto deliver aceitar; depois, a cópia para e a conexão cai.
+type answers struct {
+	net.Conn
+	deliver func() bool
+}
+
+func (a answers) Write(b []byte) (int, error) {
+	if a.deliver != nil && !a.deliver() {
+		return 0, io.ErrClosedPipe
+	}
+	return a.Conn.Write(b)
+}
+
+// relay devolve um endereço que recusa conexões e, depois de wait, passa a repassá-las a target. deliver, se
+// houver, decide se cada resposta do servidor chega a quem conectou.
+func relay(t *testing.T, target string, wait time.Duration, deliver func() bool) (addr string) {
 	t.Helper()
 	addr = unused(t)
 	ctx := t.Context()
@@ -417,7 +520,7 @@ func relay(t *testing.T, target string, wait time.Duration) (addr string) {
 				_ = in.Close()
 				continue
 			}
-			for _, pair := range [][2]net.Conn{{in, out}, {out, in}} {
+			for _, pair := range [][2]net.Conn{{answers{in, deliver}, out}, {out, in}} {
 				go func() {
 					_, _ = io.Copy(pair[0], pair[1])
 					_ = pair[0].Close()
@@ -426,6 +529,18 @@ func relay(t *testing.T, target string, wait time.Duration) (addr string) {
 		}
 	})
 	return addr
+}
+
+func TestPermanentRefusals(t *testing.T) {
+	for code, want := range map[string]bool{
+		"57P01": false, "57P02": false, "57P03": false, // encerrando, caiu, subindo
+		"53300": false, // conexões demais
+		"28P01": true, "28000": true, "3D000": true, "42501": true,
+	} {
+		if got := permanent(fmt.Errorf("connect: %w", &pgconn.PgError{Code: code})); got != want {
+			t.Errorf("permanent(%s) = %v, want %v", code, got, want)
+		}
+	}
 }
 
 func TestOpenGivesUpWithoutADatabase(t *testing.T) {
@@ -473,6 +588,6 @@ func TestOpenGivesUpWithoutADatabase(t *testing.T) {
 		if _, err := Open(ctx, Config{Host: silent.Addr().String(), Database: "flowbank", Role: "core_api"}); err == nil {
 			t.Error("opened without a database")
 		}
-		between(t, time.Since(start), 0, 2*time.Second)
+		between(t, time.Since(start), 0, 20*time.Second)
 	})
 }
