@@ -1,0 +1,14 @@
+# Segredos locais, criados por make secrets
+secrets/
+.env
+
+# Saída de compilação e dependências
+/flowbank
+bin/
+dist/
+node_modules/
+*.exe
+*.test
+*.out
+
+.DS_Store
