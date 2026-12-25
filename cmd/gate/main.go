@@ -18,7 +18,10 @@ import (
 )
 
 const (
-	perRoute = 128              // conexões ao mesmo tempo em cada porta; a próxima espera na fila do sistema
+	// Com estes dois números, quem abre tudo e não lê nada não esgota os 64 MB do container: o smoke tenta.
+	perRoute = 64       // conexões ao mesmo tempo em cada porta; a próxima espera na fila do sistema
+	buffer   = 32 << 10 // de cada lado e em cada sentido; sem isto, o kernel guardaria megabytes por conexão
+
 	patience = 15 * time.Second // mais que os 13 s que o processo atrás dele leva para encerrar
 )
 
@@ -98,6 +101,12 @@ func forward(client net.Conn, to string, grace time.Duration) {
 		return
 	}
 	defer func() { _ = server.Close() }()
+	for _, conn := range []net.Conn{client, server} {
+		if tcp, ok := conn.(*net.TCPConn); ok {
+			_ = tcp.SetReadBuffer(buffer)
+			_ = tcp.SetWriteBuffer(buffer)
+		}
+	}
 	pass := func(dst, src net.Conn) {
 		_, _ = io.Copy(steady{dst, grace}, src)
 		if tcp, ok := dst.(*net.TCPConn); ok {
