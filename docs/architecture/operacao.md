@@ -18,11 +18,11 @@
 | `observability`, opcional | `grafana/otel-lgtm:0.44.0` | `GRAFANA_PORT`, 18300 | 1 GB · 1,5 GB |
 | `core-migrate`, `audit-migrate`, `nats-setup` | `flowbank` | | Rodam uma vez e saem |
 
-**A memória é uma estimativa.** Medi PostgreSQL e NATS fora do Docker; os processos em Go são suposição, a confirmar na etapa 0. Com tudo ligado, o pior caso é 3,6 GB dos cerca de 8 GB do Docker, que é dividido com outros containers do dono. O Compose aplica os limites, para que o FlowBank nunca tome a memória deles.
+**A memória esperada é uma estimativa.** Na etapa 0, os dez containers ocuparam 126 MB parados e 208 MB depois do `make smoke`, ainda sem login, cujo cálculo de senha ocupa mais. Com tudo ligado, o pior caso é 3,6 GB dos cerca de 8 GB do Docker, que é dividido com outros containers do dono. O Compose aplica os limites, para que o FlowBank nunca tome a memória deles.
 
 **Convivência com o que já roda na máquina.** O projeto do Compose se chama `flowbank`, com redes e volumes próprios. Nenhum banco ou broker publica porta, então as portas padrão de PostgreSQL, NATS, RabbitMQ, Redis e MongoDB não são disputadas. As quatro portas publicadas ficam na faixa 18000 e são configuráveis no `.env`. O FlowBank não usa, não para e não consulta containers de fora do projeto, e só o `gate` e a observabilidade [conseguiriam alcançá-los](servicos.md#saída-de-rede).
 
-**Uma imagem.** `flowbank` tem um binário por serviço (`core`, `provider`, `audit`, `risk` e `gate`) em alvos separados do mesmo `Dockerfile`: a imagem de cada serviço não contém o código dos outros. Roda sem root, com sistema de arquivos só de leitura e sem capacidades do Linux. Todos usam `restart: unless-stopped`. A do `nats` é a oficial com uma pasta `/data` em que qualquer usuário grava: a oficial não tem a pasta, e o Docker a criaria só para o root.
+**Uma imagem.** `flowbank` tem um binário por serviço (`core`, `provider`, `audit`, `risk` e `gate`) em alvos separados do mesmo `Dockerfile`: a imagem de cada serviço não contém o código dos outros. Roda sem root, com sistema de arquivos só de leitura e sem capacidades do Linux. Todos usam `restart: unless-stopped`, guardam até três arquivos de log de 10 MB e, menos a observabilidade, têm no máximo 256 processos. A do `nats` é a oficial com uma pasta `/data` em que qualquer usuário grava: a oficial não tem a pasta, e o Docker a criaria só para o root.
 
 **Volumes:** `core-data`, `audit-data`, `nats-data`, `provider-data`, `risk-data`.
 
@@ -47,7 +47,7 @@ Segredos são arquivos, descritos em [serviços](servicos.md#segredos). O resto 
 | Variável | Padrão | Uso |
 |---|---|---|
 | `APP_PORT`, `ADMIN_PORT`, `PROVIDER_PORT`, `GRAFANA_PORT` | 18080, 18081, 18090, 18300 | Portas publicadas |
-| `FLOWBANK_UID` | 1000 | Usuário e grupo de todos os containers, inclusive bancos e broker. `make secrets` grava o de quem o rodou. Os segredos têm modo 0600, e o Compose ignora `uid`, `gid` e `mode` pedidos para eles: só o dono dos arquivos os lê. Errado, no Linux os containers falham com `Permission denied`; no Docker Desktop do macOS não faz diferença |
+| `FLOWBANK_UID` | nenhum: obrigatória | Usuário e grupo de todos os containers, inclusive bancos e broker. `make secrets` grava o de quem o rodou. Os segredos têm modo 0600, e o Compose ignora `uid`, `gid` e `mode` pedidos para eles: só o dono dos arquivos os lê. Sem ela, o Compose recusa; vazia ou 0, `make secrets` recusa. De outro usuário, no Linux os containers falham com `Permission denied`; no Docker Desktop do macOS não faz diferença |
 | `COOKIE_SECURE` | `true` | `false` no Compose local |
 | `RETRY_BASE` | `2s` | Espera inicial. A dos eventos é lida pelo `nats-setup`, que a grava nos leitores; a dos webhooks, pelo `core-worker` e pelo `provider` |
 | `RECONCILE_INTERVAL`, `AUDIT_COMPARE_INTERVAL` | `5m` | Conferências |
@@ -131,6 +131,7 @@ Quando há mais de um, vale o de cima para baixo nesta ordem: 1, 2, 3, 0. Rotina
 | Mensagem morta | Ler `last_error`, corrigir a causa, `flowbank <serviço> replay <id>`, que anota `replayed_at` |
 | Evento não publicado há mais de 60 s | [Fila de eventos parada](#fila-de-eventos-parada) |
 | Nenhum dos três endereços abre | `docker compose logs gate` e `docker compose restart gate`. Se só um não abre, o problema é no serviço atrás dele |
+| Uma página espera sem responder, e as outras abrem | As 64 conexões daquela porta podem estar [ocupadas](servicos.md#quem-pode-travar-uma-página). `lsof -nP -iTCP:18080` mostra o programa; fechá-lo libera a página |
 | Divergência interna | Ler `reconciliation_findings` e achar a causa pelo `trace_id`. Saldo derivado errado: procedimento abaixo |
 | Divergência da auditoria | 1. Rodar `make verify` de novo; se virar 0 ou 3, era atraso. 2. Se continuar 1, guardar cópia dos dois bancos e rodar `audit show <id>` para cada achado. 3. Só então tratar como possível invasão. **Parar o `core-api` é decisão do dono, com os achados na mão**; nenhum alerta manda parar sozinho |
 | Atraso da auditoria | Conferir `core-worker`, `nats` e `audit`. Quando voltarem, some sozinho |

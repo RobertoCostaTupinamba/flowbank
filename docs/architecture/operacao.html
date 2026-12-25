@@ -102,9 +102,9 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
-<p><strong>A memória é uma estimativa.</strong> Medi PostgreSQL e NATS fora do Docker; os processos em Go são suposição, a confirmar na etapa 0. Com tudo ligado, o pior caso é 3,6 GB dos cerca de 8 GB do Docker, que é dividido com outros containers do dono. O Compose aplica os limites, para que o FlowBank nunca tome a memória deles.</p>
+<p><strong>A memória esperada é uma estimativa.</strong> Na etapa 0, os dez containers ocuparam 126 MB parados e 208 MB depois do <code>make smoke</code>, ainda sem login, cujo cálculo de senha ocupa mais. Com tudo ligado, o pior caso é 3,6 GB dos cerca de 8 GB do Docker, que é dividido com outros containers do dono. O Compose aplica os limites, para que o FlowBank nunca tome a memória deles.</p>
 <p><strong>Convivência com o que já roda na máquina.</strong> O projeto do Compose se chama <code>flowbank</code>, com redes e volumes próprios. Nenhum banco ou broker publica porta, então as portas padrão de PostgreSQL, NATS, RabbitMQ, Redis e MongoDB não são disputadas. As quatro portas publicadas ficam na faixa 18000 e são configuráveis no <code>.env</code>. O FlowBank não usa, não para e não consulta containers de fora do projeto, e só o <code>gate</code> e a observabilidade <a href="servicos.html#saída-de-rede">conseguiriam alcançá-los</a>.</p>
-<p><strong>Uma imagem.</strong> <code>flowbank</code> tem um binário por serviço (<code>core</code>, <code>provider</code>, <code>audit</code>, <code>risk</code> e <code>gate</code>) em alvos separados do mesmo <code>Dockerfile</code>: a imagem de cada serviço não contém o código dos outros. Roda sem root, com sistema de arquivos só de leitura e sem capacidades do Linux. Todos usam <code>restart: unless-stopped</code>. A do <code>nats</code> é a oficial com uma pasta <code>/data</code> em que qualquer usuário grava: a oficial não tem a pasta, e o Docker a criaria só para o root.</p>
+<p><strong>Uma imagem.</strong> <code>flowbank</code> tem um binário por serviço (<code>core</code>, <code>provider</code>, <code>audit</code>, <code>risk</code> e <code>gate</code>) em alvos separados do mesmo <code>Dockerfile</code>: a imagem de cada serviço não contém o código dos outros. Roda sem root, com sistema de arquivos só de leitura e sem capacidades do Linux. Todos usam <code>restart: unless-stopped</code>, guardam até três arquivos de log de 10 MB e, menos a observabilidade, têm no máximo 256 processos. A do <code>nats</code> é a oficial com uma pasta <code>/data</code> em que qualquer usuário grava: a oficial não tem a pasta, e o Docker a criaria só para o root.</p>
 <p><strong>Volumes:</strong> <code>core-data</code>, <code>audit-data</code>, <code>nats-data</code>, <code>provider-data</code>, <code>risk-data</code>.</p>
 <p><strong>Acesso.</strong> <code>http://flowbank.localhost:18080</code>, <code>http://admin.localhost:18081</code> e <code>http://provider.localhost:18090</code>. Nomes terminados em <code>.localhost</code> apontam para a própria máquina sem configuração. Para um banco: <code>docker compose exec postgres-core psql -U core_auditor flowbank</code>.</p>
 <p>Durante o desenvolvimento, o Vite roda fora do Docker em 5173 e 5174 e repassa <code>/v1</code>.</p>
@@ -133,8 +133,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><code>FLOWBANK_UID</code></td>
-<td>1000</td>
-<td>Usuário e grupo de todos os containers, inclusive bancos e broker. <code>make secrets</code> grava o de quem o rodou. Os segredos têm modo 0600, e o Compose ignora <code>uid</code>, <code>gid</code> e <code>mode</code> pedidos para eles: só o dono dos arquivos os lê. Errado, no Linux os containers falham com <code>Permission denied</code>; no Docker Desktop do macOS não faz diferença</td>
+<td>nenhum: obrigatória</td>
+<td>Usuário e grupo de todos os containers, inclusive bancos e broker. <code>make secrets</code> grava o de quem o rodou. Os segredos têm modo 0600, e o Compose ignora <code>uid</code>, <code>gid</code> e <code>mode</code> pedidos para eles: só o dono dos arquivos os lê. Sem ela, o Compose recusa; vazia ou 0, <code>make secrets</code> recusa. De outro usuário, no Linux os containers falham com <code>Permission denied</code>; no Docker Desktop do macOS não faz diferença</td>
 </tr>
 <tr>
 <td><code>COOKIE_SECURE</code></td>
@@ -376,6 +376,10 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>Nenhum dos três endereços abre</td>
 <td><code>docker compose logs gate</code> e <code>docker compose restart gate</code>. Se só um não abre, o problema é no serviço atrás dele</td>
+</tr>
+<tr>
+<td>Uma página espera sem responder, e as outras abrem</td>
+<td>As 64 conexões daquela porta podem estar <a href="servicos.html#quem-pode-travar-uma-página">ocupadas</a>. <code>lsof -nP -iTCP:18080</code> mostra o programa; fechá-lo libera a página</td>
 </tr>
 <tr>
 <td>Divergência interna</td>

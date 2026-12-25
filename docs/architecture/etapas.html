@@ -88,6 +88,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li>cada módulo com seu <code>handler.go</code> respondendo 501 e todas as rotas ligadas;</li>
 <li><strong>as assinaturas do <code>ledger</code> congeladas</strong>, com os testes delas escritos: <code>Lock</code>, <code>Transfer</code>, <code>CreditDeposit</code> e <code>Reverse</code>. Depósitos (B4) e estornos (B6) dependem delas, e B2 as implementa sem mudá-las;</li>
 <li>publicação de eventos e criação dos fluxos no NATS, e o laço que lê os dois retornos, com um ponto de encaixe para cada dono;</li>
+<li><strong>os laços do <code>core-worker</code></strong>: <code>deposits</code>, <code>notifications</code> e <code>identity</code> exportam <code>Loops(pool, js)</code>, ainda vazio, e <code>core/core.go</code> só os junta;</li>
+<li><strong>as <a href="#peças-comuns">peças comuns</a></strong>: limite de tentativas, leitura de uma transação e paginação;</li>
 <li><a href="#pontos-de-parada">pontos de parada</a> e <a href="#testkit"><code>testkit</code></a>;</li>
 <li>no frontend: as duas aplicações com telas vazias, cliente gerado, MSW para todas as rotas e <code>parseCents</code>/<code>formatCents</code> testados;</li>
 <li><code>compose.yaml</code> com redes, limites de memória e portas; <code>make check</code> com formatação, lint, testes, contrato em dia, vulnerabilidades e segredos.</li>
@@ -141,6 +143,51 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tbody></table>
 </div>
 <p>Um teste confere que as imagens normais não contêm o código de falha.</p>
+<h3 id="peças-comuns">Peças comuns</h3>
+<p>São usadas por mais de uma frente. Nascem prontas e testadas, não como esqueleto, antes de a etapa 1 abrir.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Peça</th>
+<th>Onde</th>
+<th>Quem usa</th>
+<th>Dono depois</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Limite de tentativas</td>
+<td>Pacote próprio dentro de <code>core/internal/identity</code></td>
+<td>B1, no login; B2, na consulta de destinatário; B5, na de cliente. Ninguém escreve direto em <code>auth_counters</code></td>
+<td>B1</td>
+</tr>
+<tr>
+<td>Leitura de uma transação</td>
+<td><code>core/internal/reporting/transactionview</code></td>
+<td>B2, na resposta da transferência; B3, nas consultas</td>
+<td>B3</td>
+</tr>
+<tr>
+<td>Paginação</td>
+<td><code>core/internal/web/page.go</code></td>
+<td>B3 e B4; na etapa 2, B5 e B6</td>
+<td>Ninguém a muda na etapa 1</td>
+</tr>
+</tbody></table>
+</div>
+<pre><code class="language-go">// transactionview: na ordem de ids; o que não existe ou viewer não pode ver fica de fora.
+func Load(ctx context.Context, q Querier, viewer uuid.UUID, ids ...uuid.UUID) ([]appapi.Transaction, error)
+
+// web: a consulta usa id &lt; before, ORDER BY id DESC, LIMIT size + 1.
+func Page(cursor *string, limit *int) (before uuid.UUID, size int, err error)
+func Cut[T any](rows []T, size int, id func(T) uuid.UUID) (items []T, next *string)
+</code></pre>
+<ul>
+<li><strong><code>Load</code> é o único lugar que decide</strong> quem vê uma transação, como cada lado aparece e o valor de <code>reversal_requestable</code>. <code>Querier</code> tem só <code>Query</code>: serve o conjunto de conexões ou a transação aberta.</li>
+<li><strong>B2 chama <code>Load</code> na mesma transação que grava</strong>, antes do <code>COMMIT</code>, e também quando a chave se repete. Se a leitura falhar, nada foi gravado.</li>
+<li><strong>B3 busca primeiro os ids da página</strong>, com os filtros, e depois chama <code>Load</code> uma vez para todos. Lista vazia em <code>GET /transactions/{id}</code> é 404.</li>
+<li><strong>O cursor é o <code>id</code> do último item.</strong> No extrato, é o id da <strong>transação</strong>, que aparece uma só vez por carteira. O número do lançamento é um contador do sistema inteiro e não sai da API.</li>
+<li>Cursor malformado dá 422. Um id que não é da lista não mostra nada de outra pessoa, porque a consulta continua filtrando por quem pede.</li>
+</ul>
 <h3 id="testkit">Testkit</h3>
 <ul>
 <li>PostgreSQL, NATS e SQLite reais, com os papéis e chaves de verdade.</li>
@@ -172,7 +219,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tbody><tr>
 <td><strong>B1</strong> Identidade</td>
 <td><code>core/internal/identity</code></td>
-<td>Cadastro, senha, segundo fator, sessões, tentativas, navegador conhecido; usada pelos dois processos web</td>
+<td>Cadastro, senha, segundo fator, sessões, tentativas, navegador conhecido; usada pelos dois processos web; o laço que apaga <code>sessions</code> e <code>auth_counters</code> vencidos</td>
 <td><code>testkit</code></td>
 </tr>
 <tr>
@@ -196,7 +243,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td><strong>P1</strong> Provedor</td>
 <td><code>provider/</code></td>
-<td>Contas fictícias, cobranças, página, webhooks</td>
+<td>Contas fictícias, cobranças, página, webhooks; filtrar o erro que <code>provider/internal/api/api.go</code> registra, como o core já faz, para que um valor recebido não vá para o log</td>
 <td>Receptor falso</td>
 </tr>
 <tr>
@@ -213,6 +260,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
+<p><strong>Ninguém edita <code>core/core.go</code>:</strong> B1 e B4 preenchem o <code>Loops</code> do próprio módulo.</p>
 <p><strong>Os testes de B1 incluem</strong>, além das linhas de contas e sessões do <a href="modelo-de-ameacas.html#contas-e-sessões">modelo de ameaças</a>:</p>
 <ul>
 <li><strong>Login que <a href="seguranca.html#login-que-cruza-com-uma-troca-de-credencial">cruza com uma troca</a>.</strong> O teste para o login entre a leitura da senha e a gravação da sessão. No meio: trocar a senha, encerrar as outras sessões, um administrador encerrar as sessões, dois apagarem o segundo fator, <code>admin reset</code> e <code>admin remove</code>. Depois, o mesmo com a sessão à espera do código. Cada caso nas duas ordens, conferindo resposta, sessões restantes, cookie e código não gasto.</li>
@@ -224,6 +272,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p><strong>Ordem de junção:</strong> B1, B2, B3, P1, B4, F1, F2. B2 é a frente crítica e merece o revisor mais atento.</p>
 <p><strong>Pronta quando</strong> dois clientes completam no navegador: cadastro, segundo fator, troca de aparelho, carteira, depósito pago na página do provedor, transferência acima e abaixo de R$ 1.000,00, limite atingido, aviso e extrato; e as <a href="regras-financeiras.html#as-regras">regras</a> 1 a 7, 11 e 13 passam, menos a parte da 7 que olha o diário da auditoria.</p>
 <h2 id="etapa-2-administração">Etapa 2. Administração</h2>
+<p><strong>Antes de abrir</strong>, uma pessoa só liga no <code>core-worker</code> os laços de <code>reversals</code>, <code>administration.OnAlert</code> e <code>reconciliation.OnCheckpoint</code>, ainda vazios. Depois disso, B5, B6 e B7 não editam <code>core/core.go</code>.</p>
 <div class="table"><table>
 <thead>
 <tr>
@@ -335,6 +384,10 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>50 usuários enviando da mesma carteira, com outros 10 usando as suas</td>
 <td>Sem meta para a carteira disputada. Para os outros 10, 95% em até 1 s</td>
+</tr>
+<tr>
+<td>Conexões abertas pela ferramenta de carga</td>
+<td>No máximo 60: o <a href="servicos.html#quem-pode-travar-uma-página"><code>gate</code></a> atende 64 por porta</td>
 </tr>
 <tr>
 <td>Atraso dos eventos durante os dois</td>

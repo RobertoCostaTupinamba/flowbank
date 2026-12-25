@@ -38,7 +38,7 @@ Mudar qualquer uma destas é barato e não altera a estrutura.
 |---|---|---|
 | Toda transação, concluída ou rejeitada; depósitos, estornos, atos de administrador com motivo | Banco do core **e** diário da auditoria | Sempre |
 | Entradas, falhas de login, trocas de senha e segundo fator, criação de carteira, consultas de administrador a clientes | Evento no core **e** diário da auditoria | Sempre |
-| Pedidos recusados antes de gravar, como formato inválido | Log do container | Até o container ser removido |
+| Pedidos recusados antes de gravar, como formato inválido | Log do container | Até 30 MB por container, ou até ele ser removido |
 | Caminho da requisição passo a passo e métricas | Observabilidade | Só do período em que ela esteve ligada |
 
 `docker compose down -v` apaga tudo, inclusive a auditoria.
@@ -57,6 +57,7 @@ Mudar qualquer uma destas é barato e não altera a estrutura.
 | Uma carteira muito movimentada | Suas operações formam fila e podem receber 503 | Repetir é seguro; os [limites de tempo](regras-financeiras.md#limites-de-tempo) contêm a espera |
 | Um só administrador disponível | Estornos altos, desbloqueios e aumentos de limite param | Criar três. É o preço da segunda pessoa |
 | O `gate` ou a observabilidade é invadido | Alcança a internet e as portas do computador, inclusive as dos bancos do dono | Aceito. São os únicos com [saída de rede](servicos.md#saída-de-rede), e a observabilidade é opcional |
+| Um programa neste computador ocupa as 64 conexões de uma porta | Aquela página trava para os outros enquanto durar | Aceito em [uso local](servicos.md#quem-pode-travar-uma-página). As outras portas continuam, e o dinheiro não é afetado |
 | Memória dividida com outros containers do dono | Disputa | Limites por container e medição na etapa 0 |
 | Diário e eventos crescem sem fim | Conferências mais lentas, disco | Aceitável por milhões de linhas. Depois, conferir por período |
 | Etapa 0 grande e feita por um só | Atrasa todas as frentes | É o preço de não haver arquivo disputado |

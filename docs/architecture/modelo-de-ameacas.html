@@ -614,6 +614,13 @@ pedido e valor`&quot;| worker
 <td>13.2.4</td>
 </tr>
 <tr>
+<td>Travar uma página ocupando as 64 conexões da porta</td>
+<td><strong>Risco aceito</strong> em uso local, <a href="servicos.html#quem-pode-travar-uma-página">explicado aqui</a>. O <code>gate</code> limita a memória e solta quem para</td>
+<td><code>gate</code></td>
+<td>600 conexões que não leem: o <code>gate</code> não cai e volta a atender. Com uma porta cheia, as outras respondem</td>
+<td>2.4.1</td>
+</tr>
+<tr>
 <td>Escutar a rede interna</td>
 <td>TLS em todas as conexões</td>
 <td>Todos</td>

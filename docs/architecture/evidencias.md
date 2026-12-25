@@ -249,6 +249,19 @@ Depois, o Compose da etapa 0 com as quatro redes isoladas e o `gate`:
 | 200 conexões paradas no `gate` | O site responde, e o `core-api` encerrou em 5 s a que foi acompanhada |
 | Observabilidade ligada | O painel abre, e o `risk` a alcança e continua sem internet |
 
+## Peças da etapa 1
+
+Protótipo em Go sobre o código da etapa 0, com PostgreSQL 18.7 e o papel `core_api`:
+
+| Cenário | Resultado |
+|---|---|
+| `reversal_requestable`, comparado com o banco aceitar ou recusar o pedido: depósito, 90 dias vencidos, recente, entre carteiras próprias, rejeitada, com pedido aberto, vencido e negado, vistos por quem enviou, quem recebeu e um terceiro | Igual em todos |
+| Transação rejeitada vista por quem receberia; qualquer uma vista por um terceiro | Fica de fora, como a que não existe |
+| `Load` dentro da transação que grava, antes do `COMMIT` | Devolve a transação nova |
+| Páginas do histórico, com uma transferência nova no meio, e do extrato | Nada se repete nem falta |
+| 200 mil transações: página de 20; `Load` de 100 | Lê 4 blocos; 3 ms |
+| `gate`, fora do Docker, com 64 conexões mudas em uma porta | A próxima esperou 19 s; a outra porta respondeu na hora |
+
 ## Memória e portas
 
 - Fora do Docker, parados: PostgreSQL 59 MB, NATS 27 MB. O resto da [tabela](operacao.md#containers) é estimativa.

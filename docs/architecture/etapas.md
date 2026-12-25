@@ -52,6 +52,8 @@ Entrega tudo que seria disputado por mais de um worker:
 - cada módulo com seu `handler.go` respondendo 501 e todas as rotas ligadas;
 - **as assinaturas do `ledger` congeladas**, com os testes delas escritos: `Lock`, `Transfer`, `CreditDeposit` e `Reverse`. Depósitos (B4) e estornos (B6) dependem delas, e B2 as implementa sem mudá-las;
 - publicação de eventos e criação dos fluxos no NATS, e o laço que lê os dois retornos, com um ponto de encaixe para cada dono;
+- **os laços do `core-worker`**: `deposits`, `notifications` e `identity` exportam `Loops(pool, js)`, ainda vazio, e `core/core.go` só os junta;
+- **as [peças comuns](#peças-comuns)**: limite de tentativas, leitura de uma transação e paginação;
 - [pontos de parada](#pontos-de-parada) e [`testkit`](#testkit);
 - no frontend: as duas aplicações com telas vazias, cliente gerado, MSW para todas as rotas e `parseCents`/`formatCents` testados;
 - `compose.yaml` com redes, limites de memória e portas; `make check` com formatação, lint, testes, contrato em dia, vulnerabilidades e segredos.
@@ -76,6 +78,31 @@ Entrega tudo que seria disputado por mais de um worker:
 
 Um teste confere que as imagens normais não contêm o código de falha.
 
+### Peças comuns
+
+São usadas por mais de uma frente. Nascem prontas e testadas, não como esqueleto, antes de a etapa 1 abrir.
+
+| Peça | Onde | Quem usa | Dono depois |
+|---|---|---|---|
+| Limite de tentativas | Pacote próprio dentro de `core/internal/identity` | B1, no login; B2, na consulta de destinatário; B5, na de cliente. Ninguém escreve direto em `auth_counters` | B1 |
+| Leitura de uma transação | `core/internal/reporting/transactionview` | B2, na resposta da transferência; B3, nas consultas | B3 |
+| Paginação | `core/internal/web/page.go` | B3 e B4; na etapa 2, B5 e B6 | Ninguém a muda na etapa 1 |
+
+```go
+// transactionview: na ordem de ids; o que não existe ou viewer não pode ver fica de fora.
+func Load(ctx context.Context, q Querier, viewer uuid.UUID, ids ...uuid.UUID) ([]appapi.Transaction, error)
+
+// web: a consulta usa id < before, ORDER BY id DESC, LIMIT size + 1.
+func Page(cursor *string, limit *int) (before uuid.UUID, size int, err error)
+func Cut[T any](rows []T, size int, id func(T) uuid.UUID) (items []T, next *string)
+```
+
+- **`Load` é o único lugar que decide** quem vê uma transação, como cada lado aparece e o valor de `reversal_requestable`. `Querier` tem só `Query`: serve o conjunto de conexões ou a transação aberta.
+- **B2 chama `Load` na mesma transação que grava**, antes do `COMMIT`, e também quando a chave se repete. Se a leitura falhar, nada foi gravado.
+- **B3 busca primeiro os ids da página**, com os filtros, e depois chama `Load` uma vez para todos. Lista vazia em `GET /transactions/{id}` é 404.
+- **O cursor é o `id` do último item.** No extrato, é o id da **transação**, que aparece uma só vez por carteira. O número do lançamento é um contador do sistema inteiro e não sai da API.
+- Cursor malformado dá 422. Um id que não é da lista não mostra nada de outra pessoa, porque a consulta continua filtrando por quem pede.
+
 ### Testkit
 
 - PostgreSQL, NATS e SQLite reais, com os papéis e chaves de verdade.
@@ -99,13 +126,15 @@ Cada frente é dona exclusiva dos seus diretórios.
 
 | Frente | Diretórios | Entrega | Testa sem as outras com |
 |---|---|---|---|
-| **B1** Identidade | `core/internal/identity` | Cadastro, senha, segundo fator, sessões, tentativas, navegador conhecido; usada pelos dois processos web | `testkit` |
+| **B1** Identidade | `core/internal/identity` | Cadastro, senha, segundo fator, sessões, tentativas, navegador conhecido; usada pelos dois processos web; o laço que apaga `sessions` e `auth_counters` vencidos | `testkit` |
 | **B2** Dinheiro | `core/internal/{ledger,payments}` | Carteiras, transferência, limite diário, idempotência; o crédito que B4 usa | `testkit` |
 | **B3** Consultas | `core/internal/reporting` | Histórico, extrato, dashboard | Registros do `testkit` |
 | **B4** Depósitos e avisos | `core/internal/{deposits,notifications}` | Cobrança, webhook, consulta, avisos | Provedor falso. **O crédito depende do `ledger` de B2:** até ele chegar, usa a assinatura congelada, com uma versão de teste |
-| **P1** Provedor | `provider/` | Contas fictícias, cobranças, página, webhooks | Receptor falso |
+| **P1** Provedor | `provider/` | Contas fictícias, cobranças, página, webhooks; filtrar o erro que `provider/internal/api/api.go` registra, como o core já faz, para que um valor recebido não vá para o log | Receptor falso |
 | **F1** Conta | `web/app/src/features/{auth,security,wallets,dashboard}` | Entrada, segundo fator, carteiras, dashboard | MSW |
 | **F2** Movimentação | `web/app/src/features/{deposits,transfers,transactions,statement,notifications}` | Depósito, transferência, histórico, extrato, avisos | MSW |
+
+**Ninguém edita `core/core.go`:** B1 e B4 preenchem o `Loops` do próprio módulo.
 
 **Os testes de B1 incluem**, além das linhas de contas e sessões do [modelo de ameaças](modelo-de-ameacas.md#contas-e-sessões):
 
@@ -120,6 +149,8 @@ Cada frente é dona exclusiva dos seus diretórios.
 **Pronta quando** dois clientes completam no navegador: cadastro, segundo fator, troca de aparelho, carteira, depósito pago na página do provedor, transferência acima e abaixo de R$ 1.000,00, limite atingido, aviso e extrato; e as [regras](regras-financeiras.md#as-regras) 1 a 7, 11 e 13 passam, menos a parte da 7 que olha o diário da auditoria.
 
 ## Etapa 2. Administração
+
+**Antes de abrir**, uma pessoa só liga no `core-worker` os laços de `reversals`, `administration.OnAlert` e `reconciliation.OnCheckpoint`, ainda vazios. Depois disso, B5, B6 e B7 não editam `core/core.go`.
 
 | Frente | Diretórios | Entrega |
 |---|---|---|
@@ -160,6 +191,7 @@ Aprovada pelo dono em 24/12/2026. Mede se o desenho se sustenta nesta máquina, 
 |---|---|
 | 50 usuários simultâneos por 5 minutos, cerca de 50 requisições por segundo, metade consultas e metade operações, entre 100 carteiras | 95% das respostas em até 500 ms; no máximo 0,1% de 503 |
 | 50 usuários enviando da mesma carteira, com outros 10 usando as suas | Sem meta para a carteira disputada. Para os outros 10, 95% em até 1 s |
+| Conexões abertas pela ferramenta de carga | No máximo 60: o [`gate`](servicos.md#quem-pode-travar-uma-página) atende 64 por porta |
 | Atraso dos eventos durante os dois | Diário em dia em até 30 s depois do fim |
 | Integridade, sempre | 100%: nenhum débito a mais ou a menos |
 

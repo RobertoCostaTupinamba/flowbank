@@ -763,6 +763,41 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
+<h2 id="peças-da-etapa-1">Peças da etapa 1</h2>
+<p>Protótipo em Go sobre o código da etapa 0, com PostgreSQL 18.7 e o papel <code>core_api</code>:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>reversal_requestable</code>, comparado com o banco aceitar ou recusar o pedido: depósito, 90 dias vencidos, recente, entre carteiras próprias, rejeitada, com pedido aberto, vencido e negado, vistos por quem enviou, quem recebeu e um terceiro</td>
+<td>Igual em todos</td>
+</tr>
+<tr>
+<td>Transação rejeitada vista por quem receberia; qualquer uma vista por um terceiro</td>
+<td>Fica de fora, como a que não existe</td>
+</tr>
+<tr>
+<td><code>Load</code> dentro da transação que grava, antes do <code>COMMIT</code></td>
+<td>Devolve a transação nova</td>
+</tr>
+<tr>
+<td>Páginas do histórico, com uma transferência nova no meio, e do extrato</td>
+<td>Nada se repete nem falta</td>
+</tr>
+<tr>
+<td>200 mil transações: página de 20; <code>Load</code> de 100</td>
+<td>Lê 4 blocos; 3 ms</td>
+</tr>
+<tr>
+<td><code>gate</code>, fora do Docker, com 64 conexões mudas em uma porta</td>
+<td>A próxima esperou 19 s; a outra porta respondeu na hora</td>
+</tr>
+</tbody></table>
+</div>
 <h2 id="memória-e-portas">Memória e portas</h2>
 <ul>
 <li>Fora do Docker, parados: PostgreSQL 59 MB, NATS 27 MB. O resto da <a href="operacao.html#containers">tabela</a> é estimativa.</li>

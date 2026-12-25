@@ -60,7 +60,7 @@ Os passos 1 a 9 são uma única transação do banco em `READ COMMITTED`.
 5. Se o destino é de outra pessoa, `lock_daily_transfers(usuario)` trava e devolve o uso de hoje e o limite.
 6. Carteira bloqueada, sem saldo ou acima do limite, nesta ordem: grava a transação `rejected` com o motivo, faz COMMIT e responde 422.
 7. Se a transferência leva o total do dia acima de R$ 1.000,00, confere o segundo fator e o código recente. Se faltar, `ROLLBACK` e 403: nada fica gravado. Fica por último para não pedir código a quem será recusado de qualquer modo.
-8. Grava a transação `completed` e os dois lançamentos. Os gatilhos atualizam saldos, somam o limite e gravam o evento.
+8. Grava a transação `completed` e os dois lançamentos. Os gatilhos atualizam saldos, somam o limite e gravam o evento. A resposta é [lida](etapas.md#peças-comuns) aqui: se a leitura falhar, nada foi gravado.
 9. `COMMIT`. O gatilho adiado confere a transação inteira.
 
 **Ordem das travas, para todo o código:** pedido ou chave; depois contas, em ordem de `id`; por último, a linha do limite diário. Como todos seguem a mesma ordem, ninguém espera em círculo.

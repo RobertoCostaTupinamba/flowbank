@@ -49,7 +49,13 @@ Um **serviço** tem dados próprios e pode ser publicado sozinho. Um **processo*
 
 `publish` é a única rede com saída. As outras quatro são internas e isoladas: quem está só nelas não alcança a internet, o computador, nem containers de outros projetos, e não resolve nomes de fora. O `gate` publica as três portas em 127.0.0.1 e repassa os bytes, sem ler, para `core-api`, `core-admin` e a página do `provider`. O motivo e as opções recusadas estão na [ADR 021](adr/021-saida-de-rede.md).
 
-**Risco aceito:** quem invadir o `gate` ou a observabilidade alcança a internet e as portas abertas no computador, inclusive as dos bancos que o dono usa em outros projetos. Lá, o que segura é a senha de cada um. O `gate` não tem segredo nem interpreta o que recebe. A observabilidade é um pacote grande de terceiros, roda como root e é alcançada por todos os processos: só fica ligada em desenvolvimento.
+**Risco aceito:** quem invadir o `gate` ou a observabilidade alcança a internet e as portas abertas no computador, inclusive as dos bancos que o dono usa em outros projetos. Lá, o que segura é a senha de cada um. O `gate` não tem segredo nem interpreta o que recebe. A observabilidade é um pacote grande de terceiros, roda como root e é alcançada por todos os processos: só fica ligada em desenvolvimento. Quem chega ao painel é só leitor (`Viewer`), porque quem edita consegue fazê-lo chamar endereços de outra rede. Os coletores atendem sem senha: um serviço invadido lê e falsifica métricas e logs, mas não o diário da auditoria.
+
+### Quem pode travar uma página
+
+O `gate` atende 64 conexões por porta, com memória limitada em cada uma, para que ninguém o derrube por falta de memória. A próxima espera vaga. Quem para de ler é solto em 15 s, quem não envia nada, em 20 s, e uma conexão ociosa depois de um pedido, em pouco mais de 1 minuto.
+
+**Risco aceito:** quem abre conexões sem parar ocupa as 64 e trava aquela página para os outros, enquanto quiser. As outras duas portas continuam, nada é lido nem alterado, e as operações em andamento terminam ou se desfazem inteiras. Só alcança a porta quem já está neste computador. Um limite por pessoa não resolveria: [atrás do Docker todos podem ter o mesmo endereço](seguranca.md#limite-de-tentativas). **Fora do uso local, isso deixa de ser aceitável**, e a entrada precisaria de um intermediário com limite por origem.
 
 ## O que cada um alcança se for invadido
 

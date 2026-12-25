@@ -185,7 +185,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li>Se o destino é de outra pessoa, <code>lock_daily_transfers(usuario)</code> trava e devolve o uso de hoje e o limite.</li>
 <li>Carteira bloqueada, sem saldo ou acima do limite, nesta ordem: grava a transação <code>rejected</code> com o motivo, faz COMMIT e responde 422.</li>
 <li>Se a transferência leva o total do dia acima de R$ 1.000,00, confere o segundo fator e o código recente. Se faltar, <code>ROLLBACK</code> e 403: nada fica gravado. Fica por último para não pedir código a quem será recusado de qualquer modo.</li>
-<li>Grava a transação <code>completed</code> e os dois lançamentos. Os gatilhos atualizam saldos, somam o limite e gravam o evento.</li>
+<li>Grava a transação <code>completed</code> e os dois lançamentos. Os gatilhos atualizam saldos, somam o limite e gravam o evento. A resposta é <a href="etapas.html#peças-comuns">lida</a> aqui: se a leitura falhar, nada foi gravado.</li>
 <li><code>COMMIT</code>. O gatilho adiado confere a transação inteira.</li>
 </ol>
 <p><strong>Ordem das travas, para todo o código:</strong> pedido ou chave; depois contas, em ordem de <code>id</code>; por último, a linha do limite diário. Como todos seguem a mesma ordem, ninguém espera em círculo.</p>
