@@ -342,12 +342,12 @@ func TestReporting(t *testing.T) {
 
 	// O painel conta pelo dia em que a transferência começou (business_day); o extrato, pelo dia em que foi gravada.
 	t.Run("start day and write day around the 30th day", func(t *testing.T) {
-		s := base.with(t)
 		zone, err := time.LoadLocation("America/Sao_Paulo")
 		if err != nil {
 			t.Fatal(err)
 		}
-		y, m, d := today(t, s.pg, zone)
+		y, m, d := today(t, base.pg, zone) // antes de with, que já credita hoje
+		s := base.with(t)
 		date := func(daysAgo int) time.Time { return time.Date(y, m, d-daysAgo, 0, 0, 0, 0, time.UTC) }
 		// Começa no dia anterior e é gravada um segundo depois da meia-noite de writtenAgo.
 		cross := func(writtenAgo int, cents int64) (id uuid.UUID) {
@@ -386,12 +386,12 @@ func TestReporting(t *testing.T) {
 	})
 
 	t.Run("dashboard", func(t *testing.T) {
-		s := base.with(t)
 		zone, err := time.LoadLocation("America/Sao_Paulo")
 		if err != nil {
 			t.Fatal(err)
 		}
-		y, m, d := today(t, s.pg, zone)
+		y, m, d := today(t, base.pg, zone) // antes de with, que já credita hoje
+		s := base.with(t)
 		at := func(daysAgo, hour, minute int, cents int64) {
 			coretest.At(t, s.pg, time.Date(y, m, d-daysAgo, hour, minute, 0, 0, zone), func() { s.send(t, s.a1, s.b, cents) })
 		}
