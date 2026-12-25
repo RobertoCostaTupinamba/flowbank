@@ -54,7 +54,7 @@ Supõe que o atacante controla o processo inteiro, com suas credenciais.
 | `core-admin` | Fingir ser dois administradores e aprovar estornos **pedidos por clientes**, bloquear, desbloquear e mudar limites; ler dados de clientes; encher a fila de eventos | Transferir, depositar, inventar pedido de estorno, ler a senha cifrada ou o segundo fator de clientes, trocar senha ou segundo fator de cliente sem deixar ato registrado | `audit`, que guarda cada ato; `risk`, pela quantidade |
 | `core-worker` | Creditar depósito **já pedido** por um cliente e não pago; atrasar tudo; publicar eventos falsos | Inventar pedido de depósito, mudar o valor dele, transferir, estornar, aprovar ou negar pedido | `audit`, que compara com o provedor e com o banco |
 | `provider` | Dizer que foi pago o que não foi | Creditar algo que ninguém pediu, outro valor, ou acima de R$ 10.000,00 por pessoa por dia | Ninguém por dados: ele é a origem do dinheiro. O teto limita o dano |
-| `audit` | Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante; ocupar as conexões do banco do core | Alterar o core; reescrever o passado sem contradizer as provas guardadas no core | `core`, que tem as provas; alerta de atraso |
+| `audit` | Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante; [impedir novas conexões](#quem-pode-atrasar-a-fila-de-eventos) ao banco do core | Alterar o core; reescrever o passado sem contradizer as provas guardadas no core | `core`, que tem as provas; alerta de atraso |
 | `risk` | Ler os eventos, sem nomes, e-mails nem textos; criar alertas falsos ou calar | Bloquear, mover dinheiro, publicar evento do core, apagar eventos | Administradores, ao tratar os alertas |
 | NATS | Atrasar, apagar ou forjar eventos | Alterar qualquer saldo | `audit`, por lacuna ou por diferença com o banco |
 
@@ -62,10 +62,12 @@ Os limites desta tabela são impostos pelo banco e pelo broker, não pelo códig
 
 ### Quem pode atrasar a fila de eventos
 
-Nenhum papel além do `core_worker` consegue **parar** o publicador: não alcança a [trava](modelo-de-dados.md#travas-nomeadas), e o banco recusa [o evento que não sairia](contratos-eventos.md#publicação). Restam dois modos de **atrasar**, que não foram fechados:
+Nenhum papel além do `core_worker` consegue **parar** o publicador: não alcança a [trava](modelo-de-dados.md#travas-nomeadas), e o banco recusa [o evento que não sairia](contratos-eventos.md#publicação). Restam dois modos de **atrasar**, aceitos como risco:
 
 - **Encher a fila.** `core_api` e `core_admin` podem gravar eventos de acesso válidos, dezenas de milhares por segundo. Saem cerca de 900 por segundo, então um minuto disso esconde por mais de uma hora o que vier depois. Nada se perde: tudo chega à auditoria, atrasado.
-- **Ocupar as conexões.** Qualquer papel do banco do core, até o `core_auditor`, pode abrir todas as conexões livres (foram 95). Quem já está conectado continua; quem precisar entrar, não consegue. Atinge o core inteiro, não só a fila.
+- **Ocupar as conexões sem entrar.** Cada papel tem um [limite de conexões](operacao.md#conexões-com-o-banco-do-core), então quem usa a própria senha não toma o lugar dos outros. Mas o PostgreSQL só confere o limite depois da senha. Quem alcança o banco pela rede (`core-api`, `core-admin`, `core-worker` e `audit`) pode abrir 100 conexões e parar no pedido de senha. Elas bloqueiam todos, inclusive o superusuário, por 60 segundos, e basta reabri-las. Quem já está conectado continua; quem precisar entrar, não consegue. Atinge o core inteiro, não só a fila.
+
+O segundo não lê nem altera nada, e [parar o processo suspeito](operacao.md#conexões-esgotadas) resolve na hora. Diminuir o prazo da senha não adianta, porque basta reabrir. Fechar de verdade pede um intermediário na frente do banco, com limite por origem: é uma peça a mais para um ataque que já exige um processo invadido.
 
 Nos dois casos, o evento parado há mais de 60 segundos dispara o [alerta](operacao.md#o-que-se-observa), que também dispara se o `core-admin` não conseguir medir, e `make verify` acusa.
 

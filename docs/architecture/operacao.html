@@ -197,8 +197,46 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tbody></table>
 </div>
 <p>Os tempos acima existem para que os testes usem milissegundos, e os endereços, para que usem portas livres. Regras de negócio do FlowBank (limites, prazos, valores que pedem código ou segunda pessoa) <strong>não</strong> são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do <code>risk</code>.</p>
-<p>Conexões por processo: 20 no <code>core-api</code>, 10 no <code>core-admin</code>, 8 no <code>core-worker</code>, 5 no <code>audit</code>. Quem não consegue uma em 2 s recebe 503. <code>/readyz</code> usa uma conexão própria, com limite de 1 s. Os <a href="regras-financeiras.html#limites-de-tempo">limites de tempo</a> são fixados pelo programa ao abrir cada conexão.</p>
+<p>Conexões por processo: 20 no <code>core-api</code>, 10 no <code>core-admin</code>, 8 no <code>core-worker</code>, 5 no <code>audit</code> (3 no banco dele e 2 no do core). Quem não consegue uma em 2 s recebe 503. <code>/readyz</code> usa uma conexão própria, com limite de 1 s. Os <a href="regras-financeiras.html#limites-de-tempo">limites de tempo</a> são fixados pelo programa ao abrir cada conexão.</p>
 <p><strong>Papel do banco.</strong> Antes de atender, cada processo confere <code>current_user</code>. Se não for o seu, registra o motivo e termina com erro.</p>
+<h3 id="conexões-com-o-banco-do-core">Conexões com o banco do core</h3>
+<p>O PostgreSQL aceita 100, e 3 são só do superusuário. O <code>init.sh</code> dá um limite a cada papel, para que um não tome o lugar dos outros:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Papel</th>
+<th>Limite</th>
+<th>Conta</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core_api</code></td>
+<td>42</td>
+<td>2 cópias × (20 + 1 do <code>/readyz</code>)</td>
+</tr>
+<tr>
+<td><code>core_admin</code></td>
+<td>22</td>
+<td>2 cópias × (10 + 1)</td>
+</tr>
+<tr>
+<td><code>core_worker</code></td>
+<td>20</td>
+<td>2 cópias × (8 + 1), e 2 para comandos de terminal</td>
+</tr>
+<tr>
+<td><code>core_auditor</code></td>
+<td>8</td>
+<td>2 cópias × 2, e 4 para comandos e <code>psql</code></td>
+</tr>
+<tr>
+<td><code>core_owner</code></td>
+<td>As 5 que sobram</td>
+<td>Migração ou <code>admin create</code>, 2; cópia e <code>psql</code></td>
+</tr>
+</tbody></table>
+</div>
+<p>Quem mudar o conjunto de um processo, ou quiser uma terceira cópia, refaz a conta: a soma não passa de 92.</p>
 <h2 id="o-que-se-observa">O que se observa</h2>
 <ul>
 <li><strong>Traces:</strong> cada requisição HTTP, consulta SQL, publicação e consumo. O <code>trace_id</code> fica na transação, no evento, no erro devolvido e no log, e atravessa os serviços: um só trace vai da transferência ao aviso, à auditoria e ao alerta.</li>
@@ -361,7 +399,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Muitos 503</td>
-<td>Conferir <code>/readyz</code> e as travas em <code>pg_stat_activity</code></td>
+<td>Conferir <code>/readyz</code> e as travas em <code>pg_stat_activity</code>. Se nem o <code>psql</code> entra, <a href="#conexões-esgotadas">conexões esgotadas</a></td>
 </tr>
 </tbody></table>
 </div>
@@ -420,6 +458,39 @@ SELECT id, seq, type, data-&gt;&gt;&#39;process&#39; AS processo, octet_length(d
 <li>Em <code>deploy/nats/nats.conf</code>, subir <code>max_payload</code> acima do tamanho do evento, com folga, e rodar <code>docker compose restart nats</code>. O evento sai em segundos, e os outros atrás dele.</li>
 <li>Voltar <code>max_payload</code> a <code>1048576</code> e reiniciar o <code>nats</code> de novo.</li>
 <li>Rodar <code>make verify</code> e investigar o processo que aparece na coluna <code>processo</code>.</li>
+</ol>
+<h3 id="conexões-esgotadas">Conexões esgotadas</h3>
+<p>O log do <code>postgres-core</code> diz qual é o caso:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Mensagem</th>
+<th>Causa</th>
+<th>O que fazer</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>too many connections for role &quot;…&quot;</code></td>
+<td>Só esse papel chegou ao limite: conexão que vaza, cópia a mais ou invasão</td>
+<td>Reiniciar o processo dele e procurar a causa. Os outros não são afetados</td>
+</tr>
+<tr>
+<td><code>sorry, too many clients already</code></td>
+<td>Alguém ocupa o banco sem entrar. <a href="servicos.html#quem-pode-atrasar-a-fila-de-eventos">Risco aceito</a></td>
+<td>Seguir os passos abaixo</td>
+</tr>
+</tbody></table>
+</div>
+<p>Nem o superusuário consegue entrar, então a origem se vê pelos processos do container:</p>
+<pre><code class="language-bash">docker compose exec postgres-core bash -c &quot;cat /proc/[0-9]*/cmdline | tr &#39;\0&#39; &#39;\n&#39; |
+  grep -oP &#39;[0-9.]+(?=\([0-9]+\) authentication)&#39; | sort | uniq -c&quot;
+docker compose exec postgres-core getent hosts &lt;endereço&gt;
+</code></pre>
+<ol>
+<li>O primeiro comando conta, por endereço, as conexões paradas no pedido de senha. O normal é nenhuma ou poucas.</li>
+<li>O segundo diz de que container é o endereço.</li>
+<li>Guardar o log dele e pará-lo: <code>docker compose logs &lt;serviço&gt; &gt; suspeito.log</code> e <code>docker compose stop &lt;serviço&gt;</code>. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.</li>
+<li>Tratar como invasão: não religar antes de achar a causa, <a href="#trocar-um-segredo">trocar os segredos</a> dele e rodar <code>make verify</code>.</li>
 </ol>
 <h3 id="trocar-um-segredo">Trocar um segredo</h3>
 <div class="table"><table>

@@ -117,7 +117,11 @@ Com o esquema novo:
 | Numerar 500 eventos com 6 milhões na fila | 6 ms; sem o índice novo, 1,6 s. Logo depois de uma rajada, até o banco atualizar as estatísticas, ainda pode levar 1 s |
 | Evento de 1,1 MB com a regra tirada pelo dono, seguindo [o procedimento](operacao.md#fila-de-eventos-parada) | Saiu 2 segundos depois de reiniciar o broker; nenhuma lacuna |
 | Migração sem devolver as travas a `core_owner` | Falha: a ferramenta de migração usa uma |
-| `core_auditor` abrindo conexões | Abriu 95, e o `core_worker` não conseguiu mais entrar. **Não foi fechado** |
+| `core_auditor` abrindo conexões, antes do limite por papel | Abriu 95, e o `core_worker` não conseguiu mais entrar |
+| Com o limite, os quatro papéis no máximo | `core_owner` ainda abre 5 e o superusuário, 3. Nem o papel nem `core_owner` conseguem aumentar o limite |
+| Duas cópias do `core-admin` com tudo ocupado | Limite 20: `/readyz` responde 503 nas duas. Limite 22: 200 |
+| 100 conexões paradas no pedido de senha, sem credencial | Ninguém entra por 59 s, nem o superusuário. **Risco aceito** |
+| [Procedimento](operacao.md#conexões-esgotadas) nesse caso | Mostra o container de origem. Pará-lo libera o banco em menos de 1 s |
 | Mensagem reprocessada que morre de novo, com `core_worker` | Volta a ficar em aberto, com a causa nova. Conteúdo e data não podem ser alterados |
 | Cobrança recusada ou vencida com data de pagamento; paga sem ela; devolvida com outra | O banco do provedor recusa |
 | Testes da etapa 0: migrações, publicador, leitores, papéis, `ledger` e `testkit` | Passam, com dois ajustes: um teste e uma função de apoio usavam travas que agora são negadas |

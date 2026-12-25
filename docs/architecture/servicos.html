@@ -194,7 +194,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><code>audit</code></td>
-<td>Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante; ocupar as conexões do banco do core</td>
+<td>Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante; <a href="#quem-pode-atrasar-a-fila-de-eventos">impedir novas conexões</a> ao banco do core</td>
 <td>Alterar o core; reescrever o passado sem contradizer as provas guardadas no core</td>
 <td><code>core</code>, que tem as provas; alerta de atraso</td>
 </tr>
@@ -214,11 +214,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </div>
 <p>Os limites desta tabela são impostos pelo banco e pelo broker, não pelo código de cada serviço, e foram testados com a credencial de cada processo.</p>
 <h3 id="quem-pode-atrasar-a-fila-de-eventos">Quem pode atrasar a fila de eventos</h3>
-<p>Nenhum papel além do <code>core_worker</code> consegue <strong>parar</strong> o publicador: não alcança a <a href="modelo-de-dados.html#travas-nomeadas">trava</a>, e o banco recusa <a href="contratos-eventos.html#publicação">o evento que não sairia</a>. Restam dois modos de <strong>atrasar</strong>, que não foram fechados:</p>
+<p>Nenhum papel além do <code>core_worker</code> consegue <strong>parar</strong> o publicador: não alcança a <a href="modelo-de-dados.html#travas-nomeadas">trava</a>, e o banco recusa <a href="contratos-eventos.html#publicação">o evento que não sairia</a>. Restam dois modos de <strong>atrasar</strong>, aceitos como risco:</p>
 <ul>
 <li><strong>Encher a fila.</strong> <code>core_api</code> e <code>core_admin</code> podem gravar eventos de acesso válidos, dezenas de milhares por segundo. Saem cerca de 900 por segundo, então um minuto disso esconde por mais de uma hora o que vier depois. Nada se perde: tudo chega à auditoria, atrasado.</li>
-<li><strong>Ocupar as conexões.</strong> Qualquer papel do banco do core, até o <code>core_auditor</code>, pode abrir todas as conexões livres (foram 95). Quem já está conectado continua; quem precisar entrar, não consegue. Atinge o core inteiro, não só a fila.</li>
+<li><strong>Ocupar as conexões sem entrar.</strong> Cada papel tem um <a href="operacao.html#conexões-com-o-banco-do-core">limite de conexões</a>, então quem usa a própria senha não toma o lugar dos outros. Mas o PostgreSQL só confere o limite depois da senha. Quem alcança o banco pela rede (<code>core-api</code>, <code>core-admin</code>, <code>core-worker</code> e <code>audit</code>) pode abrir 100 conexões e parar no pedido de senha. Elas bloqueiam todos, inclusive o superusuário, por 60 segundos, e basta reabri-las. Quem já está conectado continua; quem precisar entrar, não consegue. Atinge o core inteiro, não só a fila.</li>
 </ul>
+<p>O segundo não lê nem altera nada, e <a href="operacao.html#conexões-esgotadas">parar o processo suspeito</a> resolve na hora. Diminuir o prazo da senha não adianta, porque basta reabrir. Fechar de verdade pede um intermediário na frente do banco, com limite por origem: é uma peça a mais para um ataque que já exige um processo invadido.</p>
 <p>Nos dois casos, o evento parado há mais de 60 segundos dispara o <a href="operacao.html#o-que-se-observa">alerta</a>, que também dispara se o <code>core-admin</code> não conseguir medir, e <code>make verify</code> acusa.</p>
 <h2 id="segredos">Segredos</h2>
 <p>Arquivos em <code>secrets/</code>, fora do git, criados por <code>make secrets</code> com valores aleatórios novos em cada máquina. O Compose monta cada um em <code>/run/secrets/</code> <strong>só no container que precisa</strong>. Nenhum segredo vai em variável de ambiente, imagem ou log.</p>
