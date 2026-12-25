@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,7 +24,13 @@ import (
 	"flowbank/pkg/platform/telemetry"
 )
 
-// Handler trata os eventos de um leitor. O ctx dos dois métodos continua o trace do evento.
+const (
+	handleTimeout = 8 * time.Second // o de uma operação, como em db.InTx
+	maxLastErrs   = 100             // mais que as 64 entregas que um leitor tem ao mesmo tempo
+)
+
+// Handler trata os eventos de um leitor. O ctx dos dois métodos continua o trace do evento e termina em 8 s:
+// quem não volta até lá falhou, e o evento é entregue de novo, talvez a outra réplica.
 type Handler interface {
 	// Handle grava o efeito e a marca do evento na mesma transação. O mesmo evento pode chegar mais de uma vez:
 	// quem o reconhece, pelo id, é Handle. Um erro faz o evento voltar depois da espera.
@@ -97,21 +105,25 @@ func (r *reading) receive(ctx context.Context, msg jetstream.Msg, beat time.Dura
 
 	position, failed := meta.Sequence.Stream, meta.NumDelivered > maxFailures
 	id := event.ID.String()
-	stop := keepAlive(msg, beat)
+	if problem != "" {
+		id = fmt.Sprintf("stream:%d", position)
+	}
+	limited, cancel := context.WithTimeout(ctx, handleTimeout)
+	defer cancel()
+	go r.keepAlive(limited, msg, id, beat)
 	switch {
 	case problem != "":
-		id = fmt.Sprintf("stream:%d", position)
-		err = r.bury(ctx, id, msg.Data(), problem)
+		err = r.bury(limited, id, msg.Data(), problem)
 	case failed:
 		reason, known := r.lastErrs[position]
 		if !known { // falhou em outro processo, ou derrubou este
 			reason = fmt.Sprintf("%d entregas sem confirmação: o processo caiu ou o erro está no log de outro", maxFailures)
 		}
-		err = r.bury(ctx, id, msg.Data(), reason)
+		err = r.bury(limited, id, msg.Data(), reason)
 	default:
-		err = r.handle(ctx, event)
+		err = r.handle(limited, event)
 	}
-	stop()
+	cancel()
 
 	if err == nil {
 		delete(r.lastErrs, position)
@@ -121,13 +133,24 @@ func (r *reading) receive(ctx context.Context, msg jetstream.Msg, beat time.Dura
 		return msg.Nak()
 	}
 	reason := safeText(err)
-	r.lastErrs[position] = reason
+	if problem == "" && !failed { // ao falhar em guardar, o motivo a guardar continua o do evento
+		r.remember(position, reason)
+	}
 	span.SetStatus(codes.Error, reason)
 	slog.WarnContext(ctx, "evento não tratado", "reader", r.reader, "event_id", id, "type", msg.Subject(), "delivery", meta.NumDelivered, "error", reason)
 	if meta.NumDelivered == maxFailures { // a próxima entrega só o guarda: não há por que esperar
 		return msg.Nak()
 	}
 	return nil // sem confirmação, o broker entrega de novo depois da espera
+}
+
+// remember guarda o erro da última entrega. Se a outra réplica concluir o evento, ninguém o apaga aqui: por isso o
+// limite, que tira o mais antigo.
+func (r *reading) remember(position uint64, reason string) {
+	r.lastErrs[position] = reason
+	if len(r.lastErrs) > maxLastErrs {
+		delete(r.lastErrs, slices.Min(slices.Collect(maps.Keys(r.lastErrs))))
+	}
 }
 
 func (r *reading) handle(ctx context.Context, e messages.Event) error {
@@ -161,28 +184,29 @@ func parse(msg jetstream.Msg) (e messages.Event, problem string) {
 	return e, ""
 }
 
-// keepAlive avisa o broker de que o evento ainda está sendo tratado, para a entrega não vencer no meio.
-func keepAlive(msg jetstream.Msg, every time.Duration) (stop func()) {
-	done := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(every)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				_ = msg.InProgress() // sem broker, a entrega vence e o evento volta
-			case <-done:
-				return
+// keepAlive avisa o broker de que o evento ainda está sendo tratado, para a entrega não vencer no meio. Para quando
+// ctx termina: se foi pelo prazo, a entrega vence, mesmo que o tratamento nunca volte.
+func (r *reading) keepAlive(ctx context.Context, msg jetstream.Msg, id string, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			_ = msg.InProgress() // sem broker, a entrega vence e o evento volta
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				slog.WarnContext(ctx, "o tratamento passou do prazo; o evento vai voltar", "reader", r.reader, "event_id", id)
 			}
+			return
 		}
-	}()
-	return func() { close(done) }
+	}
 }
 
 // safeText tira o texto dos erros que repetem o valor de um parâmetro, que pode ser dado de uma pessoa: a classe
 // 22 do PostgreSQL e o que o pgx não consegue codificar. Procura no texto porque db.InTx nem sempre guarda a causa.
+// Troca também o que uma coluna text não aceita, que impediria de guardar a mensagem morta.
 func safeText(err error) string {
-	text := err.Error()
+	text := strings.ReplaceAll(strings.ToValidUTF8(err.Error(), "\uFFFD"), "\x00", "\uFFFD")
 	if _, after, found := strings.Cut(text, "(SQLSTATE 22"); found && len(after) >= 3 {
 		return "o banco recusou um valor (SQLSTATE 22" + after[:3] + ")"
 	}

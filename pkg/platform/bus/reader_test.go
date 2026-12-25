@@ -199,6 +199,11 @@ func TestRead(t *testing.T) {
 		t.Run("feedback", func(t *testing.T) { t.Parallel(); testFeedback(t, worker, risk) })
 	})
 
+	t.Run("deadlines", func(t *testing.T) {
+		t.Run("handling that does not end", func(t *testing.T) { t.Parallel(); testDeadline(t, worker, log) })
+		t.Run("connection that went silent", func(t *testing.T) { t.Parallel(); testMuted(t, server, worker) })
+	})
+
 	t.Run("broker or reader gone for a while", func(t *testing.T) {
 		r := &recorder{}
 		read(t, risk, "CORE", "risk", r)
@@ -232,17 +237,25 @@ func testWaits(t *testing.T, worker, risk jetstream.JetStream) {
 	sendRaw(t, worker, "core.x", raw)
 	bad, badRaw := send(t, worker, "core.x")
 	good, _ := send(t, worker, "core.x")
-	r := &recorder{handle: map[string]func(int) error{bad: func(n int) error { return fmt.Errorf("failure %d", n) }}}
+	r := &recorder{
+		handle: map[string]func(int) error{bad: func(n int) error { return fmt.Errorf("failure %d", n) }},
+		bury: func(n int) error { // a décima entrega também só pode ir para Dead
+			if n == 1 {
+				return errors.New("no database")
+			}
+			return nil
+		},
+	}
 	read(t, risk, "CORE", "risk", r)
 
-	eventually(t, 30*time.Second, "dead", func() bool { _, dead := r.calls(bad); return len(dead) > 0 })
+	eventually(t, 30*time.Second, "dead", func() bool { _, dead := r.calls(bad); return len(dead) > 1 })
 	settled(t, risk, "CORE", "risk")
 	if handled, dead := r.calls(repeated); len(handled) != 2 || len(dead) != 0 {
 		t.Errorf("the repeated event was handled %d times and buried %d; want 2 and 0", len(handled), len(dead))
 	}
 	handled, dead := r.calls(bad)
-	if len(handled) != 8 || len(dead) != 1 {
-		t.Fatalf("handled %d times and buried %d; want 8 and 1", len(handled), len(dead))
+	if len(handled) != 8 || len(dead) != 2 {
+		t.Fatalf("handled %d times and buried %d; want 8 and 2, the first without success", len(handled), len(dead))
 	}
 	for i := 1; i < 8; i++ {
 		want := base << (i - 1)
@@ -253,8 +266,10 @@ func testWaits(t *testing.T, worker, risk jetstream.JetStream) {
 	if wait := dead[0].at.Sub(handled[7].at); wait > time.Second {
 		t.Errorf("buried %v after the eighth failure, want at once", wait)
 	}
-	if dead[0].lastErr != "failure 8" || !bytes.Equal(dead[0].raw, badRaw) {
-		t.Errorf("buried with %q and %s", dead[0].lastErr, dead[0].raw)
+	for _, d := range dead {
+		if d.lastErr != "failure 8" || !bytes.Equal(d.raw, badRaw) {
+			t.Errorf("buried with %q and %s", d.lastErr, d.raw)
+		}
 	}
 	if !bytes.Equal(handled[0].raw, badRaw) {
 		t.Errorf("Raw = %s, want the received text", handled[0].raw)
@@ -264,6 +279,111 @@ func testWaits(t *testing.T, worker, risk jetstream.JetStream) {
 	}
 	if others, _ := r.calls(good); len(others) != 1 || others[0].at.After(handled[2].at) {
 		t.Errorf("the next event waited for the bad one: %+v", others)
+	}
+}
+
+// blocker conta as entregas e deixa cada evento decidir com o ctx na mão.
+type blocker struct {
+	mu     sync.Mutex
+	times  map[string]int
+	handle map[string]func(ctx context.Context, n int) error
+	dead   func(ctx context.Context)
+}
+
+func (b *blocker) Handle(ctx context.Context, e messages.Event) error {
+	id := e.ID.String()
+	b.mu.Lock()
+	b.times[id]++
+	n, answer := b.times[id], b.handle[id]
+	b.mu.Unlock()
+	if answer == nil {
+		return nil
+	}
+	return answer(ctx, n)
+}
+
+func (b *blocker) Dead(ctx context.Context, _ string, _ []byte, _ string) error {
+	b.dead(ctx)
+	return nil
+}
+
+func (b *blocker) handled(id string) int { b.mu.Lock(); defer b.mu.Unlock(); return b.times[id] }
+
+func testDeadline(t *testing.T, worker jetstream.JetStream, log *safeBuffer) {
+	const limit = 8 * time.Second
+	stuck, _ := send(t, worker, "core.x")
+	slow, _ := send(t, worker, "core.x")
+	sendRaw(t, worker, "core.x", []byte("unreadable"))
+	release, buried := make(chan struct{}), make(chan time.Duration, 1)
+	b := &blocker{times: map[string]int{}, handle: map[string]func(context.Context, int) error{
+		stuck: func(_ context.Context, n int) error { // nem olha o ctx
+			if n == 1 {
+				<-release
+			}
+			return nil
+		},
+		slow: func(ctx context.Context, n int) error {
+			if n > 1 {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-release:
+				return errors.New("the ctx did not end")
+			}
+		},
+	}, dead: func(ctx context.Context) {
+		end, _ := ctx.Deadline()
+		select {
+		case buried <- time.Until(end):
+		default:
+		}
+	}}
+	begin := time.Now()
+	read(t, worker, "CORE", "notifications", b)
+	read(t, worker, "CORE", "notifications", b) // a outra réplica
+	t.Cleanup(func() { close(release) })        // antes do fim dos dois, que esperam o tratamento
+
+	eventually(t, 5*time.Second, "both held", func() bool { return b.handled(stuck) == 1 && b.handled(slow) == 1 })
+	eventually(t, 2*limit, "both again", func() bool { return b.handled(stuck) == 2 && b.handled(slow) == 2 })
+	if got := time.Since(begin); got < limit {
+		t.Errorf("came back after %v, before the deadline", got)
+	}
+	if left := <-buried; left <= 0 || left > limit {
+		t.Errorf("Dead has %v, want up to %v", left, limit)
+	}
+	if !strings.Contains(log.String(), stuck) {
+		t.Error("nothing in the log about the handling that does not end")
+	}
+}
+
+func testMuted(t *testing.T, server *natstest.Server, worker jetstream.JetStream) {
+	audit := connect(t, "audit")
+	r := &recorder{}
+	read(t, audit, "CORE", "audit", r)
+	handled := func(id string) func() bool { return func() bool { h, _ := r.calls(id); return len(h) > 0 } }
+	before, _ := send(t, worker, "core.x")
+	eventually(t, 10*time.Second, "event before", handled(before))
+	server.Mute(t, audit.Conn().LocalAddr())
+	after, _ := send(t, worker, "core.x")
+	eventually(t, 50*time.Second, "event after the connection went silent", handled(after))
+}
+
+func TestSafeText(t *testing.T) {
+	if got := safeText(errors.New("bad \xff and \x00, ç")); got != "bad \uFFFD and \uFFFD, ç" {
+		t.Errorf("%q does not fit in a text column", got)
+	}
+}
+
+// Com duas réplicas, um evento que falhou aqui pode ser concluído na outra, e a entrada dele nunca seria apagada.
+func TestLastErrsAreBounded(t *testing.T) {
+	r := &reading{lastErrs: map[uint64]string{}}
+	for position := range uint64(10_000) {
+		r.remember(position, "failure")
+	}
+	if n := len(r.lastErrs); n < 64 || n > 200 || r.lastErrs[9_999] == "" || r.lastErrs[9_999-63] == "" {
+		t.Errorf("%d kept; want the last 64 deliveries at least, and few more", n)
 	}
 }
 
