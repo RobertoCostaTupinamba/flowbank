@@ -325,6 +325,51 @@ func TestReporting(t *testing.T) {
 		}
 	})
 
+	// O painel conta pelo dia em que a transferência começou (business_day); o extrato, pelo dia em que foi gravada.
+	t.Run("start day and write day around the 30th day", func(t *testing.T) {
+		s := base.with(t)
+		zone, err := time.LoadLocation("America/Sao_Paulo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		y, m, d := time.Now().In(zone).Date()
+		date := func(daysAgo int) time.Time { return time.Date(y, m, d-daysAgo, 0, 0, 0, 0, time.UTC) }
+		// Começa no dia anterior e é gravada um segundo depois da meia-noite de writtenAgo.
+		cross := func(writtenAgo int, cents int64) (id uuid.UUID) {
+			coretest.At(t, s.pg, time.Date(y, m, d-writtenAgo, 0, 0, 1, 0, zone), func() {
+				if err := pgx.BeginFunc(t.Context(), s.pg.Owner, func(tx pgx.Tx) error {
+					if err := tx.QueryRow(t.Context(), `
+						INSERT INTO transactions (type, status, source_account_id, destination_account_id, amount_cents, initiated_by,
+						                          idempotency_key, request_hash, trace_id, business_day)
+						VALUES ('transfer', 'completed', $1, $2, $3, $4, gen_random_uuid(), sha256(''), $5, $6) RETURNING id`,
+						s.a1, s.b, cents, s.ana.ID, traceID, date(writtenAgo+1)).Scan(&id); err != nil {
+						return err
+					}
+					_, err := tx.Exec(t.Context(), `INSERT INTO ledger_entries (transaction_id, account_id, amount_cents)
+						VALUES ($1, $2, -$4::bigint), ($1, $3, $4)`, id, s.a1, s.b, cents)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			})
+			return id
+		}
+		before := cross(29, 7)  // começou em D−30
+		inside := cross(28, 11) // começou em D−29, o primeiro dia do painel
+
+		got := s.dashboard(t, s.ana)
+		if got.OutCents != 11 || got.Days[0].OutCents != 11 || got.Days[1].OutCents != 0 || !got.Days[0].Date.Equal(date(29)) {
+			t.Errorf("dashboard: out %d, first days %+v", got.OutCents, got.Days[:2])
+		}
+		for daysAgo, want := range map[int]uuid.UUID{29: before, 28: inside} {
+			day := &openapi_types.Date{Time: date(daysAgo)}
+			res := s.statement(t, s.ana, s.a1, appapi.GetStatementParams{From: day, To: day, Limit: new(1)})
+			if len(res.Items) != 1 || res.Items[0].TransactionId != want || res.NextCursor != nil {
+				t.Errorf("statement %d days ago: %+v, want %v", daysAgo, res.Items, want)
+			}
+		}
+	})
+
 	t.Run("dashboard", func(t *testing.T) {
 		s := base.with(t)
 		zone, err := time.LoadLocation("America/Sao_Paulo")
