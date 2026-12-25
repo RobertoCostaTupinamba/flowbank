@@ -62,16 +62,15 @@ type world struct {
 	ca            []byte
 }
 
-// startWorld compila os quatro serviços, com as flags a mais se houver (-tags=faultinject liga os pontos de parada), e sobe
-// os bancos e o broker, ainda sem as migrações e os fluxos: quem os cria são core migrate e core nats-setup.
-func startWorld(t *testing.T, flags ...string) *world {
+// startWorld compila os quatro serviços e sobe os bancos e o broker, ainda sem as migrações e os fluxos: quem os cria são
+// core migrate e core nats-setup.
+func startWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{binaries: t.TempDir(), all: t.TempDir(), web: t.TempDir()}
 	var wg sync.WaitGroup
 	for _, service := range []string{"core", "provider", "audit", "risk"} {
 		wg.Go(func() {
-			args := append([]string{"build", "-race", "-o", filepath.Join(w.binaries, service)}, flags...)
-			out, err := exec.CommandContext(t.Context(), "go", append(args, "flowbank/cmd/"+service)...).CombinedOutput() //nolint:gosec // argumentos do próprio teste
+			out, err := exec.CommandContext(t.Context(), "go", "build", "-race", "-o", filepath.Join(w.binaries, service), "flowbank/cmd/"+service).CombinedOutput() //nolint:gosec // argumentos do próprio teste
 			if err != nil {
 				t.Errorf("%v\n%s", err, out)
 			}

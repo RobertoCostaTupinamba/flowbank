@@ -12,6 +12,7 @@ import (
 
 	adminserver "flowbank/core/internal/adminapi/server"
 	appserver "flowbank/core/internal/appapi/server"
+	"flowbank/core/internal/coretest"
 	"flowbank/core/internal/session/sessiontest"
 	"flowbank/core/internal/web"
 )
@@ -23,6 +24,7 @@ var pathParam = regexp.MustCompile(`\{\w+\}`)
 // Os dois contratos ficam em um só teste para subir um só banco.
 func TestEveryOperationIsWired(t *testing.T) {
 	db := sessiontest.Start(t)
+	coretest.Keys(t)
 	for audience, tc := range map[string]struct {
 		contract, role string
 		operations     int

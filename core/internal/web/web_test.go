@@ -33,6 +33,7 @@ import (
 	adminserver "flowbank/core/internal/adminapi/server"
 	"flowbank/core/internal/appapi"
 	appserver "flowbank/core/internal/appapi/server"
+	"flowbank/core/internal/coretest"
 	"flowbank/core/internal/session"
 	"flowbank/core/internal/session/sessiontest"
 	"flowbank/core/internal/web"
@@ -147,6 +148,7 @@ func wantReached(t *testing.T, res response, operation string) {
 
 func TestRequests(t *testing.T) {
 	d := sessiontest.Start(t)
+	coretest.Keys(t)
 	app, admin := apps(t, d)
 	appGate, adminGate := gates(t, d)
 	cookie, adminCookie := d.Login(t, "app", "full"), d.Login(t, "admin", "full")
