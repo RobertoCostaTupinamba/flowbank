@@ -54,6 +54,9 @@ Segredos são arquivos, descritos em [serviços](servicos.md#segredos). O resto 
 | `CHECKPOINT_INTERVAL` | `1m` | Provas da auditoria |
 | `PROVIDER_POLL_FAST`, `PROVIDER_POLL_SLOW` | `2m`, `10m` | Consulta ao provedor, na primeira hora e depois |
 | `CHARGE_TTL` | `24h` | Vencimento de uma cobrança. É prazo do provedor simulado, que faz papel de outra empresa, e só ele lê |
+| `PROVIDER_PAGE_URL` | `http://provider.localhost:18090` | Onde a pessoa abre a página de pagamento, igual no `provider`, que monta o [endereço](contratos-eventos.md#endereço-de-pagamento), e no `core-worker`, que recusa qualquer outro. Só esquema, nome e porta, sem barra no fim. No Compose, a porta segue `PROVIDER_PORT` |
+| `PROVIDER_URL` | `https://provider:8443/v1` | API interna do provedor, chamada pelo `core-worker`. O nome é também o conferido no certificado |
+| `WEBHOOK_URL` | `https://core-worker:8443/webhooks/provider` | Para onde o `provider` envia os webhooks. O nome é também o conferido no certificado |
 | `NATS_URL` | `tls://nats:4222` | Endereço do broker |
 | `CORE_DB_HOST`, `AUDIT_DB_HOST` | `postgres-core`, `postgres-audit` | Bancos. É também o nome conferido no certificado |
 | `WEBHOOK_DESTINATION` | `flowbank-local` | [Destino](contratos-eventos.md#webhooks-do-provedor) que entra na assinatura dos webhooks, igual no `provider` e no `core-worker`. Vazio ou com ponto, eles não iniciam |
@@ -136,8 +139,8 @@ Quando há mais de um, vale o de cima para baixo nesta ordem: 1, 2, 3, 0. Rotina
 | Divergência da auditoria | 1. Rodar `make verify` de novo; se virar 0 ou 3, era atraso. 2. Se continuar 1, guardar cópia dos dois bancos e rodar `audit show <id>` para cada achado. 3. Só então tratar como possível invasão. **Parar o `core-api` é decisão do dono, com os achados na mão**; nenhum alerta manda parar sozinho |
 | Atraso da auditoria | Conferir `core-worker`, `nats` e `audit`. Quando voltarem, some sozinho |
 | Lacuna no diário | `flowbank core republish --from <seq>`. Se continuar, o evento foi apagado no core |
-| Depósito em análise | Comparar com `provider charge show <referência>`; encerrar na tela; devolver com `provider charge return <referência>` |
-| Contas fictícias sem dinheiro | `flowbank provider account fund <conta> <centavos>` |
+| Depósito em análise | [Devolver uma cobrança paga](#devolver-uma-cobrança-paga) |
+| Contas fictícias sem dinheiro | `docker compose exec provider flowbank provider account fund <conta> <centavos>`. As contas são `a`, `b` e `c` |
 | `risk` recusa iniciar: arquivo vazio | [Refazer o `risk`](#refazer-o-risk) |
 | Avisos e depósitos atrasados | Conferir se `core-worker` e `nats` estão de pé ou reiniciando em laço |
 | Um processo não inicia | Ler o log. Os motivos comuns são segredo ausente e papel de banco errado |
@@ -236,6 +239,27 @@ A versão 1 entrou se a lista tem outras tabelas além de `schema_migrations`. N
 | Chave NKey, certificado | Emitir o novo, incluir no servidor, trocar no cliente, retirar o antigo |
 | `browser_key_app`, `browser_key_admin` | Trocar o arquivo e reiniciar o processo. Ninguém sai da conta: os navegadores só deixam de ser conhecidos até o próximo login |
 | `mfa_key` | `flowbank core rotate-mfa-key`, no terminal, decifra e cifra de novo em uma transação |
+
+### Devolver uma cobrança paga
+
+Serve para o depósito em análise, em que o provedor recebeu e o FlowBank não creditou. A referência é o id do depósito.
+
+1. Comparar o valor e a situação com os do depósito:
+
+```bash
+docker compose exec provider flowbank provider charge show <referência>
+```
+
+2. Encerrar o depósito na tela do administrador, com o motivo.
+3. Devolver o dinheiro à conta fictícia que pagou:
+
+```bash
+docker compose exec provider flowbank provider charge return <referência>
+```
+
+- **Só com o depósito em análise ou encerrado.** O provedor é outra empresa e não sabe o que o FlowBank creditou: ele devolveria também a cobrança de um depósito creditado, e o dinheiro ficaria no FlowBank sem origem. A auditoria acusaria divergência.
+- Só uma cobrança paga pode ser devolvida, e uma vez. Nos outros casos, o comando sai com 1 e não muda nada.
+- A devolução e a nova situação entram na mesma transação. A data do pagamento continua, e nenhum webhook é enviado.
 
 ### Corrigir um saldo derivado
 

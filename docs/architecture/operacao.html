@@ -167,6 +167,21 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Vencimento de uma cobrança. É prazo do provedor simulado, que faz papel de outra empresa, e só ele lê</td>
 </tr>
 <tr>
+<td><code>PROVIDER_PAGE_URL</code></td>
+<td><code>http://provider.localhost:18090</code></td>
+<td>Onde a pessoa abre a página de pagamento, igual no <code>provider</code>, que monta o <a href="contratos-eventos.html#endereço-de-pagamento">endereço</a>, e no <code>core-worker</code>, que recusa qualquer outro. Só esquema, nome e porta, sem barra no fim. No Compose, a porta segue <code>PROVIDER_PORT</code></td>
+</tr>
+<tr>
+<td><code>PROVIDER_URL</code></td>
+<td><code>https://provider:8443/v1</code></td>
+<td>API interna do provedor, chamada pelo <code>core-worker</code>. O nome é também o conferido no certificado</td>
+</tr>
+<tr>
+<td><code>WEBHOOK_URL</code></td>
+<td><code>https://core-worker:8443/webhooks/provider</code></td>
+<td>Para onde o <code>provider</code> envia os webhooks. O nome é também o conferido no certificado</td>
+</tr>
+<tr>
 <td><code>NATS_URL</code></td>
 <td><code>tls://nats:4222</code></td>
 <td>Endereço do broker</td>
@@ -399,11 +414,11 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td>Depósito em análise</td>
-<td>Comparar com <code>provider charge show &lt;referência&gt;</code>; encerrar na tela; devolver com <code>provider charge return &lt;referência&gt;</code></td>
+<td><a href="#devolver-uma-cobrança-paga">Devolver uma cobrança paga</a></td>
 </tr>
 <tr>
 <td>Contas fictícias sem dinheiro</td>
-<td><code>flowbank provider account fund &lt;conta&gt; &lt;centavos&gt;</code></td>
+<td><code>docker compose exec provider flowbank provider account fund &lt;conta&gt; &lt;centavos&gt;</code>. As contas são <code>a</code>, <code>b</code> e <code>c</code></td>
 </tr>
 <tr>
 <td><code>risk</code> recusa iniciar: arquivo vazio</td>
@@ -587,6 +602,24 @@ docker network inspect flowbank_core-db \
 </tr>
 </tbody></table>
 </div>
+<h3 id="devolver-uma-cobrança-paga">Devolver uma cobrança paga</h3>
+<p>Serve para o depósito em análise, em que o provedor recebeu e o FlowBank não creditou. A referência é o id do depósito.</p>
+<ol>
+<li>Comparar o valor e a situação com os do depósito:</li>
+</ol>
+<pre><code class="language-bash">docker compose exec provider flowbank provider charge show &lt;referência&gt;
+</code></pre>
+<ol start="2">
+<li>Encerrar o depósito na tela do administrador, com o motivo.</li>
+<li>Devolver o dinheiro à conta fictícia que pagou:</li>
+</ol>
+<pre><code class="language-bash">docker compose exec provider flowbank provider charge return &lt;referência&gt;
+</code></pre>
+<ul>
+<li><strong>Só com o depósito em análise ou encerrado.</strong> O provedor é outra empresa e não sabe o que o FlowBank creditou: ele devolveria também a cobrança de um depósito creditado, e o dinheiro ficaria no FlowBank sem origem. A auditoria acusaria divergência.</li>
+<li>Só uma cobrança paga pode ser devolvida, e uma vez. Nos outros casos, o comando sai com 1 e não muda nada.</li>
+<li>A devolução e a nova situação entram na mesma transação. A data do pagamento continua, e nenhum webhook é enviado.</li>
+</ul>
 <h3 id="corrigir-um-saldo-derivado">Corrigir um saldo derivado</h3>
 <p>Serve quando os lançamentos estão certos e só o saldo guardado, na conta ou nas linhas do extrato, está errado. <strong>Não muda o valor de nenhum lançamento.</strong> Não existe comando no programa de propósito: precisa de uma pessoa que já achou a causa.</p>
 <ol>
