@@ -309,6 +309,15 @@ func TestSecurity(t *testing.T) {
 	}
 	w.security("login_failed", nil, nil, "{}")
 	w.want()
+
+	// O administrador não tem onde ler avisos: o que ele troca na própria conta não vira um.
+	admin := w.pg.Pool(t, db.Config{Role: "core_admin"})
+	for _, action := range []string{"password_changed", "second_factor_enabled", "second_factor_replaced"} {
+		if _, err := admin.Exec(t.Context(), "SELECT record_security_event($1, $2, $2, '{}', NULL)", action, w.adm.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.want()
 }
 
 func TestResolvedAlert(t *testing.T) {
