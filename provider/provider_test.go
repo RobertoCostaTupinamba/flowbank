@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
@@ -78,13 +81,26 @@ func request(t *testing.T, c *http.Client, method, url string, body io.Reader) (
 	return response.StatusCode, response.Header, string(text), err
 }
 
+func webhookKey(t *testing.T) []byte {
+	t.Helper()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+}
+
 func TestServe(t *testing.T) {
 	ca, dir := newCA(t), t.TempDir()
 	cert, key, err := ca.Server("localhost")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range map[string][]byte{"ca.crt": ca.CertPEM, "provider.crt": cert, "provider.key": key} {
+	for name, content := range map[string][]byte{"ca.crt": ca.CertPEM, "provider.crt": cert, "provider.key": key, "webhook.key": webhookKey(t)} {
 		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -115,6 +131,7 @@ func TestServe(t *testing.T) {
 
 	const reference = "/charges/by-reference/019b5170-0a00-7000-8000-000000000001"
 	const charge = `{"reference":"019b5170-0a00-7000-8000-000000000001","amount_cents":1500}`
+	const unknown = "/charges/by-reference/019b5170-0a00-7000-8000-000000000002"
 	api := "https://" + internal + "/v1"
 	worker, audit := client(t, ca, ca.Client, "core-worker-client"), client(t, ca, ca.Client, "audit-client")
 	for name, tc := range map[string]struct {
@@ -123,13 +140,13 @@ func TestServe(t *testing.T) {
 		status            int
 		code              string
 	}{
-		"worker creates":               {worker, http.MethodPost, api + "/charges", charge, 501, "internal_error"},
-		"worker reads one":             {worker, http.MethodGet, api + reference, "", 501, "internal_error"},
-		"worker lists":                 {worker, http.MethodGet, api + "/charges?settled_from=2026-12-24T18:00:00Z", "", 501, "internal_error"},
+		"worker creates":               {worker, http.MethodPost, api + "/charges", charge, 200, ""},
+		"worker reads one":             {worker, http.MethodGet, api + unknown, "", 404, "not_found"},
+		"worker lists":                 {worker, http.MethodGet, api + "/charges?settled_from=2026-12-24T18:00:00Z", "", 200, ""},
 		"audit creates":                {audit, http.MethodPost, api + "/charges", charge, 403, "forbidden"},
 		"audit, unknown method":        {audit, http.MethodDelete, api + reference, "", 403, "forbidden"},
-		"audit reads one":              {audit, http.MethodGet, api + reference, "", 501, "internal_error"},
-		"audit lists":                  {audit, http.MethodGet, api + "/charges?settled_from=2026-12-24T18:00:00Z", "", 501, "internal_error"},
+		"audit reads one":              {audit, http.MethodGet, api + unknown, "", 404, "not_found"},
+		"audit lists":                  {audit, http.MethodGet, api + "/charges?settled_from=2026-12-24T18:00:00Z", "", 200, ""},
 		"no date":                      {worker, http.MethodGet, api + "/charges", "", 400, "invalid_request"},
 		"reference is not a UUID":      {worker, http.MethodGet, api + "/charges/by-reference/1", "", 400, "invalid_request"},
 		"body is not JSON":             {worker, http.MethodPost, api + "/charges", "x", 400, "invalid_request"},
@@ -140,6 +157,12 @@ func TestServe(t *testing.T) {
 			status, header, body, err := request(t, tc.client, tc.method, tc.url, strings.NewReader(tc.body))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.status == http.StatusOK {
+				if status != tc.status || header.Get("Content-Type") != "application/json" {
+					t.Errorf("got %d, %v, %q", status, header, body)
+				}
+				return
 			}
 			var problem struct {
 				Title, Code string
