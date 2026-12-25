@@ -79,8 +79,11 @@ func TestFailedInitNeverBecomesReady(t *testing.T) {
 						t.Fatalf("start %d: exit %d, %v; want a failure", start, state.ExitCode, err)
 					}
 				}
-				if out := logs(t, c); !strings.Contains(out, tc.reason) {
-					t.Errorf("log does not say %q:\n%s", tc.reason, out)
+				out := logs(t, c)
+				for _, want := range []string{tc.reason, "apague o volume"} {
+					if !strings.Contains(out, want) {
+						t.Errorf("log does not say %q:\n%s", want, out)
+					}
 				}
 			})
 		}

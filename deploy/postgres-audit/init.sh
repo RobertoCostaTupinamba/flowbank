@@ -1,6 +1,6 @@
 #!/bin/bash
 # Cria os papéis e o banco audit na primeira subida. A imagem o executa como o seu superusuário, por conexão local.
-set -euo pipefail
+set -Eeuo pipefail
 
 database=audit
 roles=(audit_owner audit_app) # o primeiro é o dono do banco

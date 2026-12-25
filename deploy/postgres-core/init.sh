@@ -1,6 +1,6 @@
 #!/bin/bash
 # Cria os papéis e o banco flowbank na primeira subida. A imagem o executa como o seu superusuário, por conexão local.
-set -euo pipefail
+set -Eeuo pipefail
 
 database=flowbank
 roles=(core_owner core_api core_admin core_worker core_auditor) # o primeiro é o dono do banco
