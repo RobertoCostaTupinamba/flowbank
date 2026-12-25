@@ -18,6 +18,8 @@ var commonPasswords string
 func CheckPassword(email, password string) error {
 	lower := strings.ToLower(password)
 	switch n := utf8.RuneCountInString(password); {
+	case !utf8.ValidString(password): // a web nunca a reproduziria: o JSON troca o byte
+		return errors.New("tem caracteres inválidos")
 	case n < 12 || n > 128:
 		return errors.New("precisa ter de 12 a 128 caracteres")
 	case strings.ContainsFunc(password, unicode.IsControl):

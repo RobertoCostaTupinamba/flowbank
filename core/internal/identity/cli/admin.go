@@ -42,6 +42,10 @@ var (
 // CreateAdmin pede e-mail, nome e senha, mostra o segundo fator e os códigos de recuperação e só grava a conta depois
 // de um código correto.
 func CreateAdmin(ctx context.Context, in io.Reader, out io.Writer, pool *pgxpool.Pool) error {
+	key, err := secrets.Read("mfa_key") // antes de perguntar: sem ela, tudo que se digitasse seria perdido
+	if err != nil {
+		return err
+	}
 	t := newTerminal(in, out)
 	email, err := t.askEmail()
 	if err != nil {
@@ -49,7 +53,7 @@ func CreateAdmin(ctx context.Context, in io.Reader, out io.Writer, pool *pgxpool
 	}
 	var taken bool
 	if err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM users WHERE email = $1)", email).Scan(&taken); err != nil {
-		return failed(err)
+		return notRead(err)
 	}
 	if taken {
 		return errTaken
@@ -79,7 +83,7 @@ func CreateAdmin(ctx context.Context, in io.Reader, out io.Writer, pool *pgxpool
 	if err != nil {
 		return err
 	}
-	f, err := t.enroll(email)
+	f, err := t.enroll(email, key)
 	if err != nil {
 		return err
 	}
@@ -104,12 +108,16 @@ func CreateAdmin(ctx context.Context, in io.Reader, out io.Writer, pool *pgxpool
 // ResetAdmin troca o segundo fator e os códigos de recuperação de quem perdeu o aparelho, encerra as sessões e faz os
 // navegadores conhecidos deixarem de valer. A senha continua a mesma.
 func ResetAdmin(ctx context.Context, in io.Reader, out io.Writer, pool *pgxpool.Pool) error {
+	key, err := secrets.Read("mfa_key")
+	if err != nil {
+		return err
+	}
 	t := newTerminal(in, out)
 	email, id, err := t.askAdmin(ctx, pool)
 	if err != nil {
 		return err
 	}
-	f, err := t.enroll(email)
+	f, err := t.enroll(email, key)
 	if err != nil {
 		return err
 	}
@@ -163,11 +171,16 @@ func hash(ctx context.Context, password string) (string, error) {
 	return slot.Hash(password)
 }
 
+func notRead(err error) error {
+	return fmt.Errorf("não foi possível consultar o banco; nada foi gravado: %w", err)
+}
+
+// failed explica um erro de db.InTx.
 func failed(err error) error {
 	switch {
 	case errors.Is(err, errNoAdmin):
 		return err
-	case errors.Is(err, db.ErrUnavailable):
+	case errors.Is(err, db.ErrUnavailable), errors.Is(err, context.Canceled):
 		return fmt.Errorf("o banco não confirmou, e a mudança pode ter sido gravada; confira antes de repetir: %w", err)
 	}
 	return fmt.Errorf("o banco recusou e nada foi gravado: %w", err)
@@ -276,17 +289,14 @@ func (t terminal) askAdmin(ctx context.Context, pool *pgxpool.Pool) (email strin
 		return "", id, errNoAdmin
 	}
 	if err != nil {
-		return "", id, failed(err)
+		return "", id, notRead(err)
 	}
 	return email, id, nil
 }
 
 // enroll mostra um segundo fator novo e os códigos de recuperação, e só volta sem erro depois de um código correto.
-func (t terminal) enroll(email string) (f factor, err error) {
-	if f.key, err = secrets.Read("mfa_key"); err != nil {
-		return f, err
-	}
-	f.secret = make([]byte, 20)
+func (t terminal) enroll(email string, key []byte) (f factor, err error) {
+	f.key, f.secret = key, make([]byte, 20)
 	_, _ = rand.Read(f.secret) // nunca falha desde o Go 1.24
 	codes, hashes, err := credential.NewRecoveryCodes()
 	if err != nil {
