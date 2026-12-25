@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react'
 export const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus,var(--color-brand))'
 
-export const buttonBase = `inline-flex min-h-12 items-center justify-center rounded-full px-6 py-2 font-bold disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`
+export const buttonBase = `inline-flex min-h-12 items-center justify-center rounded-full px-6 py-2 font-bold disabled:cursor-not-allowed disabled:bg-brand-soft disabled:text-muted ${focusRing}`
 
 export const variants = {
   primary: 'bg-brand text-white hover:bg-brand-dark',

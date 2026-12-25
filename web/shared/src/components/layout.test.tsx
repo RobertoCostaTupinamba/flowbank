@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
@@ -44,6 +44,42 @@ describe('menu', () => {
     view()
     const main = screen.getByRole('main')
     expect(main.firstElementChild?.textContent).toBe('pendência')
+  })
+})
+
+describe('menu só com teclado', () => {
+  const setup = () => {
+    const router = createMemoryRouter(
+      [{ element: <Layout name="FlowBank" links={links} />, children: [{ path: '*', element: <p>tela</p> }] }],
+      { initialEntries: ['/', '/carteiras'] },
+    )
+    render(<RouterProvider router={router} />)
+    return { router, button: screen.getByRole('button', { name: 'Menu' }), user: userEvent.setup() }
+  }
+
+  it('fecha quando o histórico muda a tela', async () => {
+    const { router, button, user } = setup()
+    button.focus()
+    await user.keyboard(' ')
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    await act(() => router.navigate(-1))
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(screen.getByRole('main'))
+    // Voltar à entrada onde ele foi aberto não o reabre.
+    await act(() => router.navigate(1))
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('no link da própria tela, fecha e devolve o foco ao botão', async () => {
+    const { button, user } = setup()
+    button.focus()
+    await user.keyboard('{Enter}')
+    await user.tab()
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Carteiras' }))
+    await user.keyboard('{Enter}')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button)
   })
 })
 

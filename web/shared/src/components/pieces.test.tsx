@@ -85,6 +85,16 @@ describe('EmptyState', () => {
   })
 })
 
+describe('botão desabilitado', () => {
+  it('muda de cor sem perder contraste', () => {
+    render(<LoadMore hasMore loading onLoadMore={vi.fn()} />)
+    const { className } = screen.getByRole('button', { name: 'Carregando…' })
+    expect(className).not.toContain('opacity')
+    // O par está em theme.test.ts.
+    expect(className).toContain('disabled:bg-brand-soft disabled:text-muted')
+  })
+})
+
 describe('LoadMore', () => {
   it('some quando não há mais, e não pede duas vezes enquanto carrega', async () => {
     const onClick = vi.fn()
@@ -127,6 +137,22 @@ describe('Question', () => {
     await user.click(screen.getByRole('button', { name: 'Voltar' }))
     expect(onSubmit).toHaveBeenCalledOnce()
     expect(screen.getByRole('heading', { level: 1, name: 'Quanto?' })).toBeTruthy()
+  })
+
+  it('com uma key por etapa, o campo seguinte abre vazio e a pergunta nova recebe o foco', async () => {
+    function Two() {
+      const [step, setStep] = useState(0)
+      return (
+        <Question title={step === 0 ? 'Para quem?' : 'Para quê?'} onSubmit={() => setStep(1)}>
+          <TextField key={step} label={step === 0 ? 'Destinatário' : 'Descrição'} />
+        </Question>
+      )
+    }
+    const user = userEvent.setup()
+    render(<Two />)
+    await user.type(screen.getByRole('textbox', { name: 'Destinatário' }), 'nome{Enter}')
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Descrição' }).value).toBe('')
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Para quê?' }))
   })
 
   it('não tira o foco de um campo com autoFocus', () => {

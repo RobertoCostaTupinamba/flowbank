@@ -24,9 +24,11 @@ npm run check        # tipos, lint, testes, build (com conferência de CSP) e np
 - Peças: `TextField`, `Card`, `QuickAction`, `Amount`, `ListRow`, `Question`, `EmptyState`, `LoadMore`
   e as anteriores. Cores só pelos tokens de `shared/src/theme.css`. Nada de `style=` (CSP).
 - Datas: `formatDateTime` e `formatDate` de `@flowbank/shared/format`.
-- `Question`: entre um passo e outro, mantenha o mesmo componente e troque o `title`.
+- `Question`: entre um passo e outro, mantenha o mesmo componente, troque o `title` e dê uma `key` por
+  etapa ao campo ou ao grupo de campos (`<TextField key={step} />`). Sem ela o React reaproveita o
+  input, e o texto e o foco passam para a pergunta seguinte.
 - Consultas de tela: `meQuery`, `walletsQuery` e `live` em `app/src/queries.ts`. Só `live` atualiza a
-  cada 15 s; não use em `GET /recipients`, que conta tentativas.
+  cada 15 s, ao voltar o foco e ao voltar a rede; não use em `GET /recipients`, que conta tentativas.
 
 ## Donos do que é comum no cliente
 

@@ -4,8 +4,8 @@
 import { queryOptions } from '@tanstack/react-query'
 import { api } from './api'
 
-// A cada 15 s e ao voltar o foco; erro não é repetido sozinho.
-export const live = { refetchInterval: 15_000, refetchOnWindowFocus: 'always', retry: false } as const
+// A cada 15 s, ao voltar o foco e ao voltar a rede; erro não é repetido sozinho.
+export const live = { refetchInterval: 15_000, refetchOnWindowFocus: 'always', refetchOnReconnect: true, retry: false } as const
 
 export const meQuery = queryOptions({
   ...live,

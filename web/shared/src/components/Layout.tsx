@@ -19,10 +19,17 @@ export function Layout({
   notice?: ReactNode
   titleSuffix?: string
 }) {
-  const { pathname } = useLocation()
+  const { pathname, key } = useLocation()
   const main = useRef<HTMLElement>(null)
   // Menu recolhido na tela estreita; a partir de `sm` os links ficam sempre à mostra.
   const [open, setOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  // Qualquer mudança de localização (link, histórico, redirecionamento) fecha o menu.
+  const [shownKey, setShownKey] = useState(key)
+  if (shownKey !== key) {
+    setShownKey(key)
+    setOpen(false)
+  }
   const menuId = useId()
   // Na troca de tela (não no carregamento), leva o foco ao conteúdo.
   useEffect(() => {
@@ -49,6 +56,7 @@ export function Layout({
                 {actions}
                 {links.length > 0 && (
                   <button
+                    ref={menuButton}
                     type="button"
                     aria-expanded={open}
                     aria-controls={menuId}
@@ -68,7 +76,11 @@ export function Layout({
                       <NavLink
                         to={link.to}
                         end={link.to === '/'}
-                        onClick={() => setOpen(false)}
+                        // Na própria tela nada leva o foco embora, e o link some com o menu: volta ao botão.
+                        onClick={() => {
+                          if (link.to === pathname) menuButton.current?.focus()
+                          setOpen(false)
+                        }}
                         className={`flex min-h-11 items-center rounded-full px-3 font-medium hover:bg-brand-dark aria-[current=page]:bg-white aria-[current=page]:font-bold aria-[current=page]:text-brand-dark ${focusRing}`}
                       >
                         {link.label}
