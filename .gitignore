@@ -1,5 +1,6 @@
-# Segredos locais, criados por make secrets
-secrets/
+# Segredos locais, criados por make secrets, e a pasta temporária dele. Só na raiz: há pacotes chamados secrets
+/secrets/
+/.secrets-*/
 .env
 
 # Saída de compilação e dependências
