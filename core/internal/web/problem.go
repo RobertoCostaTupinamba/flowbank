@@ -66,10 +66,10 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		p = errUnauthenticated
 	case unavailable(err):
 		p = errUnavailable
-		slog.WarnContext(r.Context(), "serviço indisponível", "error", db.SafeText(err))
+		slog.WarnContext(r.Context(), "serviço indisponível", "error", telemetry.SafeText(err))
 	default:
 		p = errInternal
-		slog.ErrorContext(r.Context(), "erro interno", "error", db.SafeText(err))
+		slog.ErrorContext(r.Context(), "erro interno", "error", telemetry.SafeText(err))
 	}
 	p.write(w, r)
 }
