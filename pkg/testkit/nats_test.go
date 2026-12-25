@@ -97,9 +97,10 @@ func TestNATSHasTheRealReaders(t *testing.T) {
 
 func TestSecretsOfAllServersTogether(t *testing.T) {
 	pg := testkit.Postgres(t, "audit")
-	pg.Pool(t, db.Config{Role: "audit_app"})
 	testkit.NATS(t)
-	pg.Pool(t, db.Config{Role: "audit_app"}) // depois do broker: não pode tirar as chaves dele
+	for range 2 { // o banco não pode tirar as chaves nem a autoridade do broker
+		pg.Pool(t, db.Config{Role: "audit_app"})
+	}
 	nc, _, err := bus.Connect(t.Context(), "audit")
 	if err != nil {
 		t.Fatal(err)

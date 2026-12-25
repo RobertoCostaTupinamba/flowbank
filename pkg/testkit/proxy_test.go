@@ -158,6 +158,15 @@ func TestProxyHoldsAndReleases(t *testing.T) {
 		t.Error("nothing came after the release")
 	}
 	p.Hold()
-	p.Cut() // segurar não pode prender o corte nem o fim do teste
-	c.wantDropped(t, "three")
+	go func() { answer, _ := c.say("three"); answered <- answer }()
+	time.Sleep(50 * time.Millisecond) // já preso no proxy
+	p.Cut()                           // segurar não pode prender o corte nem o fim do teste
+	select {
+	case answer := <-answered:
+		if answer != "" {
+			t.Errorf("heard %q after the cut", answer)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the cut did not drop a held connection")
+	}
 }
