@@ -68,6 +68,9 @@ func TestVerifyWebhook(t *testing.T) {
 		{"right value, wrong version", public(current), destination, webhookID, at, body, strings.Replace(signature, "v2a", "v1a", 1), false},
 		{"not base64", public(current), destination, webhookID, at, body, "v2a,***", false},
 		{"short signature", public(current), destination, webhookID, at, body, "v2a,AAAA", false},
+		{"tenth signature", public(current), destination, webhookID, at, body, strings.Repeat(byStranger+" ", 9) + signature, true},
+		{"after ten signatures", public(current), destination, webhookID, at, body, strings.Repeat(byStranger+" ", 10) + signature, false},
+		{"a short one also counts", public(current), destination, webhookID, at, body, strings.Repeat("v2a,AAAA ", 10) + signature, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := VerifyWebhook(tc.keys, tc.destination, tc.id, tc.at, []byte(tc.body), tc.header); got != tc.want {
@@ -77,7 +80,7 @@ func TestVerifyWebhook(t *testing.T) {
 	}
 }
 
-// O ponto separa os campos: sem recusar um id com ponto, a mesma assinatura valeria para outra divisão deles.
+// O ponto separa os campos: sem recusá-lo no id e no destino, a mesma assinatura valeria para outra divisão deles.
 func TestWebhookFieldsCannotSlide(t *testing.T) {
 	signed := SignWebhook(key(1), destination, "msg", time.Unix(5, 0), []byte("6."+body))
 	if !VerifyWebhook(public(key(1)), destination, "msg", time.Unix(5, 0), []byte("6."+body), signed) {
@@ -85,6 +88,16 @@ func TestWebhookFieldsCannotSlide(t *testing.T) {
 	}
 	if VerifyWebhook(public(key(1)), destination, "msg.5", time.Unix(6, 0), []byte(body), signed) {
 		t.Error("the same signature was accepted for another id, time and body")
+	}
+
+	signed = SignWebhook(key(1), "a", "b", time.Unix(5, 0), []byte("6."+body)) // "a.b.5.6.{…}"
+	if VerifyWebhook(public(key(1)), "a.b", "5", time.Unix(6, 0), []byte(body), signed) {
+		t.Error("the same signature was accepted for another destination, id, time and body")
+	}
+	for _, f := range [][2]string{{"a.b", "5"}, {"a", "b.5"}} {
+		if got := SignWebhook(key(1), f[0], f[1], at, []byte(body)); got != "" {
+			t.Errorf("signed %q: %s", f, got)
+		}
 	}
 }
 
