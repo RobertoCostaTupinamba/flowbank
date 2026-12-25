@@ -282,6 +282,19 @@ func TestAdminActions(t *testing.T) {
 	w.act("revoke_sessions", "target_user_id", w.ana.ID, nil) // não é troca de credencial
 	w.want()
 
+	// Um aumento cancelado pela proteção nova e um vencido não mudaram o limite: só a redução avisa.
+	cancelled := w.act("raise_limit", "target_user_id", w.ana.ID, 300)
+	w.act("lower_limit", "target_user_id", w.ana.ID, 50)
+	w.want("ana limit_changed")
+	w.forget()
+	var expired uuid.UUID
+	coretest.At(t, w.pg, time.Now().Add(-25*time.Hour), func() { expired = w.act("raise_limit", "target_user_id", w.ana.ID, 300) })
+	w.exec("UPDATE admin_actions SET status = 'expired', decided_at = now() WHERE id = $1", expired)
+	w.want()
+	for id, status := range map[uuid.UUID]string{cancelled: "cancelled", expired: "expired"} {
+		w.event("data->>'id' = $1 AND data->>'status' = $2", id.String(), status) // o evento existiu, e ninguém foi avisado
+	}
+
 	w.exec("INSERT INTO second_factors (user_id, secret_ciphertext, confirmed_at) VALUES ($1, 'x', now())", w.ana.ID)
 	w.confirm(w.act("reset_second_factor", "target_user_id", w.ana.ID, nil))
 	w.want("ana security_changed")
@@ -378,6 +391,15 @@ func TestDeadMessage(t *testing.T) {
 	var dead int
 	if err := w.pg.Owner.QueryRow(t.Context(), "SELECT count(*) FROM dead_messages").Scan(&dead); err != nil || dead != 2 {
 		t.Errorf("got %d dead messages, %v; want the bad one and the illegible one", dead, err)
+	}
+
+	// Reprocessada, morre de novo: volta a contar entre as mortas, com a causa nova.
+	w.exec("UPDATE dead_messages SET replayed_at = now(), last_error = 'a causa antiga' WHERE event_id = $1", bad.ID)
+	w.broker.Publish(t, bad)
+	w.settle()
+	if err := w.pg.Owner.QueryRow(t.Context(), "SELECT count(*) FROM dead_messages WHERE event_id = $1 AND replayed_at IS NULL AND last_error LIKE '%foreign key%'",
+		bad.ID).Scan(&dead); err != nil || dead != 1 {
+		t.Errorf("got %d open rows with the new cause, %v; want 1", dead, err)
 	}
 }
 
