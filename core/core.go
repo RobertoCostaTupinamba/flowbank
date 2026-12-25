@@ -17,8 +17,10 @@ import (
 	adminserver "flowbank/core/internal/adminapi/server"
 	appserver "flowbank/core/internal/appapi/server"
 	"flowbank/core/internal/deposits"
+	"flowbank/core/internal/identity"
 	"flowbank/core/internal/identity/cli"
 	"flowbank/core/internal/messaging"
+	"flowbank/core/internal/notifications"
 	"flowbank/core/internal/web"
 	"flowbank/core/migrations"
 	"flowbank/pkg/platform/bus"
@@ -162,7 +164,7 @@ func work(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := process.WebhookDestination(); err != nil { // conferido já; quem o usa ainda não existe
+	if _, err := process.WebhookDestination(); err != nil { // conferido já, antes de esperar o banco; quem o usa é deposits
 		return err
 	}
 	tlsConfig, err := tlsconf.Server("core-worker")
@@ -180,14 +182,29 @@ func work(ctx context.Context) error {
 	}
 	defer process.Close("PostgreSQL", pool.Close)
 
+	publisher, feedback := messaging.Publisher{Pool: pool, JS: js}, messaging.Feedback{Pool: pool}
+	loops := []process.Loop{
+		{Name: "o publicador de eventos", Run: publisher.Run},
+		{Name: "o leitor dos retornos", Run: func(ctx context.Context) error { return feedback.Run(ctx, js) }},
+	}
+	for _, module := range []func(*pgxpool.Pool, jetstream.JetStream) ([]process.Loop, error){
+		deposits.Loops, notifications.Loops, identity.Loops,
+	} {
+		more, err := module(pool, js)
+		if err != nil {
+			return err
+		}
+		loops = append(loops, more...)
+	}
+	webhook, err := deposits.WebhookHandler(pool)
+	if err != nil {
+		return err
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", process.TimeLimit(http.HandlerFunc(web.Healthz)))
 	mux.Handle("GET /readyz", process.TimeLimit(web.Readyz(pool)))
-	mux.Handle("/", deposits.WebhookHandler())
-	publisher, feedback := messaging.Publisher{Pool: pool, JS: js}, messaging.Feedback{Pool: pool}
-	return process.Serve(ctx, []process.Server{{Addr: addr, TLS: tlsConfig, Handler: mux}},
-		process.Loop{Name: "o publicador de eventos", Run: publisher.Run},
-		process.Loop{Name: "o leitor dos retornos", Run: func(ctx context.Context) error { return feedback.Run(ctx, js) }})
+	mux.Handle("/", webhook)
+	return process.Serve(ctx, []process.Server{{Addr: addr, TLS: tlsConfig, Handler: mux}}, loops...)
 }
 
 func setUpBroker(ctx context.Context, change func(context.Context, jetstream.JetStream) error) error {

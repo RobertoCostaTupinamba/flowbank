@@ -12,6 +12,10 @@ import (
 
 func TestWebhook(t *testing.T) {
 	const path = "/webhooks/provider"
+	webhook, err := deposits.WebhookHandler(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		method, path string
 		size, status int
@@ -24,7 +28,7 @@ func TestWebhook(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			deposits.WebhookHandler().ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(strings.Repeat("a", tc.size))))
+			webhook.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(strings.Repeat("a", tc.size))))
 			var body struct{ Code string }
 			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != tc.status || body.Code != tc.code ||
 				w.Header().Get("Content-Type") != "application/problem+json" {

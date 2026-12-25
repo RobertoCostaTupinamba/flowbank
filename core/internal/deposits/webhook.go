@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"flowbank/core/internal/web"
@@ -13,8 +14,8 @@ import (
 const maxWebhook = 16 << 10
 
 // WebhookHandler recebe os avisos do provedor. Ainda não confere a assinatura nem guarda nada: responde 501, que faz o
-// provedor tentar de novo.
-func WebhookHandler() http.Handler {
+// provedor tentar de novo. É chamado uma vez, ao iniciar o processo. Um erro impede o início.
+func WebhookHandler(_ *pgxpool.Pool) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", web.NotFound)
 	mux.HandleFunc("POST /webhooks/provider", func(w http.ResponseWriter, r *http.Request) {
@@ -26,5 +27,5 @@ func WebhookHandler() http.Handler {
 	})
 	// O provedor está fora do sistema: o trace_id é sempre nosso.
 	return otelhttp.NewHandler(process.TimeLimit(otelhttp.RouteMiddleware(mux)), "http", otelhttp.WithRouteTracking(),
-		otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true }))
+		otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true })), nil
 }
