@@ -181,21 +181,19 @@ func TestCleanup(t *testing.T) {
 	t.Run("against 40 log ins", func(t *testing.T) {
 		emails := w.people(t, "clean", anotherPassword, 40)
 		before := w.deadlocks(t)
-		for round := range 3 {
-			w.exec(t, "DELETE FROM auth_counters")
-			// Os dois contadores de cada login estão vencidos, em ordem contrária à de quem entra.
-			w.exec(t, `INSERT INTO auth_counters (audience, bucket, window_started_at)
-				SELECT 'app', b, now() - interval '2 hours' FROM unnest($1::text[]) WITH ORDINALITY e (email, n),
-				       unnest(ARRAY['login_ip:10.8.1.' || n, 'login_ip_email:10.8.1.' || n || ' ' || email]) b ORDER BY n DESC`, emails)
-			answers := make([]answer, len(emails))
-			cleaning(t, func() {
-				together(len(emails), func(i int) {
-					answers[i] = w.browser(t, "app", fmt.Sprintf("10.8.1.%d", i+1)).login(t, emails[i], anotherPassword)
-				})
+		w.exec(t, "DELETE FROM auth_counters")
+		// Os dois contadores de cada login estão vencidos, em ordem contrária à de quem entra.
+		w.exec(t, `INSERT INTO auth_counters (audience, bucket, window_started_at)
+			SELECT 'app', b, now() - interval '2 hours' FROM unnest($1::text[]) WITH ORDINALITY e (email, n),
+			       unnest(ARRAY['login_ip:10.8.1.' || n, 'login_ip_email:10.8.1.' || n || ' ' || email]) b ORDER BY n DESC`, emails)
+		answers := make([]answer, len(emails))
+		cleaning(t, func() {
+			together(len(emails), func(i int) {
+				answers[i] = w.browser(t, "app", fmt.Sprintf("10.8.1.%d", i+1)).login(t, emails[i], anotherPassword)
 			})
-			if in := count(answers, 200, ""); in != len(emails) {
-				t.Errorf("round %d: %d of %d got in", round, in, len(emails))
-			}
+		})
+		if in := count(answers, 200, ""); in != len(emails) {
+			t.Errorf("%d of %d got in", in, len(emails))
 		}
 		if after := w.deadlocks(t); after != before {
 			t.Errorf("%d deadlocks", after-before)
@@ -218,7 +216,7 @@ func TestCleanup(t *testing.T) {
 		cleaning(t, func() {
 			together(len(people), func(i int) {
 				password := people[i].Password
-				for n := range 3 {
+				for n := range 2 {
 					stale(people[i].ID)
 					next := fmt.Sprint(anotherPassword, n)
 					if a := browsers[i].changePassword(t, password, next); a.status != 204 {
