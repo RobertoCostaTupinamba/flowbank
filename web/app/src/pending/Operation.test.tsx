@@ -327,9 +327,19 @@ describe('sair da tela com a resposta do código a caminho', () => {
     const seen = await leaveWithCodeInFlight(problem(404, 'not_found'))
     await wait(1_000)
     expect(screen.getByText('Transferência recusada')).toBeTruthy()
+    meIs(lost)
+    await wait(30_000) // a consulta do aviso falha, e ele fica parado
     act(() => void storeFromOtherTab(me.id, { key: seen.posts[0]!.key! }))
     expect(screen.queryByText('Transferência recusada')).toBeNull()
     expect(screen.queryByText(/não foi registrada/)).toBeNull()
+    // Encerrado lá: a recusa daqui, mais velha que o pedido de lá, não volta.
+    act(() => {
+      localStorage.removeItem(`flowbank.pending.${me.id}.${seen.posts[0]!.key}`)
+      window.dispatchEvent(new StorageEvent('storage'))
+    })
+    expect(screen.queryByText('Transferência recusada')).toBeNull()
+    expect(screen.getByText('Não sabemos se a operação foi concluída')).toBeTruthy()
+    expect(button('Verificar')).toBeTruthy()
   })
 })
 

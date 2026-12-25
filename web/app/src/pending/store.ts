@@ -116,8 +116,11 @@ export function refusePending(userId: string, key: string, problem: ApiProblem):
   refusals.set(key, problem)
   removePending(userId, key)
 }
-// Se outra aba guardou o pedido de novo, a recusa já não é a última palavra.
-export const refusalOf = (userId: string, key: string) => (findPending(userId, key) ? undefined : refusals.get(key))
+// Se outra aba guardou o pedido de novo, a recusa já não é a última palavra, nem depois que ele sair do navegador.
+export function refusalOf(userId: string, key: string) {
+  if (findPending(userId, key)) refusals.delete(key)
+  return refusals.get(key)
+}
 
 // Quando esta página viu o envio mais recente, em performance.now(): o relógio do computador pode mudar.
 // Para um envio de outra aba, ou de antes de abrir a página, conta de quando ele foi visto aqui.
