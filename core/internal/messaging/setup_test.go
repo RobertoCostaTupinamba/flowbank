@@ -351,6 +351,57 @@ func TestSetup(t *testing.T) {
 	})
 }
 
+// Um pedido de leitura tem várias respostas: avisos de que o broker está vivo e um evento de cada vez. Todas têm de
+// atravessar as contas, e não só a primeira: o evento perdido só voltaria depois da espera.
+func TestReadersGetEveryAnswer(t *testing.T) {
+	natstest.Start(t, natsConf).Secrets(t, t.TempDir())
+	setup, worker, audit, risk := dial(t, "nats-setup"), dial(t, "core-worker"), dial(t, "audit"), dial(t, "risk")
+	if err := Setup(t.Context(), setup.js); err != nil {
+		t.Fatal(err)
+	}
+	answers := map[string]*nats.Subscription{}
+	for reader, c := range map[string]client{"CORE.audit": audit, "CORE.risk": risk, "CORE.notifications": worker, "FEEDBACK.core": worker} {
+		inbox := c.NewInbox()
+		sub, err := c.SubscribeSync(inbox)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answers[reader] = sub
+		if err := c.PublishRequest("BUS.API.CONSUMER.MSG.NEXT."+reader, inbox, []byte(`{"batch":3,"expires":20000000000,"idle_heartbeat":500000000}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for reader, sub := range answers {
+		for n := range 2 {
+			if m, err := sub.NextMsg(5 * time.Second); err != nil || m.Header.Get("Status") != "100" {
+				t.Errorf("%s: heartbeat %d: %+v, %v", reader, n+1, m, err)
+			}
+		}
+	}
+	for _, body := range []string{"1", "2", "3"} {
+		publish(t, worker, "core.x", body)
+		publish(t, risk, "risk.alert.raised.v1", body)
+	}
+	for reader, sub := range answers {
+		for _, want := range []string{"1", "2", "3"} {
+			m, err := sub.NextMsg(5 * time.Second)
+			for err == nil && m.Header.Get("Status") == "100" {
+				m, err = sub.NextMsg(5 * time.Second)
+			}
+			if err != nil {
+				t.Errorf("%s: event %s: %v", reader, want, err)
+				break
+			}
+			if string(m.Data) != want {
+				t.Errorf("%s: got %q %v, want event %s", reader, m.Data, m.Header, want)
+			}
+			if err := m.Ack(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestSetupWithoutBroker(t *testing.T) {
 	server := natstest.Start(t, natsConf)
 	server.Secrets(t, t.TempDir())
