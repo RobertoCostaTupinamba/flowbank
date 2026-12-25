@@ -3,8 +3,10 @@ package messaging
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,7 +27,10 @@ const (
 	pollInterval = time.Second
 	batchSize    = 500
 	sqlTimeout   = 5 * time.Second // o banco já corta em 3 s; este é para quando ele nem responde
+	reportEvery  = time.Minute
 )
+
+var errLockElsewhere = errors.New("há evento sem publicar há mais de 60 s, e a trava está com outro")
 
 var tracer = otel.Tracer("flowbank/core/messaging")
 
@@ -34,7 +39,7 @@ type Publisher struct {
 	Pool *pgxpool.Pool
 	JS   jetstream.JetStream
 
-	reported string
+	reported map[string]time.Time // quando cada motivo foi para o log
 }
 
 // Run publica até ctx terminar, e devolve o erro dele. Pode rodar em várias réplicas: só publica a que tem a
@@ -51,8 +56,8 @@ func (p *Publisher) Run(ctx context.Context) error {
 	}
 }
 
-// lead tenta pegar a trava e publica enquanto a conexão dela viver. Todo comando passa por essa conexão: quem
-// perdeu a trava não consegue mais numerar nem marcar.
+// lead tenta pegar a trava e publica até o primeiro erro, que a solta: outra réplica pode alcançar o NATS que esta
+// não alcança. Todo comando passa pela conexão da trava: quem a perdeu não consegue mais numerar nem marcar.
 func (p *Publisher) lead(ctx context.Context) error {
 	conn, err := db.Acquire2s(ctx, p.Pool)
 	if err != nil {
@@ -64,7 +69,7 @@ func (p *Publisher) lead(ctx context.Context) error {
 	var leader bool
 	err = conn.QueryRow(limited, `SELECT pg_try_advisory_lock(hashtextextended('outbox publisher', 2))`).Scan(&leader)
 	if err == nil && !leader {
-		return nil
+		return late(limited, conn.Conn())
 	}
 	// Fechar solta a trava e leva embora o SET; por isso a conexão não volta ao conjunto.
 	defer func() { _ = conn.Conn().Close(context.WithoutCancel(ctx)) }()
@@ -78,26 +83,41 @@ func (p *Publisher) lead(ctx context.Context) error {
 	}
 	for {
 		more, err := p.turn(ctx, conn.Conn())
-		if err != nil && (ctx.Err() != nil || conn.Conn().IsClosed()) {
+		if err != nil {
 			return err
 		}
-		p.report(ctx, err)
 		if !more && !sleep(ctx, pollInterval) {
 			return ctx.Err()
 		}
 	}
 }
 
-// report registra um motivo novo; a cada segundo, o mesmo encheria o log.
+// late avisa quem está sem a trava de que o dono dela não publica. Qualquer papel do banco pode tomá-la.
+func late(ctx context.Context, conn *pgx.Conn) error {
+	var found bool
+	err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT FROM outbox_events
+		WHERE published_at IS NULL AND occurred_at < clock_timestamp() - interval '60 seconds')`).Scan(&found)
+	if err == nil && found {
+		return errLockElsewhere
+	}
+	return err
+}
+
+// report registra cada motivo uma vez por minuto enquanto ele durar; a cada segundo, encheria o log.
 func (p *Publisher) report(ctx context.Context, err error) {
-	reason := ""
-	if err != nil {
-		reason = err.Error()
+	if err == nil {
+		return
 	}
-	if reason != "" && reason != p.reported {
-		slog.WarnContext(ctx, "publicação parada; tentando de novo", "error", err)
+	maps.DeleteFunc(p.reported, func(_ string, at time.Time) bool { return time.Since(at) >= reportEvery })
+	reason := err.Error()
+	if _, recent := p.reported[reason]; recent {
+		return
 	}
-	p.reported = reason
+	if p.reported == nil {
+		p.reported = map[string]time.Time{}
+	}
+	p.reported[reason] = time.Now()
+	slog.WarnContext(ctx, "publicação parada; tentando de novo", "error", err)
 }
 
 // turn numera e publica um lote. more diz se pode haver outro à espera.
@@ -160,7 +180,7 @@ func (p *Publisher) publish(ctx context.Context, conn *pgx.Conn, e messages.Even
 		return err
 	}
 	if _, err := p.JS.Publish(ctx, e.Type, body, jetstream.WithMsgID(id)); err != nil { // desiste em 5 s
-		return err
+		return fmt.Errorf("%s de %d bytes: %w", e.Type, len(body), err)
 	}
 	if err := fault.Point(ctx, "worker.published", id); err != nil {
 		return err

@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -343,6 +347,114 @@ func TestPublisherFrozen(t *testing.T) {
 	e.wantAllInOrder(t)
 }
 
+// A conexão do líder com o NATS fica muda, sem fechar: outra réplica assume em segundos.
+func TestPublisherMuted(t *testing.T) {
+	e := startAll(t)
+	c := dial(t, "core-worker")
+	defer background(t, (&Publisher{Pool: e.pool(t), JS: c.js}).Run)()
+	e.create(t, 10, 1)
+	eventually(t, 10*time.Second, "first events", func() bool { return e.count(t, published) == 10 })
+	defer e.replica(t)()
+	e.broker.Mute(t, c.LocalAddr())
+	e.create(t, 100, 10)
+	eventually(t, 15*time.Second, "another replica publishing", func() bool { return e.count(t, unpublished) == 0 })
+	e.wantAllInOrder(t)
+}
+
+type logBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+// lines conta as linhas que têm todos os textos.
+func (l *logBuffer) lines(texts ...string) (n int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for line := range strings.Lines(l.b.String()) {
+		if !slices.ContainsFunc(texts, func(s string) bool { return !strings.Contains(line, s) }) {
+			n++
+		}
+	}
+	return n
+}
+
+func captureLog(t *testing.T) *logBuffer {
+	t.Helper()
+	log, previous := &logBuffer{}, slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return log
+}
+
+func TestPublisherStuckIsLogged(t *testing.T) {
+	log := captureLog(t)
+	e := startAll(t)
+
+	thief := e.pg.Connect(t, "core_auditor")
+	if _, err := thief.Exec(t.Context(), `SELECT pg_advisory_lock(hashtextextended('outbox publisher', 2))`); err != nil {
+		t.Fatal(err)
+	}
+	e.create(t, 1, 1)
+	defer e.replica(t)()
+	const warning = "a trava está com outro"
+	super := e.pg.Connect(t, "postgres")
+	eventually(t, 10*time.Second, "the replica looked for late events", func() bool {
+		var n int
+		err := super.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE usename = 'core_worker' AND query LIKE '%occurred_at <%'`).Scan(&n)
+		return err == nil && n > 0
+	})
+	if log.lines(warning) != 0 {
+		t.Error("warned about an event of a moment ago")
+	}
+	if _, err := e.owner.Exec(t.Context(), `INSERT INTO outbox_events (type, data, occurred_at) VALUES ('core.security.recorded.v1', '{}', now() - interval '61 seconds')`); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "warning", func() bool { return log.lines("level=WARN", warning) > 0 })
+	if err := thief.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "published after the lock was free", func() bool { return e.count(t, unpublished) == 0 })
+	if got := log.lines(warning); got != 1 {
+		t.Errorf("%d warnings in less than a minute, want 1", got)
+	}
+
+	// O nats.go recusa o que passa de max_payload. Pular criaria uma lacuna: a fila para e o log diz por quê.
+	var id string
+	if _, err := e.owner.Exec(t.Context(), `SELECT record_security_event('login_failed', NULL, NULL, jsonb_build_object('x', repeat('x', 1100000)), NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.owner.QueryRow(t.Context(), `SELECT id FROM outbox_events WHERE published_at IS NULL`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "refusal", func() bool {
+		return log.lines("level=WARN", id, "core.security.recorded.v1", " 1100", "maximum payload") == 1
+	})
+}
+
+// Com a fila parada, cada motivo volta ao log uma vez por minuto, mesmo que dois se alternem.
+func TestReportOncePerMinute(t *testing.T) {
+	log := captureLog(t)
+	synctest.Test(t, func(t *testing.T) {
+		p := &Publisher{}
+		for second := range 150 {
+			p.report(t.Context(), nil)
+			p.report(t.Context(), fmt.Errorf("reason %d", second%2))
+			time.Sleep(time.Second)
+		}
+	})
+	for _, reason := range []string{"reason 0", "reason 1"} {
+		if got := log.lines(reason); got != 3 {
+			t.Errorf("%s: %d lines in 150 s, want 3", reason, got)
+		}
+	}
+}
+
 func TestPublisherWithoutBroker(t *testing.T) {
 	e := startAll(t)
 	defer e.replica(t)()
@@ -350,6 +462,9 @@ func TestPublisherWithoutBroker(t *testing.T) {
 	eventually(t, 10*time.Second, "events before", func() bool { return e.count(t, published) == 20 })
 
 	e.broker.Stop(t)
+	recordSpans()
+	spans.Reset()
+	stopped := time.Now()
 	_, ended := e.process(t, build(t), "") // o core-worker que sobe antes do NATS
 	for down := time.Now(); time.Since(down) < 10*time.Second; {
 		e.create(t, 10, 2)
@@ -358,8 +473,17 @@ func TestPublisherWithoutBroker(t *testing.T) {
 	if got := e.count(t, unpublished); got == 0 || got != e.count(t, total)-20 {
 		t.Errorf("%d events waiting, want all but the first 20", got)
 	}
-	if got := e.count(t, leaders); got != 1 {
-		t.Errorf("%d leaders, want 1", got)
+	if got := e.count(t, leaders); got > 1 {
+		t.Errorf("%d leaders, want at most 1", got)
+	}
+	attempts := 0
+	for _, s := range spans.GetSpans() {
+		if s.Name == "publish outbox" {
+			attempts++
+		}
+	}
+	if limit := int(time.Since(stopped).Seconds()) + 2; attempts == 0 || attempts > limit {
+		t.Errorf("%d attempts without a broker, want from 1 to %d: one per second", attempts, limit)
 	}
 	select {
 	case err := <-ended:
