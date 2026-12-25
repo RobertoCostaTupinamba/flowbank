@@ -19,11 +19,8 @@ export function onSignal(listener: (signal: Signal) => void) {
 // GET /me fica de fora: é a própria conferência.
 const isMe = (request: Request, schemaPath: string) => request.method === 'GET' && schemaPath === '/me'
 let writing = 0
-let written = 0
 const finish = (request: Request) => {
-  if (request.method === 'GET') return
-  writing--
-  written++
+  if (request.method !== 'GET') writing--
 }
 api.use({
   onRequest({ request }) {
@@ -39,14 +36,13 @@ api.use({
   },
 })
 
-// Uma escrita pode trocar o token, e o GET /me que cruzou com ela leva o anterior: esse 401 não prova o
-// fim da sessão. Vale o de mais um GET /me, depois de as escritas terminarem (o cliente corta em 15 s).
+// Uma escrita, desta aba ou de outra, pode trocar o token, e o GET /me que cruzou com ela leva o anterior:
+// um 401 só prova o fim da sessão quando se repete, depois de as escritas daqui terminarem (o cliente corta em 15 s).
 export async function currentUser() {
-  const before = written
   try {
     return (await api.GET('/me')).data!
   } catch (error) {
-    if (codeOf(error) !== 'unauthenticated' || (writing === 0 && written === before)) throw error
+    if (codeOf(error) !== 'unauthenticated') throw error
   }
   // A pausa vem antes da pergunta: confirmado o código, a tela reenvia a operação logo em seguida.
   do await new Promise((resolve) => setTimeout(resolve, 50))

@@ -196,7 +196,7 @@ Nas aprovações não há chave: aprovar duas vezes já dá 409, e a tela mostra
 
 ### Regra para o frontend
 
-**Guardar.** A chave nasce quando a pessoa confirma a operação. Antes de enviar, o frontend grava em `localStorage`, em uma lista separada por id de usuário: chave, rota, corpo e hora do último envio. Pode haver várias pendências, cada uma com a sua chave. O botão fica desabilitado até o resultado.
+**Guardar.** A chave nasce quando a pessoa confirma a operação. Antes de enviar, o frontend grava em `localStorage` uma entrada por operação, com o id do usuário e a chave no nome: chave, rota, corpo, hora e identificação do último envio. Pode haver várias pendências, cada uma com a sua chave. O botão fica desabilitado até o resultado.
 
 | Situação | O que o frontend faz |
 |---|---|
