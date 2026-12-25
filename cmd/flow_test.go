@@ -409,17 +409,19 @@ func TestFlow(t *testing.T) {
 	f.check(t, "second factor")
 
 	t.Run("notifications", func(t *testing.T) {
+		// O leitor trata um evento por vez, na ordem: com o aviso deste, um a mais de qualquer anterior já estaria gravado.
+		last := f.transfer(t, caio, uuid.NewString(), c, a, 100)
+		eventually(t, 20*time.Second, "notification of the last event", func() bool {
+			return slices.ContainsFunc(f.must(t, http.StatusOK, ana, http.MethodGet, "/v1/notifications", "", "").Items,
+				func(n reply) bool { return n.TransactionID == last })
+		})
 		for who, want := range map[*customer][]string{
-			ana:  {"deposit_credited", "deposit_credited", "transfer_received"}, // a própria transferência não avisa
+			ana:  {"deposit_credited", "deposit_credited", "transfer_received", "transfer_received"}, // a própria transferência não avisa
 			bia:  {"deposit_credited", "transfer_received", "transfer_received", "transfer_received", "transfer_received"},
 			caio: {"deposit_credited", "transfer_received"},                    // nem a recusada
 			duda: {"deposit_credited", "security_changed", "security_changed"}, // ligou e desligou o segundo fator
 		} {
-			var got reply
-			eventually(t, 20*time.Second, "notifications of "+who.name, func() bool {
-				got = f.must(t, http.StatusOK, who, http.MethodGet, "/v1/notifications", "", "")
-				return len(got.Items) >= len(want)
-			})
+			got := f.must(t, http.StatusOK, who, http.MethodGet, "/v1/notifications", "", "")
 			kinds := []string{}
 			for _, n := range got.Items {
 				kinds = append(kinds, n.Kind)
@@ -479,7 +481,7 @@ func (f *flow) traced(t *testing.T) {
 			t.Errorf("%s %s of %d at %v, want between %v and %v", m.status, m.kind, m.cents, at, m.after, m.before)
 		}
 		if seen[got.trace] || !sameTrace || m.trace != "" && got.trace != m.trace {
-			t.Errorf("%s %s of %d: trace %q is forged, repeated or not the one of its request, event or answer", m.status, m.kind, m.cents, got.trace)
+			t.Errorf("%s %s of %d: trace %q is forged, repeated or not the one of its event, answer or deposit request", m.status, m.kind, m.cents, got.trace)
 		}
 		seen[got.trace] = true
 	}
@@ -505,7 +507,7 @@ func (f *flow) foreign(t *testing.T, who *customer, ids map[string]uuid.UUID) {
 		if found == nil {
 			continue
 		}
-		id, known := ids[found[1]]
+		id, known := ids[found[1]] // todos de Ana
 		if !known {
 			t.Errorf("%s: the test has no id of someone else for %s", path, found[0])
 			continue
@@ -513,6 +515,9 @@ func (f *flow) foreign(t *testing.T, who *customer, ids map[string]uuid.UUID) {
 		for method, operation := range item.Operations() {
 			ask := func(id uuid.UUID) reply {
 				return f.call(t, who, method, "/v1"+strings.Replace(path, found[0], id.String(), 1), uuid.NewString(), body(method))
+			}
+			if method == http.MethodGet { // sem isto, um 404 para todos passaria
+				f.must(t, http.StatusOK, f.people[0], method, "/v1"+strings.Replace(path, found[0], id.String(), 1), "", "")
 			}
 			theirs, nobodys := ask(id), ask(uuid.New())
 			want := http.StatusNotFound
