@@ -213,6 +213,14 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
+<p><strong>Os testes de B1 incluem</strong>, além das linhas de contas e sessões do <a href="modelo-de-ameacas.html#contas-e-sessões">modelo de ameaças</a>:</p>
+<ul>
+<li><strong>Login que <a href="seguranca.html#login-que-cruza-com-uma-troca-de-credencial">cruza com uma troca</a>.</strong> O teste para o login entre a leitura da senha e a gravação da sessão. No meio: trocar a senha, encerrar as outras sessões, um administrador encerrar as sessões, dois apagarem o segundo fator, <code>admin reset</code> e <code>admin remove</code>. Depois, o mesmo com a sessão à espera do código. Cada caso nas duas ordens, conferindo resposta, sessões restantes, cookie e código não gasto.</li>
+<li><strong>Duas sessões que mandam encerrar as outras ao mesmo tempo:</strong> uma recebe 204 e fica; a outra, 401.</li>
+<li><strong>Ordem das travas:</strong> login, código, troca de senha, troca de aparelho e encerramento de sessões misturados na mesma conta, com <code>pg_stat_database.deadlocks</code> igual antes e depois.</li>
+<li><strong>Janela que vira durante o cálculo da senha:</strong> o acerto não desconta da janela nova.</li>
+<li><strong>Já no limite, com as 4 vagas ocupadas:</strong> o 429 sai sem esperar vaga. Os 50 palpites simultâneos continuam com 5 conferidos.</li>
+</ul>
 <p><strong>Ordem de junção:</strong> B1, B2, B3, P1, B4, F1, F2. B2 é a frente crítica e merece o revisor mais atento.</p>
 <p><strong>Pronta quando</strong> dois clientes completam no navegador: cadastro, segundo fator, troca de aparelho, carteira, depósito pago na página do provedor, transferência acima e abaixo de R$ 1.000,00, limite atingido, aviso e extrato; e as <a href="regras-financeiras.html#as-regras">regras</a> 1 a 7, 11 e 13 passam, menos a parte da 7 que olha o diário da auditoria.</p>
 <h2 id="etapa-2-administração">Etapa 2. Administração</h2>

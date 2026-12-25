@@ -107,6 +107,14 @@ Cada frente é dona exclusiva dos seus diretórios.
 | **F1** Conta | `web/app/src/features/{auth,security,wallets,dashboard}` | Entrada, segundo fator, carteiras, dashboard | MSW |
 | **F2** Movimentação | `web/app/src/features/{deposits,transfers,transactions,statement,notifications}` | Depósito, transferência, histórico, extrato, avisos | MSW |
 
+**Os testes de B1 incluem**, além das linhas de contas e sessões do [modelo de ameaças](modelo-de-ameacas.md#contas-e-sessões):
+
+- **Login que [cruza com uma troca](seguranca.md#login-que-cruza-com-uma-troca-de-credencial).** O teste para o login entre a leitura da senha e a gravação da sessão. No meio: trocar a senha, encerrar as outras sessões, um administrador encerrar as sessões, dois apagarem o segundo fator, `admin reset` e `admin remove`. Depois, o mesmo com a sessão à espera do código. Cada caso nas duas ordens, conferindo resposta, sessões restantes, cookie e código não gasto.
+- **Duas sessões que mandam encerrar as outras ao mesmo tempo:** uma recebe 204 e fica; a outra, 401.
+- **Ordem das travas:** login, código, troca de senha, troca de aparelho e encerramento de sessões misturados na mesma conta, com `pg_stat_database.deadlocks` igual antes e depois.
+- **Janela que vira durante o cálculo da senha:** o acerto não desconta da janela nova.
+- **Já no limite, com as 4 vagas ocupadas:** o 429 sai sem esperar vaga. Os 50 palpites simultâneos continuam com 5 conferidos.
+
 **Ordem de junção:** B1, B2, B3, P1, B4, F1, F2. B2 é a frente crítica e merece o revisor mais atento.
 
 **Pronta quando** dois clientes completam no navegador: cadastro, segundo fator, troca de aparelho, carteira, depósito pago na página do provedor, transferência acima e abaixo de R$ 1.000,00, limite atingido, aviso e extrato; e as [regras](regras-financeiras.md#as-regras) 1 a 7, 11 e 13 passam, menos a parte da 7 que olha o diário da auditoria.

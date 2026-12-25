@@ -420,6 +420,43 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
+<h2 id="login-que-cruza-com-uma-troca-de-credencial">Login que cruza com uma troca de credencial</h2>
+<p>As <a href="seguranca.html#login-que-cruza-com-uma-troca-de-credencial">regras de gravação da sessão</a>, só em SQL, com <code>core_api</code> e <code>core_admin</code>. O esquema não mudou.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Sem a regra</th>
+<th>Com a regra</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Contador que mudou depois de lido</td>
+<td>Sessão gravada</td>
+<td>Nenhuma sessão gravada</td>
+</tr>
+<tr>
+<td>Sessão gravada logo antes da troca</td>
+<td>Não se aplica</td>
+<td>A troca espera e a apaga</td>
+</tr>
+<tr>
+<td>Administrador removido entre a leitura da senha e a gravação</td>
+<td>Sessão incompleta gravada, porque a remoção não soma ao contador</td>
+<td>Nenhuma, com <code>disabled_at IS NULL</code>, também quando a remoção ainda não terminou</td>
+</tr>
+<tr>
+<td>Duas sessões encerram as outras ao mesmo tempo</td>
+<td>As duas são aceitas e nenhuma sobra</td>
+<td>Uma é aceita e fica; a outra, já encerrada, é recusada</td>
+</tr>
+<tr>
+<td>Duas transações que somam ao contador</td>
+<td>Com <code>FOR SHARE</code> antes do <code>UPDATE</code>: deadlock</td>
+<td>Com o <code>UPDATE</code> primeiro: nenhum</td>
+</tr>
+</tbody></table>
+</div>
 <h2 id="os-testes-falham-quando-a-regra-é-quebrada">Os testes falham quando a regra é quebrada?</h2>
 <p>Quebrei o algoritmo de propósito.</p>
 <div class="table"><table>
@@ -549,6 +586,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><strong>Nada em Go</strong> além do código gerado. As regras do <code>risk</code> são só texto; o arquivo de esquema executa.</li>
 <li>TLS, TLS mútuo e a troca de cada segredo. O NATS foi testado com NKey, sem TLS.</li>
 <li>O login no Go e no navegador: a fila de cálculo da senha, a leitura do cookie e o encerramento de sessões junto com a troca do contador foram provados em roteiro, com um atraso no lugar do Argon2id.</li>
+<li>A leitura antes da fila, o desconto só na mesma janela e a ordem completa das travas de credencial. São regras para o Go, com testes pedidos em <a href="etapas.html#etapa-1-conta-e-dinheiro">B1</a>.</li>
 <li>O teto de 24 horas depois de ligar o segundo fator, a ordem das recusas e as três tentativas são do código, não do banco. Foram provados só no roteiro; os testes de cada <a href="etapas.html">etapa</a> devem repeti-los no Go.</li>
 <li><code>make verify</code> com os seus códigos de saída, a separação do pacote do avaliador e o ensaio de restaurar a versão de referência. Só existem quando houver código.</li>
 <li>O processo do provedor, inclusive a consulta quando o webhook não chega.</li>

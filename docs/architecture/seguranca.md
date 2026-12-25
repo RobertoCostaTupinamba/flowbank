@@ -88,6 +88,27 @@ O dono que ficou para fora depende dos administradores: um bloqueia as carteiras
 - Sair vale na hora. A pessoa pode encerrar as outras sessões.
 - Entrar e sair, falhas e trocas de credencial geram evento para a auditoria.
 
+### Login que cruza com uma troca de credencial
+
+Conferir a senha demora e acontece fora de transação. Nesse intervalo, a senha pode ser trocada, as sessões encerradas ou o administrador removido. Sem as regras abaixo, um login começado com a senha antiga terminaria com uma sessão válida, que a troca já não alcançaria.
+
+1. **Ler junto.** O hash da senha e o `browser_epoch` vêm da mesma consulta. No `core-admin`: `SELECT c.id, c.password_hash, u.browser_epoch FROM admin_credentials($1) c JOIN users u ON u.id = c.id`.
+2. **Gravar só se nada mudou.** A sessão nasce de um `INSERT INTO sessions ... SELECT ... FROM users WHERE id = $1 AND browser_epoch = $2 AND disabled_at IS NULL FOR SHARE`. Zero linhas: o login é recusado. `disabled_at` é necessário porque remover um administrador não soma ao contador.
+3. **Usar o mesmo valor** no cookie de [navegador conhecido](#navegador-conhecido). Reler o contador depois daria um cookie válido a quem entrou com a senha antiga.
+4. **Quem já tem sessão** passa pela mesma dúvida: ela pode ter sido encerrada depois de o pedido chegar. Ao enviar o código do login, confirmar a identidade, trocar a senha, encerrar as outras sessões e ligar, trocar ou desligar o segundo fator, a transação trava `users` e depois procura a linha da própria sessão. Se ela sumiu, desfaz tudo: nenhum código é gasto e nada muda. O contador que vai no cookie é o lido sob essa trava.
+
+| Onde a pessoa estava | Resposta | Por quê |
+|---|---|---|
+| Entrando com e-mail e senha | 401 `invalid_credentials`, igual a senha errada; a tentativa continua contada e gera `login_failed` | Uma resposta própria diria a quem tem a senha antiga que ela estava certa. Quem só teve as sessões encerradas tenta de novo e entra |
+| Enviando o código, ou já dentro | 401 `unauthenticated`; a tentativa de código é descontada | A sessão não existe mais. A tela volta para o login |
+
+**Ordem das travas.** Toda transação que mexe em credencial trava nesta ordem: `users`, `sessions`, `recovery_codes`, `second_factors`. Todas começam por `users`:
+
+- Quem vai mudar `users` começa pelo `UPDATE`. Quem só precisa que ela não mude usa `FOR SHARE`. Nunca `FOR SHARE` e depois `UPDATE`: duas assim travam uma à outra.
+- Sair, renovar o prazo da sessão e limpar as vencidas tocam só `sessions` e não pegam outra trava depois.
+- Os contadores de tentativas ficam em transação própria, fora desta.
+- `remove_admin` apaga `second_factors` antes de `recovery_codes`. Não há risco, porque já segura `users` com exclusividade.
+
 ## Limite de tentativas
 
 | Contador | Conta | Limite |
@@ -100,13 +121,21 @@ O dono que ficou para fora depende dos administradores: um bloqueia as carteiras
 | Consulta de cliente, por administrador | Toda consulta | 60 por minuto |
 
 - Os contadores ficam no **banco**, comuns a todas as réplicas, e sobrevivem a uma reinicialização.
-- A tentativa é contada **antes** de conferir a senha e descontada se der certo. Contada depois, 50 palpites simultâneos passariam todos. Conferido: com limite 5, só 5 chegam a ser verificados.
+- A tentativa é contada **antes** de conferir a senha e [descontada](#como-uma-tentativa-é-contada) se der certo. Contada depois, 50 palpites simultâneos passariam todos. Conferido: com limite 5, só 5 chegam a ser verificados.
 - **Conta só quem já tem uma das 4 vagas de cálculo da senha.** Contando quem ainda está na fila, 100 pessoas com a senha certa, entrando juntas de navegadores novos, geravam 59 recusas falsas; assim, nenhuma.
 - **Os dois contadores de login somam na mesma transação**, sempre o de IP + e-mail primeiro. Se um deles passar do limite, nada é somado e a senha não é conferida: uma tentativa recusada não prejudica outra pessoa.
 - Atingido o limite, até a senha certa recebe 429, com `Retry-After`. Se passasse, quem adivinha saberia que acertou.
 - **Atrás da rede do Docker todos podem aparecer com o mesmo IP.** Daí três efeitos aceitos. Enquanto alguém tenta senhas em muitas contas, quem entra por um navegador **novo** espera; quem já usa o sistema não percebe. Quem errar de propósito a senha de alguém faz essa pessoa esperar até um minuto, mesmo em navegador conhecido. E quem fizer 30 cadastros por minuto atrasa os cadastros dos outros.
 - **O que ainda passa:** uma senha comum pode ser tentada em 30 contas por minuto a partir de cada endereço. Sem o contador por IP, seriam cerca de 200 por segundo.
 - Não há bloqueio permanente de conta, para que um atacante não tranque a vítima de vez.
+
+### Como uma tentativa é contada
+
+1. **Antes da fila:** uma leitura, sem somar, dos mesmos contadores. Quem já está no limite, em uma janela que ainda não venceu, recebe 429 na hora e não ocupa a fila. É só um atalho: passar por ele não garante nada.
+2. **Com a vaga:** a tentativa é somada. É esta contagem que decide, porque muitos podem ter passado juntos pela leitura. Ela devolve o `window_started_at` de cada contador.
+3. **Se der certo:** desconta 1 de cada contador somado, só `WHERE window_started_at` for o mesmo que a contagem devolveu. Se a janela virou enquanto a senha era conferida, não há o que descontar: tirar da janela nova daria palpites a mais.
+
+O desconto do segundo fator segue a mesma regra. Nenhuma conexão com o banco fica presa durante a fila ou o cálculo da senha.
 
 ### Navegador conhecido
 
@@ -120,7 +149,8 @@ Um cookie que diz "esta conta já entrou neste navegador". Serve **só** para n�
 | Assinatura | HMAC-SHA256, em base64url sem `=`, dos bytes `flowbank-browser-v1\n<app ou admin>\n<id>\n<contador>\n<emissão>`, com `\n` como quebra de linha |
 | Chave | 32 bytes aleatórios. `browser_key_app` fica só no `core-api`; `browser_key_admin`, só no `core-admin` |
 | Quando é emitido | Sempre que uma sessão fica completa: depois da senha e, para quem tem segundo fator, também do código. No cadastro, idem. Cada login renova os 30 dias |
-| Quando é aceito | A assinatura confere, o id é o da conta do e-mail digitado, o contador é o atual e a emissão tem menos de 30 dias. Fora disso, o login segue como se não houvesse cookie, sem erro diferente |
+| Como se confere | Separa em exatamente cinco partes, refaz os bytes assinados com o texto recebido, sem converter nada, e compara com `hmac.Equal`. Só depois disso interpreta id, contador e emissão |
+| Quando é aceito | A assinatura confere, o id é o da conta do e-mail digitado, o contador é o atual e a emissão não está no futuro e tem menos de 30 dias. Fora disso, o login segue como se não houvesse cookie, sem erro diferente |
 | Quando deixa de valer | Tudo que encerra as outras sessões soma 1 ao contador, na mesma transação: trocar a senha; encerrar as outras sessões; ligar, trocar ou desligar o segundo fator; um administrador encerrar as sessões; dois apagarem o segundo fator; `admin reset`. O navegador que fez a mudança recebe um cookie novo. Também: 30 dias, ou a troca da chave |
 | Sair | **Não** invalida. É ao entrar de novo que ele serve |
 | Duas contas no mesmo navegador | Só a última a entrar é conhecida |

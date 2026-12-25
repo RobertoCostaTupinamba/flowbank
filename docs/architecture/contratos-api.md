@@ -66,8 +66,8 @@ Formato `application/problem+json`. O cliente decide pelo `code`; `title` é a m
 | HTTP | `code` | Quando |
 |---|---|---|
 | 400 | `invalid_request` | Só três casos: corpo que não é um objeto JSON legível, UUID malformado em qualquer lugar, `Idempotency-Key` ausente ou malformada |
-| 401 | `unauthenticated` | Sem sessão, vencida, encerrada ou ainda sem o segundo fator |
-| 401 | `invalid_credentials` | E-mail ou senha errados, sem dizer qual |
+| 401 | `unauthenticated` | Sem sessão, vencida, ainda sem o segundo fator, ou encerrada, mesmo que [enquanto o pedido era atendido](seguranca.md#login-que-cruza-com-uma-troca-de-credencial) |
+| 401 | `invalid_credentials` | E-mail ou senha errados, sem dizer qual. Também quando a senha é trocada, as sessões são encerradas ou o administrador é removido [durante o login](seguranca.md#login-que-cruza-com-uma-troca-de-credencial) |
 | 401 | `invalid_code` | Código errado, vencido, já usado, ou de recuperação onde só serve o do aplicativo, sem dizer qual. A mensagem manda esperar o próximo código. Também ao confirmar um segundo fator que ninguém pediu ou cujo prazo de 10 minutos venceu |
 | 403 | `cross_origin` | Requisição de escrita vinda de outro site |
 | 403 | `step_up_required` | Falta código dos últimos 5 minutos |
