@@ -3,6 +3,9 @@ package coretest_test
 import (
 	"bytes"
 	"net/http"
+	"os"
+	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -73,7 +76,33 @@ func TestFaultInAProcess(t *testing.T) {
 	if code := coretest.Process(t, pg, "api", "FAULT=nonsense").WaitExit(t).ExitCode(); code != 2 {
 		t.Errorf("exit code %d, want 2", code)
 	}
-	coretest.Process(t, pg, "admin", "FAULT=").Ready(t)
+	// Com a pasta vazia do teste, o processo não acharia os seus segredos.
+	coretest.Process(t, pg, "admin", "FAULT=", "SECRETS_DIR="+t.TempDir()).Ready(t)
+}
+
+// Sem descritores livres, o vigia que apagaria a pasta do binário não inicia. O limite vale para o processo inteiro,
+// e por isso o caso roda em outro.
+func TestNoFolderLeftWithoutAGuard(t *testing.T) {
+	if os.Getenv("NO_DESCRIPTORS") != "" {
+		var limit syscall.Rlimit
+		must(t, syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limit))
+		limit.Cur = 3
+		must(t, syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limit))
+		coretest.Process(t, nil, "api")
+		return
+	}
+	dir := t.TempDir()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestNoFolderLeftWithoutAGuard$") //nolint:gosec // este mesmo teste
+	cmd.Env = append(os.Environ(), "NO_DESCRIPTORS=1", "TMPDIR="+dir)
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "too many open files") {
+		t.Fatalf("got %v, want the guard not to start:\n%s", err, out)
+	}
+	left, err := os.ReadDir(dir)
+	must(t, err)
+	if len(left) != 0 {
+		t.Errorf("left %v", left)
+	}
 }
 
 func TestWorkerWithTheFakeProvider(t *testing.T) {

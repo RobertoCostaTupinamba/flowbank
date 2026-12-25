@@ -50,7 +50,8 @@ type Core struct {
 // Para dois iguais, chame duas vezes. Volta sem esperar: chame Ready, a não ser que ele deva cair antes.
 //
 // O worker precisa, antes, de testkit.NATS e de FakeProvider, que dão os segredos dele, e o endereço do provedor vai em
-// env: "PROVIDER_URL="+provider.URL. env vale mais que o resto do ambiente.
+// env: "PROVIDER_URL="+provider.URL. env vale mais que o resto, menos
+// em SECRETS_DIR.
 //
 // Com FAULT em env, mesmo vazia, a compilação é a que tem os pontos de parada. Só ela lê FAULT, também em Restart.
 //
@@ -84,10 +85,10 @@ func Process(t *testing.T, pg *testkit.PG, command string, env ...string) *Core 
 		transport.TLSClientConfig.ServerName = "core-worker" // o nome de produção, que está no certificado
 	}
 	c.Client = &http.Client{Transport: transport, Timeout: 15 * time.Second} // mais que os 10 s do servidor
-	c.Process = testkit.Start(t, path, []string{"core", command}, append([]string{
-		"SECRETS_DIR=" + testkit.OnlySecrets(t, names...), "CORE_DB_HOST=" + pg.Addr(),
-		"HTTP_ADDR=" + c.Addr, "INTERNAL_ADDR=" + c.Addr, "WEB_DIR=", // cada processo só lê um dos dois endereços
-	}, env...))
+	env = append([]string{
+		"CORE_DB_HOST=" + pg.Addr(), "HTTP_ADDR=" + c.Addr, "INTERNAL_ADDR=" + c.Addr, "WEB_DIR=", // cada processo só lê um dos dois endereços
+	}, env...)
+	c.Process = testkit.Start(t, path, []string{"core", command}, append(env, "SECRETS_DIR="+testkit.OnlySecrets(t, names...)))
 	return c
 }
 
@@ -137,16 +138,10 @@ func compile(flags ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	guard := exec.Command("/bin/sh", "-c", `read line; rm -rf "$0"`, dir) //nolint:gosec,noctx // pasta criada acima; termina com o pipe
-	guard.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}               // o Ctrl+C do teste não o alcança
-	alive, err := guard.StdinPipe()
-	if err != nil {
+	if err := removeAtExit(dir); err != nil {
+		_ = os.RemoveAll(dir)
 		return "", err
 	}
-	if err := guard.Start(); err != nil {
-		return "", err
-	}
-	binaryGuards = append(binaryGuards, alive)
 
 	path := filepath.Join(dir, "core")
 	args := append([]string{"build", "-race", "-o", path}, flags...)
@@ -154,4 +149,18 @@ func compile(flags ...string) (string, error) {
 		return "", fmt.Errorf("compilar cmd/core: %w\n%s", err, out)
 	}
 	return path, nil
+}
+
+func removeAtExit(dir string) error {
+	guard := exec.Command("/bin/sh", "-c", `read line; rm -rf "$0"`, dir) //nolint:gosec,noctx // pasta de compile; termina com o pipe
+	guard.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}               // o Ctrl+C do teste não o alcança
+	alive, err := guard.StdinPipe()
+	if err != nil {
+		return err
+	}
+	if err := guard.Start(); err != nil { // já fecha as duas pontas do pipe
+		return err
+	}
+	binaryGuards = append(binaryGuards, alive)
+	return nil
 }
