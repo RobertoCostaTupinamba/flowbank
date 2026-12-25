@@ -180,6 +180,8 @@ services:
       NATS_URL: *nats-url
       RETRY_BASE: *retry-base
       WEBHOOK_DESTINATION: &destination "${WEBHOOK_DESTINATION:-flowbank-local}"
+      PROVIDER_URL: "${PROVIDER_URL:-https://provider:8443/v1}"
+      PROVIDER_PAGE_URL: &provider-page "${PROVIDER_PAGE_URL:-http://provider.localhost:${PROVIDER_PORT:-18090}}"
       RECONCILE_INTERVAL: "${RECONCILE_INTERVAL:-5m}"
       PROVIDER_POLL_FAST: "${PROVIDER_POLL_FAST:-2m}"
       PROVIDER_POLL_SLOW: "${PROVIDER_POLL_SLOW:-10m}"
@@ -206,6 +208,7 @@ services:
     environment:
       RETRY_BASE: *retry-base
       WEBHOOK_DESTINATION: *destination
+      PROVIDER_PAGE_URL: *provider-page
       CHARGE_TTL: "${CHARGE_TTL:-24h}"
       OTEL_EXPORTER_OTLP_ENDPOINT: *otel
     secrets: [ca.crt, provider.crt, provider.key, webhook.key]

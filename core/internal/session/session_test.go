@@ -185,6 +185,53 @@ func TestSession(t *testing.T) {
 		}
 	})
 
+	t.Run("recent code", func(t *testing.T) {
+		s := f.authenticate(t, "app", f.create(t, f.AddUser(t, "customer"), "app", "full", false))
+		recent := func() (ok bool, err error) {
+			err = db.InTx(t.Context(), f.pool["app"], func(tx pgx.Tx) (err error) {
+				ok, err = session.RecentCode(t.Context(), tx, s)
+				return err
+			})
+			return ok, err
+		}
+		want := func(name string, want bool) {
+			t.Helper()
+			if ok, err := recent(); err != nil || ok != want {
+				t.Errorf("%s: got %v, %v; want %v", name, ok, err, want)
+			}
+		}
+		want("no code", false)
+		for age, ok := range map[string]bool{"0 seconds": true, "4 minutes 59 seconds": true, "5 minutes 1 second": false} {
+			f.exec(t, "UPDATE sessions SET strong_auth_at = clock_timestamp() - $2::text::interval WHERE token_hash = $1", s.TokenHash[:], age)
+			want(age, ok)
+		}
+
+		// A transação pode ter esperado pelas contas: vale o relógio de agora, não o do começo dela.
+		inTx(t, f.pool["app"], func(tx pgx.Tx) error {
+			f.exec(t, "UPDATE sessions SET strong_auth_at = now() - interval '4 minutes 59 seconds' WHERE token_hash = $1", s.TokenHash[:])
+			if _, err := tx.Exec(t.Context(), "SELECT pg_sleep(1.5)"); err != nil {
+				return err
+			}
+			if ok, err := session.RecentCode(t.Context(), tx, s); err != nil || ok {
+				t.Errorf("after a wait: got %v, %v; want false", ok, err)
+			}
+			return nil
+		})
+
+		// Quem encerra a sessão já a apagou e ainda não terminou: a resposta sai sem esperar, como se viesse antes.
+		f.exec(t, "UPDATE sessions SET strong_auth_at = clock_timestamp() WHERE token_hash = $1", s.TokenHash[:])
+		inTx(t, f.pool["app"], func(tx pgx.Tx) error {
+			if err := session.Revoke(t.Context(), tx, s); err != nil {
+				return err
+			}
+			want("while it ends", true)
+			return nil
+		})
+		if ok, err := recent(); ok || !errors.Is(err, session.ErrStale) {
+			t.Errorf("ended: got %v, %v; want ErrStale", ok, err)
+		}
+	})
+
 	t.Run("an ended session changes nothing", func(t *testing.T) {
 		user := f.AddUser(t, "customer")
 		token := f.create(t, user, "app", "full", false)
