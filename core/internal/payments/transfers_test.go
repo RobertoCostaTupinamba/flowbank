@@ -119,6 +119,13 @@ func (w *world) sameKey(t *testing.T) {
 	}
 	w.wantBalance(t, from, 1000)
 
+	// O id de um depósito é a chave do crédito dele, que é outro tipo de movimento: não ocupa a da transferência.
+	credited := scan[uuid.UUID](t, w.pg, "SELECT id FROM deposits WHERE wallet_id = $1", from)
+	transaction(t, w.transfer(t, ana, credited, from, to, 300))
+	w.wantRecorded(t, credited, 2)
+	w.wantBalance(t, from, 700)
+	transaction(t, w.transfer(t, bia, uuid.New(), to, from, 300))
+
 	// A rejeição também consome a chave, mesmo que agora houvesse saldo.
 	key = uuid.New()
 	rejection := wantProblem(t, "rejected", w.transfer(t, ana, key, from, to, 1001), http.StatusUnprocessableEntity, "insufficient_funds")
