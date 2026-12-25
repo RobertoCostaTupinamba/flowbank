@@ -2,7 +2,7 @@ import { Card, EmptyState, MoneyField, ProblemAlert, Question, Skeleton, TextFie
 import { formatCents, parseCents } from '@flowbank/shared/money'
 import { ApiProblem } from '@flowbank/shared/problem'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '../../api'
 import { Operation } from '../../pending/Operation'
 import { listPending } from '../../pending/store'
@@ -54,6 +54,12 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
     mutationFn: async (wallet_id: string) =>
       (await api.GET('/recipients/{wallet_id}', { params: { path: { wallet_id } } })).data!,
   })
+  // Voltar ou mudar a escolha descarta a consulta em curso: a resposta dela é de outra pergunta.
+  const question = useRef(0)
+  const discardLookup = () => {
+    question.current++
+    lookup.reset()
+  }
 
   if (operation)
     return <Operation own userId={userId} pending={operation} start="send" closeLabel="Nova transferência" onClose={restart} />
@@ -81,6 +87,7 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
   const cents = parseCents(amount)
 
   const go = (next: typeof step) => {
+    discardLookup()
     setError(undefined)
     setStep(next)
   }
@@ -95,11 +102,14 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
     const id = code.trim().toLowerCase()
     if (!UUID.test(id)) return setError('Confira o código: ele tem 36 caracteres, como na tela da carteira.')
     if (id === sourceId) return setError('O destino precisa ser diferente da origem.')
+    const asked = ++question.current
     try {
       const found = await lookup.mutateAsync(id)
+      if (asked !== question.current) return
       setDestination({ id, name: found.display_name })
       go('amount')
     } catch (failure) {
+      if (asked !== question.current) return
       const problem = failure instanceof ApiProblem ? failure : undefined
       if (problem?.code === 'not_found') setError('Não encontramos carteira com esse código.')
       else if (problem?.retryAfter) setError(`${problem.message} Espere ${problem.retryAfter} s para tentar de novo.`)
@@ -158,7 +168,10 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
             key="own"
             legend="Destino"
             value={ownId}
-            onChange={setOwnId}
+            onChange={(id) => {
+              discardLookup()
+              setOwnId(id)
+            }}
             options={[
               { id: '', label: 'Outra pessoa, pelo código' },
               ...others.map((w) => ({ id: w.id, label: w.name, detail: 'Sua carteira' })),
@@ -170,7 +183,10 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
             key="code"
             label="Código da carteira de destino"
             value={code}
-            onChange={(event) => setCode(event.target.value)}
+            onChange={(event) => {
+              discardLookup()
+              setCode(event.target.value)
+            }}
             error={error}
             autoComplete="off"
             spellCheck={false}

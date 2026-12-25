@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listPending } from '../../pending/store'
 import { click, open, server, storeFromOtherTab, type, wait } from '../../test/app'
@@ -135,6 +135,41 @@ describe('transferir', () => {
     await click('Continuar')
     await confirm()
     expect(posts[0]!.body).toMatchObject({ destination_wallet_id: savings.id })
+  })
+
+  // I4: a resposta de uma consulta que a pessoa já deixou para trás.
+  it.each([
+    ['voltar e trocar a origem', async () => {
+      await click('Voltar')
+      await click(/Reserva/, 'radio')
+    }, 'De qual carteira?'],
+    ['editar o código', async () => type('Código da carteira de destino', recipient.replace(/2$/, '9')), 'Para quem você quer transferir?'],
+    ['escolher uma carteira própria', async () => click(/Reserva/, 'radio'), 'Para quem você quer transferir?'],
+  ])('resposta do destinatário depois de %s é descartada', async (_name, change, title) => {
+    const savings = { ...wallet, id: '019b5170-0a00-7000-8000-000000000003', name: 'Reserva' }
+    let status = 200
+    server.use(
+      http.get('*/v1/wallets', () => HttpResponse.json({ items: [wallet, savings] })),
+      http.get('*/v1/recipients/:id', async () => {
+        await delay(500)
+        return HttpResponse.json({ wallet_id: recipient, display_name: 'Bruno Fictício', status, code: 'not_found', title: 'x' }, { status })
+      }),
+    )
+    for (status of [200, 404]) {
+      const { unmount } = open('/transferir')
+      await wait(10)
+      await click(/Principal/, 'radio')
+      await click('Continuar')
+      type('Código da carteira de destino', recipient)
+      await click('Continuar')
+      await wait(100)
+      await change()
+      await wait(1_000)
+      expect(heading(title)).toBeTruthy()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Continuar' }).disabled).toBe(false)
+      unmount()
+    }
   })
 
   it.each([
