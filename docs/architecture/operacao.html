@@ -398,6 +398,10 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Ler o log. Os motivos comuns são segredo ausente e papel de banco errado</td>
 </tr>
 <tr>
+<td><code>core-migrate</code> ou <code>audit-migrate</code> recusa: versão <code>dirty</code></td>
+<td><a href="#migração-interrompida">Migração interrompida</a></td>
+</tr>
+<tr>
 <td>Muitos 503</td>
 <td>Conferir <code>/readyz</code> e as travas em <code>pg_stat_activity</code>. Se nem o <code>psql</code> entra, <a href="#conexões-esgotadas">conexões esgotadas</a></td>
 </tr>
@@ -492,6 +496,43 @@ docker compose exec postgres-core getent hosts &lt;endereço&gt;
 <li>Guardar o log dele e pará-lo: <code>docker compose logs &lt;serviço&gt; &gt; suspeito.log</code> e <code>docker compose stop &lt;serviço&gt;</code>. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.</li>
 <li>Tratar como invasão: não religar antes de achar a causa, <a href="#trocar-um-segredo">trocar os segredos</a> dele e rodar <code>make verify</code>.</li>
 </ol>
+<h3 id="migração-interrompida">Migração interrompida</h3>
+<p>A ferramenta marca a versão como <code>dirty</code> antes de aplicar o arquivo e só desmarca no fim. Se for interrompida no meio, ou se o SQL falhar, toda execução seguinte recusa. Cada arquivo entra inteiro ou não entra, mas <strong>a marca não diz qual dos dois</strong>: quando só o programa cai, o PostgreSQL pode terminar o arquivo sozinho.</p>
+<ol>
+<li>Não ligar os serviços que usam esse banco. Se eles já tinham dados, guardar uma cópia com <code>pg_dump</code>.</li>
+<li>Rodar a migração outra vez. Ela espera a anterior terminar, e a recusa por <code>dirty</code> garante que nada mais está em andamento.</li>
+<li>Ver a versão e se o arquivo entrou, com <code>docker compose exec postgres-core psql -U core_owner flowbank</code> ou <code>docker compose exec postgres-audit psql -U audit_owner audit</code>:</li>
+</ol>
+<pre><code class="language-sql">SELECT version, dirty FROM schema_migrations;
+\dt
+</code></pre>
+<p>A versão 1 entrou se a lista tem outras tabelas além de <code>schema_migrations</code>. Nas seguintes, procurar algo que o arquivo <code>NNNN</code> daquela versão cria ou muda: basta uma coisa, porque entram todas juntas.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>O arquivo</th>
+<th>Comando</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Entrou</td>
+<td><code>UPDATE schema_migrations SET dirty = false;</code></td>
+</tr>
+<tr>
+<td>Não entrou, versão 1</td>
+<td><code>TRUNCATE schema_migrations;</code></td>
+</tr>
+<tr>
+<td>Não entrou, versão 2 ou maior</td>
+<td><code>UPDATE schema_migrations SET version = version - 1, dirty = false;</code></td>
+</tr>
+</tbody></table>
+</div>
+<ol start="4">
+<li>Se o log da primeira falha mostra erro de SQL, e não queda de conexão, corrigir o arquivo antes: ele falharia de novo.</li>
+<li>Rodar <code>docker compose run --rm core-migrate</code> ou <code>docker compose run --rm audit-migrate</code>. Tem de sair com 0. Conferir a versão de novo e ligar os serviços.</li>
+</ol>
+<p><strong>Não marcar como aplicado sem conferir.</strong> Os serviços ligariam em um banco incompleto.</p>
 <h3 id="trocar-um-segredo">Trocar um segredo</h3>
 <div class="table"><table>
 <thead>
@@ -550,11 +591,62 @@ COMMIT;
 <li>Iniciar com <code>docker compose start core-api core-admin core-worker</code> e rodar <code>docker compose exec core-worker flowbank core reconcile</code> e <code>docker compose exec audit flowbank audit compare</code>. Os dois têm de sair com 0; se um sair com 2, outra conferência estava rodando: repetir.</li>
 </ol>
 <p>Se o passo 3 falhar com <code>wallet_not_negative</code>, a pessoa já gastou dinheiro que não existia. Nada foi alterado (executar <code>ROLLBACK</code>). A partir daí é decisão do dono.</p>
+<h3 id="restaurar-uma-cópia-do-banco-do-core">Restaurar uma cópia do banco do core</h3>
+<p><strong>Só em um banco vazio criado pelo <code>init.sh</code></strong>, antes do <code>core-migrate</code>. Parte da proteção não vem na cópia: os <a href="#conexões-com-o-banco-do-core">limites de conexão</a> ficam nos papéis, e as <a href="modelo-de-dados.html#travas-nomeadas">travas nomeadas</a>, em funções do sistema, que <code>core_owner</code> não pode mudar. Em outro banco, os dados voltam certos e a proteção se perde.</p>
+<ol>
+<li>Restaurar, com os processos do core parados:</li>
+</ol>
+<pre><code class="language-bash">docker compose exec -T postgres-core psql -v ON_ERROR_STOP=1 -q -U core_owner flowbank &lt; antes.sql
+</code></pre>
+<ol start="2">
+<li><strong>Não se guiar pelos avisos.</strong> São 44, <code>no privileges were granted</code> ou <code>could be revoked</code>, iguais no banco certo e no errado. Qualquer <code>ERROR</code> interrompe; o motivo comum é o banco não estar vazio.</li>
+<li>Conferir, com <code>docker compose exec postgres-core psql -U core_owner flowbank</code>:</li>
+</ol>
+<pre><code class="language-sql">SELECT rolname AS papel, rolconnlimit AS conexoes,
+       (SELECT string_agg(p.oid::regprocedure::text, &#39;, &#39;) FROM pg_proc p
+         WHERE p.pronamespace = &#39;pg_catalog&#39;::regnamespace AND p.proname LIKE &#39;%advisory%&#39;
+           AND has_function_privilege(r.oid, p.oid, &#39;EXECUTE&#39;)) AS travas
+  FROM pg_roles r WHERE rolname IN (&#39;core_api&#39;, &#39;core_admin&#39;, &#39;core_worker&#39;, &#39;core_auditor&#39;) ORDER BY 1;
+</code></pre>
+<div class="table"><table>
+<thead>
+<tr>
+<th><code>papel</code></th>
+<th><code>conexoes</code></th>
+<th><code>travas</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core_admin</code></td>
+<td>22</td>
+<td>vazio</td>
+</tr>
+<tr>
+<td><code>core_api</code></td>
+<td>42</td>
+<td><code>pg_advisory_xact_lock(bigint)</code></td>
+</tr>
+<tr>
+<td><code>core_auditor</code></td>
+<td>8</td>
+<td>vazio</td>
+</tr>
+<tr>
+<td><code>core_worker</code></td>
+<td>20</td>
+<td><code>pg_try_advisory_lock(integer,integer)</code></td>
+</tr>
+</tbody></table>
+</div>
+<ol start="4">
+<li>Se algo diferir, não ligar os processos: o banco não veio do <code>init.sh</code>. Criar outro e restaurar de novo.</li>
+<li>Ligar os processos e rodar <code>make verify</code>. O diário da auditoria guarda o que veio depois da cópia, então a diferença aparece como divergência, e é verdadeira.</li>
+</ol>
 <h3 id="refazer-o-risk">Refazer o risk</h3>
 <p>Serve quando o arquivo do <code>risk</code> se perdeu ou quando uma regra mudou e deve valer para o passado. A posição do leitor fica no NATS: sem recriá-lo, os eventos já confirmados não voltariam.</p>
 <ol>
 <li><code>docker compose stop risk</code></li>
-<li><code>docker compose run --rm risk flowbank risk wipe</code>, que apaga o arquivo.</li>
+<li><code>docker compose run --rm risk wipe</code>, que apaga o arquivo.</li>
 <li><code>docker compose run --rm nats-setup reset-reader risk</code>, que apaga e recria o leitor desde o primeiro evento. Só este container tem a chave para isso.</li>
 <li><code>docker compose start risk</code></li>
 </ol>

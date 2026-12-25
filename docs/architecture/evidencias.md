@@ -122,6 +122,11 @@ Com o esquema novo:
 | Duas cópias do `core-admin` com tudo ocupado | Limite 20: `/readyz` responde 503 nas duas. Limite 22: 200 |
 | 100 conexões paradas no pedido de senha, sem credencial | Ninguém entra por 59 s, nem o superusuário. **Risco aceito** |
 | [Procedimento](operacao.md#conexões-esgotadas) nesse caso | Mostra o container de origem. Pará-lo libera o banco em menos de 1 s |
+| Cópia do banco [restaurada](operacao.md#restaurar-uma-cópia-do-banco-do-core) em outro criado pelo `init.sh`, com 20 depósitos | Dados, gatilhos e permissões iguais aos do original |
+| A mesma cópia em um banco sem o `init.sh` | Todos os papéis voltam a usar todas as travas, sem limite de conexões, e os avisos são os mesmos 44 |
+| Migração com a conexão derrubada pelo servidor, no core e na auditoria | Nada é criado, e a versão fica `dirty` |
+| Migração cujo programa perde a conexão | O PostgreSQL termina o arquivo: tudo criado, e a versão também fica `dirty` |
+| [Procedimento](operacao.md#migração-interrompida) nos dois casos, com as versões 1 e 2 | A migração volta a sair sem erro, com todas as tabelas |
 | Mensagem reprocessada que morre de novo, com `core_worker` | Volta a ficar em aberto, com a causa nova. Conteúdo e data não podem ser alterados |
 | Cobrança recusada ou vencida com data de pagamento; paga sem ela; devolvida com outra | O banco do provedor recusa |
 | Testes da etapa 0: migrações, publicador, leitores, papéis, `ledger` e `testkit` | Passam, com dois ajustes: um teste e uma função de apoio usavam travas que agora são negadas |

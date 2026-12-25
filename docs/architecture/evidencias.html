@@ -397,6 +397,26 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Mostra o container de origem. Pará-lo libera o banco em menos de 1 s</td>
 </tr>
 <tr>
+<td>Cópia do banco <a href="operacao.html#restaurar-uma-cópia-do-banco-do-core">restaurada</a> em outro criado pelo <code>init.sh</code>, com 20 depósitos</td>
+<td>Dados, gatilhos e permissões iguais aos do original</td>
+</tr>
+<tr>
+<td>A mesma cópia em um banco sem o <code>init.sh</code></td>
+<td>Todos os papéis voltam a usar todas as travas, sem limite de conexões, e os avisos são os mesmos 44</td>
+</tr>
+<tr>
+<td>Migração com a conexão derrubada pelo servidor, no core e na auditoria</td>
+<td>Nada é criado, e a versão fica <code>dirty</code></td>
+</tr>
+<tr>
+<td>Migração cujo programa perde a conexão</td>
+<td>O PostgreSQL termina o arquivo: tudo criado, e a versão também fica <code>dirty</code></td>
+</tr>
+<tr>
+<td><a href="operacao.html#migração-interrompida">Procedimento</a> nos dois casos, com as versões 1 e 2</td>
+<td>A migração volta a sair sem erro, com todas as tabelas</td>
+</tr>
+<tr>
 <td>Mensagem reprocessada que morre de novo, com <code>core_worker</code></td>
 <td>Volta a ficar em aberto, com a causa nova. Conteúdo e data não podem ser alterados</td>
 </tr>

@@ -62,6 +62,7 @@ Nenhum papel da aplicação altera saldo, transação, lançamento ou uso diári
 - Arquivos `NNNN_nome.up.sql` por serviço, aplicados por `flowbank <serviço> migrate` com golang-migrate. No SQLite, o próprio serviço aplica ao iniciar.
 - A primeira de cada serviço é o arquivo deste diretório, sem mudanças.
 - Só avançam. Desfazer é escrever outra migração.
+- Cada arquivo entra inteiro ou não entra: sem `BEGIN`, `COMMIT` nem `CONCURRENTLY`. Disso depende o procedimento para uma [migração interrompida](operacao.md#migração-interrompida).
 - Quem precisar de migração pede ao Tech Lead, para não haver dois arquivos com o mesmo número.
 
 ## Travas nomeadas
