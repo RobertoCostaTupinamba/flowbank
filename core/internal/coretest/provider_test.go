@@ -120,7 +120,7 @@ func TestProviderCharges(t *testing.T) {
 func TestProviderListsWhatWasPaid(t *testing.T) {
 	p := coretest.FakeProvider(t)
 	core, audit := apiClient(t, p, "core-worker-client"), apiClient(t, p, "audit-client")
-	references := make([]uuid.UUID, 8)
+	references := make([]uuid.UUID, 10)
 	for i := range references {
 		references[i] = uuid.New()
 		create(t, core, references[i], int64(i+1))
@@ -130,6 +130,10 @@ func TestProviderListsWhatWasPaid(t *testing.T) {
 	from := time.Now()
 	p.Settle(t, references[6], providerclient.ChargeStatusDeclined)
 	p.Settle(t, references[7], providerclient.ChargeStatusExpired)
+	for i, last := range map[int]providerclient.ChargeStatus{8: providerclient.ChargeStatusExpired, 9: providerclient.ChargeStatusDeclined} {
+		p.Settle(t, references[i], providerclient.ChargeStatusPaid)
+		p.Settle(t, references[i], last) // fora de ordem: a situação é a última, e só uma paga tem settled_at
+	}
 	var want []uuid.UUID
 	for _, i := range []int{5, 3, 4, 1, 2} { // a ordem é a do pagamento, e não a da criação
 		time.Sleep(time.Millisecond)

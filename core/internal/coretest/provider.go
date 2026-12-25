@@ -195,14 +195,18 @@ func (p *Provider) change(t *testing.T, reference uuid.UUID, change func(*charge
 }
 
 // Settle muda a situação da cobrança. Aceita qualquer ordem, como pagar uma vencida: o provedor simulado não faz isso,
-// mas um de verdade pode fazer. Não envia nada.
+// mas um de verdade pode fazer. Só uma cobrança paga, ou paga e devolvida, tem settled_at. Não envia nada.
 func (p *Provider) Settle(t *testing.T, reference uuid.UUID, status providerclient.ChargeStatus) {
 	t.Helper()
 	p.change(t, reference, func(c *charge) {
 		now := time.Now().UTC()
 		c.Status, c.changedAt = providerclient.CreatedChargeStatus(status), now
-		if status == providerclient.ChargeStatusPaid {
+		switch status {
+		case providerclient.ChargeStatusPaid:
 			c.SettledAt = &now
+		case providerclient.ChargeStatusReturned: // foi paga, e a data continua
+		default:
+			c.SettledAt = nil
 		}
 	})
 }
