@@ -3,6 +3,7 @@ import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-
 import { useEffect } from 'react'
 import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
+import { signal } from './features/auth/session'
 import { routes } from './routes'
 
 // Só consulta com `live` (queries.ts) se atualiza sozinha: a de destinatário conta tentativas no servidor.
@@ -28,8 +29,15 @@ const router = createBrowserRouter(routes)
 const reloadPage = () => window.location.reload()
 
 export function App({ reload = reloadPage }: { reload?: () => void }) {
-  // Outra aba entrou ou saiu: recarregar descarta o que era do usuário anterior.
-  useEffect(() => watchSessionUser(reload), [reload])
+  // Outra aba entrou ou saiu: a área protegida some na hora, e recarregar descarta o que era do usuário anterior.
+  useEffect(
+    () =>
+      watchSessionUser(() => {
+        signal('drop')
+        reload()
+      }),
+    [reload],
+  )
   return (
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

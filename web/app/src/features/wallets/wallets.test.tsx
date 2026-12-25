@@ -59,7 +59,11 @@ it('sem área de transferência, manda selecionar o código', async () => {
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error())
   await user.click(button)
   await screen.findByText(/selecione o código/)
-  expect(screen.getByText(wallet.id)).toBeTruthy()
+  const field = screen.getByLabelText<HTMLInputElement>('Código da carteira')
+  expect(field.readOnly).toBe(true)
+  await user.tab({ shift: true })
+  expect(document.activeElement).toBe(field)
+  expect(field.value.slice(field.selectionStart!, field.selectionEnd!)).toBe(wallet.id)
 })
 
 it('carteira bloqueada diz que recebe, mas não envia', async () => {

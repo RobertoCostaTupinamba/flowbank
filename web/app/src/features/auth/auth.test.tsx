@@ -39,9 +39,12 @@ describe('entrar', () => {
     [503, 'temporarily_unavailable'],
   ])('%i %s: mostra a mensagem e continua na tela', async (status, code) => {
     server.use(problem('post', '/sessions', status, code))
-    await login()
+    const app = await login()
     expect((await screen.findByRole('alert')).textContent).toContain(`Mensagem de ${code}.`)
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Entrar')
+    // Senha não fica depois da tentativa, nem no campo nem no cache.
+    expect(screen.getByLabelText<HTMLInputElement>('Senha').value).toBe('')
+    expect(app.client.getMutationCache().getAll()).toEqual([])
     expect(localStorage.getItem('flowbank.user')).toBeNull()
   })
 
@@ -90,6 +93,13 @@ describe('código de acesso', () => {
     await send(app, '123456')
     expect((await screen.findByRole('alert')).textContent).toContain(`Mensagem de ${code}.`)
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Código de acesso')
+    expect(screen.getByLabelText<HTMLInputElement>('Código').value).toBe('')
+    expect(app.client.getMutationCache().getAll()).toEqual([])
+  })
+
+  it('avisa, antes do envio, para não gastar o último código de recuperação', async () => {
+    await toCode()
+    expect(screen.getByText(/último código de recuperação.*dois administradores/)).toBeTruthy()
   })
 
   it('401 unauthenticated volta para entrar', async () => {
@@ -108,9 +118,11 @@ describe('portão da sessão', () => {
     expect(router.state.location.pathname).toBe('/entrar')
   })
 
-  it('401 em qualquer consulta da tela leva ao login', async () => {
-    server.use(problem('get', '/dashboard', 401, 'unauthenticated'))
-    open('/')
+  it('401 em uma consulta, confirmado pelo GET /me, leva ao login', async () => {
+    const { client } = open('/')
+    await h1('Visão geral')
+    server.use(problem('get', '/dashboard', 401, 'unauthenticated'), problem('get', '/me', 401, 'unauthenticated'))
+    await act(() => client.refetchQueries({ queryKey: ['dashboard'] }))
     await h1('Entrar')
   })
 

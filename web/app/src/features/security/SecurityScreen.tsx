@@ -3,10 +3,11 @@ import { formatDateTime } from '@flowbank/shared/format'
 import { formatCents } from '@flowbank/shared/money'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { api } from '../../api'
 import { meQuery } from '../../queries'
 import { codeOf, fieldsOf } from '../auth/problems'
+import { useAttempt } from '../auth/useAttempt'
 
 const linkClass = `inline-flex min-h-11 items-center rounded-sm font-semibold text-brand underline ${focusRing}`
 const Done = ({ children }: { children: string }) => (
@@ -16,7 +17,6 @@ const Done = ({ children }: { children: string }) => (
 )
 
 export function SecurityScreen() {
-  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const me = useQuery(meQuery).data
   const [current, setCurrent] = useState('')
@@ -24,16 +24,19 @@ export function SecurityScreen() {
   const [asking, setAsking] = useState(false)
   // A operação que o servidor recusou por falta de código recente, para reenviar depois dele.
   const [retry, setRetry] = useState<() => void>()
-  const needsCode = (error: Error, again: () => void) => {
+  const needsCode = (error: unknown, again: () => void) => {
     if (codeOf(error) === 'step_up_required') setRetry(() => again)
   }
+  // Com o código pedido, a tentativa ainda não terminou: as senhas esperam por ele.
+  const forget = () => {
+    setCurrent('')
+    setNext('')
+  }
 
-  const password = useMutation({
-    mutationFn: () => api.PUT('/me/password', { body: { current_password: current, new_password: next } }),
-    gcTime: 0,
-    onSuccess: () => {
-      setCurrent('')
-      setNext('')
+  const password = useAttempt({
+    send: () => api.PUT('/me/password', { body: { current_password: current, new_password: next } }),
+    onSettled: (error) => {
+      if (codeOf(error) !== 'step_up_required') forget()
     },
     onError: (error) => needsCode(error, () => password.mutate()),
   })
@@ -143,8 +146,15 @@ export function SecurityScreen() {
           setRetry(undefined)
           retry?.()
         }}
-        onCancel={() => setRetry(undefined)}
-        onUnauthenticated={() => void navigate('/entrar')}
+        onCancel={() => {
+          setRetry(undefined)
+          forget()
+        }}
+        // Quem decide se a sessão acabou é o SessionGate, que ouve o 401 direto do cliente da API.
+        onUnauthenticated={() => {
+          setRetry(undefined)
+          forget()
+        }}
       />
     </div>
   )

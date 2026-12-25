@@ -68,7 +68,7 @@ it('pede as 5 últimas e diz com quem foi cada uma, quando e com o sinal de quem
   expect(all.map(text)).toEqual([
     `Transferência para Caio Fictício${when}- R$ 10,00`,
     `Transferência de Bia Fictícia${when}+ R$ 20,00`,
-    `Depósito${when}+ R$ 30,00`,
+    `Depósito · Provedor de pagamentos${when}+ R$ 30,00`,
     `Estorno de Caio Fictício${when}+ R$ 40,00`,
     `Estorno para Bia Fictícia${when}- R$ 50,00`,
   ])

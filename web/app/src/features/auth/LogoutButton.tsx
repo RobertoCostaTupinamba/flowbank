@@ -1,10 +1,8 @@
 import { focusRing, ProblemAlert } from '@flowbank/shared/components'
-import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
 import { api } from '../../api'
 import { codeOf } from './problems'
-import { rememberUser } from './rememberUser'
+import { signal } from './session'
 
 const unauthenticated = (error: unknown) => {
   if (codeOf(error) !== 'unauthenticated') throw error
@@ -12,8 +10,6 @@ const unauthenticated = (error: unknown) => {
 }
 
 export function LogoutButton() {
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<unknown>(null)
 
@@ -31,9 +27,7 @@ export function LogoutButton() {
       setBusy(false)
       return
     }
-    rememberUser(null)
-    await navigate('/entrar')
-    queryClient.clear()
+    signal('logout')
   }
 
   return (

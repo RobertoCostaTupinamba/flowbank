@@ -1,9 +1,10 @@
 import { focusRing, ProblemAlert, Question, TextField } from '@flowbank/shared/components'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api } from '../../api'
 import { fieldsOf } from './problems'
+import { useAttempt } from './useAttempt'
 
 export function RegisterScreen() {
   const navigate = useNavigate()
@@ -11,8 +12,9 @@ export function RegisterScreen() {
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
-  const register = useMutation({
-    mutationFn: () => api.POST('/users', { body: { email, display_name: name, password } }),
+  const register = useAttempt({
+    onSettled: () => setPassword(''),
+    send: () => api.POST('/users', { body: { email, display_name: name, password } }),
     onSuccess: () => {
       queryClient.clear()
       return navigate('/')

@@ -1,17 +1,19 @@
 import { focusRing, ProblemAlert, Question, TextField } from '@flowbank/shared/components'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api } from '../../api'
 import { fieldsOf } from './problems'
+import { useAttempt } from './useAttempt'
 
 export function LoginScreen() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const login = useMutation({
-    mutationFn: async () => (await api.POST('/sessions', { body: { email, password } })).data!,
+  const login = useAttempt({
+    onSettled: () => setPassword(''),
+    send: async () => (await api.POST('/sessions', { body: { email, password } })).data!,
     onSuccess: ({ stage }) => {
       // Nada do que um usuário anterior viu pode sobrar. Quem grava o id do novo é o SessionGate.
       queryClient.clear()

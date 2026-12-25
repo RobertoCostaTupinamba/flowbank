@@ -38,9 +38,11 @@ it.each([
   [503, 'temporarily_unavailable'],
 ])('%i %s: mostra a mensagem e continua na tela', async (status, code) => {
   server.use(problem('post', '/users', status, code))
-  await register()
+  const app = await register()
   expect((await screen.findByRole('alert')).textContent).toContain(`Mensagem de ${code}.`)
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Criar conta')
+  expect(screen.getByLabelText<HTMLInputElement>('Senha').value).toBe('')
+  expect(app.client.getMutationCache().getAll()).toEqual([])
 })
 
 it('422 liga cada mensagem ao seu campo', async () => {

@@ -1,12 +1,13 @@
-import { Card, ProblemAlert, Question, TextField } from '@flowbank/shared/components'
+import { Button, Card, Dialog, ProblemAlert, Question, TextField } from '@flowbank/shared/components'
 import { formatDateTime } from '@flowbank/shared/format'
 import { ApiProblem } from '@flowbank/shared/problem'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useBlocker, useNavigate } from 'react-router'
 import { api } from '../../api'
 import { meQuery } from '../../queries'
-import { fieldsOf } from '../auth/problems'
+import { codeOf, fieldsOf } from '../auth/problems'
+import { useAttempt } from '../auth/useAttempt'
 import { QrCode } from './QrCode'
 
 const unknownResult = (error: unknown) => error instanceof ApiProblem && (error.code === 'no_response' || error.status >= 500)
@@ -21,24 +22,42 @@ export function SecondFactorScreen() {
   const [saved, setSaved] = useState(false)
   const replacing = me?.second_factor_enabled ?? false
 
-  // gcTime 0: o segredo e os códigos só existem enquanto esta tela está aberta.
-  const start = useMutation({
-    mutationFn: async () =>
+  // O segredo e os códigos só existem no estado desta tela.
+  const start = useAttempt({
+    send: async () =>
       (await api.POST('/me/second-factor', { body: { password, ...(replacing && { code: currentCode }) } })).data!,
-    gcTime: 0,
-    onSuccess: () => setPassword(''),
     // O código de quem está trocando é gasto mesmo quando o resto falha.
-    onSettled: () => setCurrentCode(''),
+    onSettled: () => {
+      setPassword('')
+      setCurrentCode('')
+    },
   })
-  const confirm = useMutation({
-    mutationFn: async () => (await api.POST('/me/second-factor/confirm', { body: { code } })).data!,
-    gcTime: 0,
+  const confirm = useAttempt({
+    send: async () => (await api.POST('/me/second-factor/confirm', { body: { code } })).data!,
     // Sem esperar o GET /me: os códigos aparecem assim que chegam.
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['me'] }),
     onSettled: () => setCode(''),
   })
 
-  const title = <title>Segundo fator · FlowBank</title>
+  // Sair agora perderia a única cópia dos códigos. Expirar, sair e trocar de conta desmontam a tela e não perguntam.
+  const unsaved = confirm.isPending || (confirm.data !== undefined && !saved)
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname)
+  const restart = () => {
+    start.reset()
+    confirm.reset()
+  }
+
+  const title = (
+    <>
+      <title>Segundo fator · FlowBank</title>
+      <Dialog open={blocker.state === 'blocked'} title="Sair sem guardar os códigos?" onClose={() => blocker.reset?.()} closeLabel="Ficar">
+        <p className="mb-4">Os códigos de recuperação aparecem uma vez só. Se sair agora, eles se perdem.</p>
+        <Button variant="secondary" onClick={() => blocker.proceed?.()}>
+          Sair sem guardar
+        </Button>
+      </Dialog>
+    </>
+  )
 
   if (confirm.data)
     return (
@@ -76,10 +95,7 @@ export function SecondFactorScreen() {
           title="Leia o QR code"
           busy={confirm.isPending}
           onSubmit={() => confirm.mutate()}
-          onBack={() => {
-            start.reset()
-            confirm.reset()
-          }}
+          onBack={confirm.isPending ? undefined : restart}
         >
           <ProblemAlert problem={confirm.error} />
           {unknownResult(confirm.error) && (
@@ -91,6 +107,14 @@ export function SecondFactorScreen() {
           <QrCode value={start.data.otpauth_uri} label="QR code do segundo fator" />
           <p className="break-all text-center font-mono text-lg">{start.data.secret.match(/.{1,4}/g)?.join(' ')}</p>
           <p className="text-sm text-muted">Vale até {formatDateTime(start.data.expires_at)}.</p>
+          {codeOf(confirm.error) === 'invalid_code' && (
+            <Card className="flex flex-col items-start gap-2">
+              <p>Se o prazo venceu, nenhum código serve para esta chave: comece de novo para gerar outra.</p>
+              <Button variant="secondary" onClick={restart}>
+                Recomeçar
+              </Button>
+            </Card>
+          )}
           <TextField
             key="confirm"
             label="Código do aplicativo"

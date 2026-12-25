@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { me } from '../auth/mocks'
@@ -75,12 +75,20 @@ describe('trocar a senha', () => {
     [503, 'temporarily_unavailable'],
   ])('%i %s: mostra a mensagem', async (status, code) => {
     server.use(problem('put', '/me/password', status, code))
-    await change()
+    const app = await change()
     expect(await alertText()).toContain(`Mensagem de ${code}.`)
+    expect(screen.getByLabelText<HTMLInputElement>('Senha atual').value).toBe('')
+    expect(screen.getByLabelText<HTMLInputElement>('Senha nova').value).toBe('')
+    expect(app.client.getMutationCache().getAll()).toEqual([])
   })
 
   it('401 unauthenticated leva ao login', async () => {
-    server.use(problem('put', '/me/password', 401, 'unauthenticated'))
+    server.use(
+      http.put('*/v1/me/password', () => {
+        server.use(problem('get', '/me', 401, 'unauthenticated'))
+        return HttpResponse.json({ title: 'x', status: 401, code: 'unauthenticated' }, { status: 401 })
+      }),
+    )
     await change()
     await h1('Entrar')
   })
@@ -177,8 +185,10 @@ describe('segundo fator', () => {
     [503, 'temporarily_unavailable'],
   ])('começar com %i %s mostra a mensagem', async (status, code) => {
     server.use(problem('post', '/me/second-factor', status, code))
-    await start()
+    const app = await start()
     expect(await alertText()).toContain(`Mensagem de ${code}.`)
+    expect(screen.getByLabelText<HTMLInputElement>('Sua senha').value).toBe('')
+    expect(app.client.getMutationCache().getAll()).toEqual([])
   })
 
   it.each([
@@ -196,5 +206,72 @@ describe('segundo fator', () => {
     server.use(problem('post', '/me/second-factor/confirm', 503, 'temporarily_unavailable'))
     await confirm(await start())
     await waitFor(() => expect(screen.getByText(/pode ter sido ligado/)).toBeTruthy())
+  })
+})
+
+describe('códigos de recuperação não se perdem sem querer', () => {
+  async function toQr() {
+    const app = open('/seguranca')
+    await app.user.click(await screen.findByRole('link', { name: 'Ligar o segundo fator' }))
+    await app.user.type(await screen.findByLabelText('Sua senha'), 'a senha atual 12')
+    await app.user.click(screen.getByRole('button', { name: 'Continuar' }))
+    await app.user.type(await screen.findByLabelText('Código do aplicativo'), '123456')
+    return app
+  }
+  const send = (app: Awaited<ReturnType<typeof toQr>>) => app.user.click(screen.getByRole('button', { name: 'Continuar' }))
+  const codes = () => screen.queryAllByText(/^FICT-/)
+
+  it('com a confirmação em voo não há Voltar, e sair pergunta antes', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    server.use(
+      http.post('*/v1/me/second-factor/confirm', async () => {
+        await gate
+        return undefined
+      }),
+    )
+    const app = await toQr()
+    await send(app)
+    expect(screen.queryByRole('button', { name: 'Voltar' })).toBeNull()
+    await app.user.click(screen.getByRole('link', { name: 'Carteiras' }))
+    await app.user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Ficar' }))
+    expect(app.router.state.location.pathname).toBe('/seguranca/segundo-fator')
+    release()
+    await h1('Guarde os códigos de recuperação')
+  })
+
+  it.each(['menu', 'histórico'])('com a caixa desmarcada, sair pelo %s pergunta antes', async (how) => {
+    const app = await toQr()
+    await send(app)
+    await h1('Guarde os códigos de recuperação')
+    const leave = () =>
+      how === 'menu' ? app.user.click(screen.getByRole('link', { name: 'Carteiras' })) : act(() => app.router.navigate(-1))
+    await leave()
+    await app.user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Ficar' }))
+    expect(codes()).toHaveLength(10)
+    await leave()
+    await app.user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sair sem guardar' }))
+    await h1(how === 'menu' ? 'Carteiras' : 'Segurança')
+    expect(codes()).toHaveLength(0)
+    expect(Object.values(localStorage).join()).not.toMatch(/JBSW|FICT/)
+  })
+
+  it('o botão Sair não pergunta', async () => {
+    const app = await toQr()
+    await send(app)
+    await h1('Guarde os códigos de recuperação')
+    await app.user.click(screen.getByRole('button', { name: 'Sair' }))
+    await h1('Entrar')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('erro de digitação mantém o QR e oferece recomeçar quando a pessoa quiser', async () => {
+    server.use(problem('post', '/me/second-factor/confirm', 401, 'invalid_code'))
+    const app = await toQr()
+    await send(app)
+    await screen.findByText(/Se o prazo venceu/)
+    expect(screen.getByRole('img', { name: 'QR code do segundo fator' })).toBeTruthy()
+    await app.user.click(screen.getByRole('button', { name: 'Recomeçar' }))
+    await h1('Segundo fator')
   })
 })

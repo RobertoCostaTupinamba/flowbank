@@ -6,7 +6,7 @@ type Transaction = components['schemas']['Transaction']
 
 // Com quem foi e para que lado o dinheiro andou, do ponto de vista de quem consulta.
 function describe({ type, source, destination }: Transaction): { title: string; direction?: 'in' | 'out' } {
-  if (type === 'deposit') return { title: 'Depósito', direction: 'in' }
+  if (type === 'deposit') return { title: `Depósito · ${source.label}`, direction: 'in' }
   if (source.kind === 'own_wallet' && destination.kind === 'own_wallet') return { title: `De ${source.label} para ${destination.label}` }
   const name = type === 'reversal' ? 'Estorno' : 'Transferência'
   return source.kind === 'own_wallet'

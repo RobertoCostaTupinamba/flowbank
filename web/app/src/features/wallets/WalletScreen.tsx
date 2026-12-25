@@ -1,4 +1,4 @@
-import { Amount, Button, Card, focusRing, ProblemAlert, QuickAction, Skeleton } from '@flowbank/shared/components'
+import { Amount, Button, Card, focusRing, ProblemAlert, QuickAction, Skeleton, TextField } from '@flowbank/shared/components'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
@@ -46,11 +46,17 @@ export function WalletScreen() {
           <Card className="flex flex-col items-start gap-2">
             <h2 className="font-bold">Código para receber</h2>
             <p className="text-sm text-muted">Passe este código para quem vai transferir para você.</p>
-            <p className="break-all font-mono">{id}</p>
+            {copied?.id === id && !copied.ok ? (
+              <div className="w-full">
+                <TextField label="Código da carteira" readOnly value={id} onFocus={(event) => event.target.select()} />
+              </div>
+            ) : (
+              <p className="break-all font-mono">{id}</p>
+            )}
             <Button variant="secondary" onClick={() => void copy()}>
               Copiar código
             </Button>
-            {copied?.id === id && <p role="status">{copied.ok ? 'Código copiado.' : 'Não foi possível copiar: selecione o código acima.'}</p>}
+            {copied?.id === id && <p role="status">{copied.ok ? 'Código copiado.' : 'Não foi possível copiar: selecione o código acima e copie pelo teclado.'}</p>}
           </Card>
         </>
       ) : (
