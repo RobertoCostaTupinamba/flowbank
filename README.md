@@ -30,7 +30,7 @@ Só respondem nesta máquina.
 | http://provider.localhost:18090 | Página do provedor de pagamentos fictício |
 | http://127.0.0.1:18300 | Grafana, só com a observabilidade ligada |
 
-Uma porta já está em uso? Troque-a no `.env`. O [.env.example](.env.example) mostra as opções e como ligar a observabilidade.
+Uma porta já está em uso? Troque-a no `.env`. O [.env.example](.env.example) mostra as opções e como ligar a observabilidade. Os dados dela duram só até o `docker compose down`, e ela atende sem senha todos os serviços: deixe-a desligada em testes de segurança.
 
 ## Dia a dia
 
@@ -38,7 +38,7 @@ Uma porta já está em uso? Troque-a no `.env`. O [.env.example](.env.example) m
 |---|---|
 | Ver se está tudo de pé | `docker compose ps` |
 | Ver o que um serviço diz | `docker compose logs core-api` |
-| Parar, sem perder nada | `docker compose down` |
+| Parar, sem perder os dados do FlowBank | `docker compose down` |
 | Subir de novo | `docker compose up -d` |
 | Atualizar depois de mudar o código | `docker compose up -d --build` |
 | Conferir o código | `make check` |
@@ -51,14 +51,15 @@ Uma porta já está em uso? Troque-a no `.env`. O [.env.example](.env.example) m
 ## Se algo falhar
 
 - **Um banco não sobe na primeira vez**, e o log diz `init.sh: criação incompleta`: corrija a causa e apague o volume só daquele banco. Para o do core, `docker compose down` e `docker volume rm flowbank_core-data`; para o da auditoria, `flowbank_audit-data`. Ele não se conserta sozinho, para nunca passar por pronto pela metade.
-- **`Permission denied` em `/run/secrets`:** o `.env` precisa ter `FLOWBANK_UID` com o número do dono de `secrets/`, que `id -u` mostra.
+- **`Permission denied` em `/run/secrets`:** o `.env` precisa ter `FLOWBANK_UID` com o número do dono de `secrets/`, que `id -u` mostra. Nunca 0, que é o root.
+- **Nenhum dos três endereços abre:** veja `docker compose logs gate` e rode `docker compose restart gate`. É ele que liga o navegador ao resto.
 - **Outros casos:** [Quando algo dá errado](docs/architecture/operacao.md#quando-algo-dá-errado).
 
 ## O que ainda não funciona
 
 Esta é só a fundação. O sistema sobe, guarda os administradores e protege as rotas, mas:
 
-- as telas abrem vazias, e toda operação responde "ainda não disponível" (501): cadastro, login, carteiras, transferências, depósitos e estornos;
+- as telas abrem vazias. Cadastro e login respondem "ainda não disponível" (501), e o resto pede uma sessão (401), que ainda não há como abrir;
 - a auditoria e o risco ficam ligados, mas ainda não leem os eventos;
 - a página de pagamento do provedor é só um aviso;
 - `make verify`, `make demo` e os comandos de conferência da documentação ainda não existem;
