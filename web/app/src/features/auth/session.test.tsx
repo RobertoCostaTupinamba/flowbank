@@ -207,6 +207,7 @@ describe('401 de uma conferência que cruzou com uma escrita', () => {
     let writes = 0
     let puts = 0
     let checks = 0
+    let deletes = 0
     const unlock = { write: () => {}, check: () => {} }
     const gates = {
       write: new Promise<void>((resolve) => (unlock.write = resolve)),
@@ -234,8 +235,18 @@ describe('401 de uma conferência que cruzou com uma escrita', () => {
         cookie = valid
         return new HttpResponse(null, { status: 204 })
       }),
+      http.delete('*/v1/sessions/current', () => {
+        deletes++
+        if (cookie !== valid) return unauthenticated()
+        valid = NaN
+        return new HttpResponse(null, { status: 204 })
+      }),
     )
     return {
+      // NaN não é igual a cookie nenhum: a sessão acabou.
+      expire: () => void (valid = NaN),
+      alive: () => !Number.isNaN(valid),
+      deletes: () => deletes,
       release: (which: 'write' | 'check') => act(async () => unlock[which]()),
       writes: () => [writes, puts],
       checks: () => checks,
@@ -284,18 +295,23 @@ describe('401 de uma conferência que cruzou com uma escrita', () => {
     expect([...token.writes(), token.checks() - checks]).toEqual([1, 1, 1])
   })
 
-  async function confirming(response: () => Response) {
+  async function confirmInFlight(response: () => Response) {
     const app = open('/seguranca/segundo-fator')
     await app.user.type(await screen.findByLabelText('Sua senha'), 'a senha atual 12')
     await app.user.click(screen.getByRole('button', { name: 'Continuar' }))
     await app.user.type(await screen.findByLabelText('Código do aplicativo'), '123456')
     const token = rotating('/me/second-factor/confirm', response)
     await app.user.click(screen.getByRole('button', { name: 'Continuar' }))
+    await waitFor(() => expect(token.writes()).toEqual([1, 0]))
+    return { ...app, token }
+  }
+  async function confirming(response: () => Response) {
+    const app = await confirmInFlight(response)
     leaveAndReturn()
-    await token.release('check')
+    await app.token.release('check')
     await pause()
     expect(app.router.state.location.pathname).toBe('/seguranca/segundo-fator')
-    return { ...app, token }
+    return app
   }
 
   it('confirmação do segundo fator em voo: os dez códigos aparecem', async () => {
@@ -314,6 +330,41 @@ describe('401 de uma conferência que cruzou com uma escrita', () => {
     expect(client.getQueryCache().getAll()).toEqual([])
     expect(localStorage.getItem('flowbank.user')).toBeNull()
     expect([...token.writes(), checks.calls()]).toEqual([1, 0, 1])
+  })
+
+  it.each([
+    ['ainda vale: Entrar só aparece com ela encerrada no servidor', true, 2],
+    ['já tinha acabado: vai para Entrar sem repetir o DELETE', false, 1],
+  ])('Sair com uma escrita em voo, e a sessão %s', async (_, valid, deletes) => {
+    const { token, router, user } = await confirmInFlight(() =>
+      valid ? HttpResponse.json({ recovery_codes: ['FICT-CIO0-0000'] }) : unauthenticated(),
+    )
+    if (!valid) token.expire()
+    await token.release('check')
+    const aliveAtLogin: boolean[] = []
+    router.subscribe(({ location }) => void (location.pathname === '/entrar' && aliveAtLogin.push(token.alive())))
+    await user.click(screen.getByRole('button', { name: 'Sair' }))
+    await waitFor(() => expect(token.deletes()).toBe(1))
+    await pause()
+    expect(aliveAtLogin).toEqual([])
+    await token.release('write')
+    await h1('Entrar')
+    expect(aliveAtLogin).not.toContain(true)
+    expect([...token.writes(), token.deletes()]).toEqual([1, 0, deletes])
+    expect(localStorage.getItem('flowbank.user')).toBeNull()
+  })
+
+  it('Sair com 401 também no DELETE repetido, e a sessão ainda válida: avisa, continua dentro e não insiste', async () => {
+    let deletes = 0
+    server.use(http.delete('*/v1/sessions/current', () => (deletes++, unauthenticated())))
+    const { user, router } = await home()
+    await user.click(screen.getByRole('button', { name: 'Sair' }))
+    await screen.findByText('Sessão encerrada.')
+    await pause()
+    expect(deletes).toBe(2)
+    expect(router.state.location.pathname).toBe('/')
+    expect(visible()).toMatch(ANA)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Sair' }).disabled).toBe(false)
   })
 })
 

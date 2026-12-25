@@ -2,7 +2,7 @@ import { focusRing, ProblemAlert } from '@flowbank/shared/components'
 import { useState } from 'react'
 import { api } from '../../api'
 import { codeOf } from './problems'
-import { signal } from './session'
+import { currentUser, signal } from './session'
 
 const unauthenticated = (error: unknown) => {
   if (codeOf(error) !== 'unauthenticated') throw error
@@ -20,7 +20,7 @@ export function LogoutButton() {
       await api.DELETE('/sessions/current').catch(async (error: unknown) => {
         unauthenticated(error)
         // O token pode ter mudado no meio do caminho: se a sessão ainda vale, o DELETE é repetido.
-        if (await api.GET('/me').then(() => true, unauthenticated)) await api.DELETE('/sessions/current')
+        if (await currentUser().then(() => true, unauthenticated)) await api.DELETE('/sessions/current')
       })
     } catch (error) {
       setProblem(error)
