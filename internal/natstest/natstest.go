@@ -46,7 +46,7 @@ func Start(t *testing.T, confFile string) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conf, err := os.ReadFile(confFile)
+	conf, err := os.ReadFile(confFile) //nolint:gosec // caminho dado pelo próprio teste
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func generate(t *testing.T) (dir string) {
 	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "flowbank/deploy/secrets").CombinedOutput(); err != nil { //nolint:gosec // argumentos do próprio teste
 		t.Fatalf("%v\n%s", err, out)
 	}
-	cmd := exec.CommandContext(t.Context(), binary)
+	cmd := exec.CommandContext(t.Context(), binary) //nolint:gosec // caminho dado pelo próprio teste
 	cmd.Dir = root
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -149,13 +149,13 @@ func (s *Server) Addr() string { return s.address }
 // eles até o fim do teste. dir pode ser a pasta de pgtest.Server.Secrets.
 func (s *Server) Secrets(t *testing.T, dir string) {
 	t.Helper()
-	ca, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
+	ca, err := os.ReadFile(filepath.Join(dir, "ca.crt")) //nolint:gosec // caminho dado pelo próprio teste
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	files := map[string][]byte{"ca.crt": append(ca, s.ca...)}
 	for _, service := range []string{"core-worker", "audit", "risk", "nats-setup"} {
-		if files["nkey_"+service], err = os.ReadFile(filepath.Join(s.generated, "nkey_"+service)); err != nil {
+		if files["nkey_"+service], err = os.ReadFile(filepath.Join(s.generated, "nkey_"+service)); err != nil { //nolint:gosec // caminho dado pelo próprio teste
 			t.Fatal(err)
 		}
 	}

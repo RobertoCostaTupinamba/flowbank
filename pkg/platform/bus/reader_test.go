@@ -430,12 +430,12 @@ func testKilled(t *testing.T, worker jetstream.JetStream) {
 				return out.String(), true
 			case <-limit:
 				_ = cmd.Process.Kill()
-				<-done
+				<-done //nolint:errcheck // só espera o fim
 				t.Fatalf("neither fell nor wrote %q in 30 s: %s", until, out)
 			case <-time.After(5 * time.Millisecond):
 				if strings.Contains(out.String(), until) {
 					_ = cmd.Process.Kill()
-					<-done
+					<-done //nolint:errcheck // só espera o fim
 					return out.String(), false
 				}
 			}
