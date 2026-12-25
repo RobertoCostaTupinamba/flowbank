@@ -7,6 +7,8 @@ export function setSessionUser(userId: string | null): void {
   else localStorage.setItem(USER_KEY, userId)
 }
 
+export const getSessionUser = (): string | null => localStorage.getItem(USER_KEY)
+
 export function watchSessionUser(onChange: () => void): () => void {
   const listener = (event: StorageEvent) => {
     if (event.key === USER_KEY || event.key === null) onChange()
