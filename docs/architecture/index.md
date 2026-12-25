@@ -18,7 +18,7 @@ A arquitetura é **um núcleo financeiro que não se divide, o `core`, cercado p
 | Limites e bloqueio | Não havia | Limite diário por pessoa e bloqueio de carteira, garantidos no banco | Pedido no adendo |
 | Adulteração pelo dono do banco | Limite aceito | Detectada pela auditoria, depois que o evento sai do `core` | Diário fora do alcance do `core` |
 | Segurança | Lista curta de riscos | Modelo de ameaças com teste para cada controle | Requisito de primeira classe |
-| Containers | 2, mais a observabilidade | 9, mais a observabilidade; cerca de 0,5 GB esperados | O custo do que está acima |
+| Containers | 2, mais a observabilidade | 10, mais a observabilidade; cerca de 0,5 GB esperados | O custo do que está acima |
 
 **O que não mudou:** centavos inteiros, partidas dobradas, travas em ordem fixa, chave de idempotência na própria transação, histórico que não se altera e resultado imediato da transferência.
 
@@ -61,7 +61,7 @@ Os motivos e as demais escolhas estão em [suposições](suposicoes-riscos-pergu
 | [Tecnologias](tecnologias.md) | Versões, alternativas descartadas e fontes |
 | [Etapas](etapas.md) | Ordem, trabalho em paralelo, versão de referência e o que o avaliador recebe |
 | [Suposições, riscos e perguntas](suposicoes-riscos-perguntas.md) | O que o dono respondeu e o que pode mudar sem alterar a estrutura |
-| [Decisões (ADRs)](adr/README.md) | As 20 decisões, com as substituídas marcadas |
+| [Decisões (ADRs)](adr/README.md) | As 21 decisões, com as substituídas marcadas |
 | [Evidências](evidencias.md) | O que foi testado e o que não foi |
 
 ## Diagramas
@@ -149,7 +149,7 @@ As cores não têm significado. PK é a chave que identifica a linha, FK aponta 
 
 "Papel" é o usuário com que se entra no banco, e "volume" é onde os dados ficam. "TLS mútuo" e "NKey" são formas de um serviço provar quem é. Ficaram de fora, para não poluir: os três containers que preparam os bancos e o broker e saem, a consulta do `audit` ao provedor e o envio de métricas.
 
-**O que observar.** Só quatro portas são publicadas, todas na faixa 18000 e apenas para esta máquina. Bancos e broker não publicam nenhuma, então não disputam portas com os containers que você já tem. Cada processo entra no banco com um papel diferente.
+**O que observar.** Só quatro portas são publicadas, todas na faixa 18000 e apenas para esta máquina. Bancos e broker não publicam nenhuma, então não disputam portas com os containers que você já tem. O `gate` só repassa: é o único, além da observabilidade, que alcança algo fora do projeto, para que um serviço invadido não chegue aos seus outros bancos. Cada processo entra no banco com um papel diferente.
 
 ### 10. Fluxo de eventos
 

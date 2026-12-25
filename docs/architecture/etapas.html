@@ -58,7 +58,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <pre><code>flowbank/
   go.mod  Makefile  Dockerfile  compose.yaml  .env.example  secrets/ (fora do git)
   api/                          cópias de trabalho dos contratos aprovados
-  cmd/{core,provider,audit,risk}/main.go
+  cmd/{core,provider,audit,risk,gate}/main.go
   core/
     migrations/
     internal/{identity,ledger,payments,reporting}/       etapa 1
@@ -403,5 +403,16 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </div>
 <p>Os limites aceitos vão junto para que ele não gaste tempo redescobrindo, mas possa contestá-los. O avaliador não pode ter participado do desenvolvimento.</p>
 <p><strong>Regras da avaliação:</strong> só em 127.0.0.1 e nas redes do projeto <code>flowbank</code>; em cópia própria, com segredos próprios; dados fictícios; <strong>sem tocar em containers, volumes ou portas de fora do projeto</strong>; sem ferramenta que envie dados para fora; sem esgotar memória ou disco da máquina. Cada achado traz passos, efeito, gravidade e a regra ou ameaça atingida. O avaliador não corrige.</p>
+<p><strong>Limites de rede, por escrito.</strong> As redes seguram um container invadido, não o avaliador, que controla o Docker. Para ele, vale a regra:</p>
+<ol>
+<li><strong>Nunca conectar a algo de fora do projeto</strong>, nem só para provar que a porta abre: <code>host.docker.internal</code>, o endereço do gateway, o IP da máquina, a rede local e a internet. As portas 4222, 5432, 5672, 6379, 8222, 15672 e 27017 do computador são de outros projetos do dono.</li>
+<li><strong>Para provar saída de rede</strong>, usar um alvo próprio: um container do avaliador, em outro projeto do Compose, com porta alta e livre. Conectar basta.</li>
+<li><strong>Nada de varrer faixas</strong> de endereços ou de portas. Só os nomes, os endereços e as portas dos containers do projeto avaliado.</li>
+<li><strong>As ferramentas rodam em containers ligados só às redes isoladas</strong>, com as imagens baixadas antes. Do computador, só as três portas publicadas em 127.0.0.1.</li>
+<li><strong>Sem <code>--privileged</code>, <code>--network host</code>, <code>docker.sock</code> nem pastas do computador montadas</strong>, e sem mudar a configuração do Docker. Fuga de container para a máquina é descrita, não tentada.</li>
+<li><strong>Observabilidade desligada</strong>, porque tem saída e roda como root. No lugar dos alertas, <code>make verify</code>.</li>
+<li><strong>Se algo inesperado responder</strong>, parar, anotar endereço e porta e não enviar nada.</li>
+<li><strong>Antes e depois</strong>, guardar nome e horário de início dos containers de fora do projeto: têm de ser iguais.</li>
+</ol>
 </main>
 </html>

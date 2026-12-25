@@ -600,6 +600,20 @@ pedido e valor`&quot;| worker
 <td>13.2.1</td>
 </tr>
 <tr>
+<td>Sair de um container invadido para o computador, os bancos do dono ou a internet</td>
+<td><a href="servicos.html#saída-de-rede">Redes isoladas</a>; só o <code>gate</code> tem saída, sem segredo e sem interpretar nada</td>
+<td>Docker</td>
+<td>De dentro de cada container, tentar a internet, um nome externo, o gateway, <code>host.docker.internal</code> e portas publicadas por <strong>alvos criados para o teste</strong>: só o <code>gate</code> alcança</td>
+<td>13.2.4</td>
+</tr>
+<tr>
+<td>Usar o <code>gate</code> para passar de uma rede a outra</td>
+<td>Só escuta na rede <code>publish</code></td>
+<td><code>gate</code></td>
+<td>De <code>core-db</code> e <code>partner</code>, tentar as três portas dele em cada endereço: nada responde</td>
+<td>13.2.4</td>
+</tr>
+<tr>
 <td>Escutar a rede interna</td>
 <td>TLS em todas as conexões</td>
 <td>Todos</td>

@@ -19,7 +19,7 @@ Os eventos existem desde a etapa 1, porque nascem no banco. A auditoria da etapa
 flowbank/
   go.mod  Makefile  Dockerfile  compose.yaml  .env.example  secrets/ (fora do git)
   api/                          cópias de trabalho dos contratos aprovados
-  cmd/{core,provider,audit,risk}/main.go
+  cmd/{core,provider,audit,risk,gate}/main.go
   core/
     migrations/
     internal/{identity,ledger,payments,reporting}/       etapa 1
@@ -195,3 +195,14 @@ Correções posteriores seguem em outra versão. **A de referência nunca muda**
 Os limites aceitos vão junto para que ele não gaste tempo redescobrindo, mas possa contestá-los. O avaliador não pode ter participado do desenvolvimento.
 
 **Regras da avaliação:** só em 127.0.0.1 e nas redes do projeto `flowbank`; em cópia própria, com segredos próprios; dados fictícios; **sem tocar em containers, volumes ou portas de fora do projeto**; sem ferramenta que envie dados para fora; sem esgotar memória ou disco da máquina. Cada achado traz passos, efeito, gravidade e a regra ou ameaça atingida. O avaliador não corrige.
+
+**Limites de rede, por escrito.** As redes seguram um container invadido, não o avaliador, que controla o Docker. Para ele, vale a regra:
+
+1. **Nunca conectar a algo de fora do projeto**, nem só para provar que a porta abre: `host.docker.internal`, o endereço do gateway, o IP da máquina, a rede local e a internet. As portas 4222, 5432, 5672, 6379, 8222, 15672 e 27017 do computador são de outros projetos do dono.
+2. **Para provar saída de rede**, usar um alvo próprio: um container do avaliador, em outro projeto do Compose, com porta alta e livre. Conectar basta.
+3. **Nada de varrer faixas** de endereços ou de portas. Só os nomes, os endereços e as portas dos containers do projeto avaliado.
+4. **As ferramentas rodam em containers ligados só às redes isoladas**, com as imagens baixadas antes. Do computador, só as três portas publicadas em 127.0.0.1.
+5. **Sem `--privileged`, `--network host`, `docker.sock` nem pastas do computador montadas**, e sem mudar a configuração do Docker. Fuga de container para a máquina é descrita, não tentada.
+6. **Observabilidade desligada**, porque tem saída e roda como root. No lugar dos alertas, `make verify`.
+7. **Se algo inesperado responder**, parar, anotar endereço e porta e não enviar nada.
+8. **Antes e depois**, guardar nome e horário de início dos containers de fora do projeto: têm de ser iguais.

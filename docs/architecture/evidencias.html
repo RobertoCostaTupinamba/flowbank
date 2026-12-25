@@ -694,14 +694,84 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li>O exemplo de assinatura em <a href="auditoria-e-risco.html">auditoria e risco</a> foi gerado e conferido por código.</li>
 <li>Situações, tipos e motivos de recusa que a API mostra são os mesmos do banco, comparados por programa.</li>
 </ul>
+<h2 id="saída-de-rede">Saída de rede</h2>
+<p>No Docker Desktop, com alvos criados para o teste no lugar dos containers do dono: um publicado em <code>0.0.0.0</code>, um só em 127.0.0.1, um programa no computador e um serviço na máquina do Docker. Nada foi enviado aos do dono. O quarto alvo só foi tentado das redes internas e, depois, com o <code>gate</code>.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>De um container em</th>
+<th>Alcança</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Rede comum</td>
+<td>Os três primeiros alvos, a internet e nomes de fora</td>
+</tr>
+<tr>
+<td>Rede comum sem mascaramento de endereços</td>
+<td>O mesmo</td>
+</tr>
+<tr>
+<td>Rede <code>internal</code> e outra para publicar porta</td>
+<td>O mesmo</td>
+</tr>
+<tr>
+<td>Rede só <code>internal</code></td>
+<td>Só o quarto alvo, pelo endereço do gateway</td>
+</tr>
+<tr>
+<td>Rede <code>internal</code> e <code>isolated</code></td>
+<td>Nada</td>
+</tr>
+</tbody></table>
+</div>
+<p>Depois, o Compose da etapa 0 com as quatro redes isoladas e o <code>gate</code>:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Cada um dos nove containers tentando os alvos, a internet e um nome de fora</td>
+<td>Nada. Só o <code>gate</code> alcança</td>
+</tr>
+<tr>
+<td>De <code>core-api</code>, as três portas do <code>gate</code> em cada endereço dele, e o <code>provider</code></td>
+<td>Nada responde</td>
+</tr>
+<tr>
+<td><code>make smoke</code>, com as expectativas de rede trocadas</td>
+<td>Todas as conferências do projeto passam</td>
+</tr>
+<tr>
+<td>Parar <code>core-api</code> e <code>gate</code> com um pedido em andamento</td>
+<td>A resposta chega, e os dois saem com 0</td>
+</tr>
+<tr>
+<td><code>core-api</code> apagado e criado de novo, sem mexer no <code>gate</code></td>
+<td>Volta a atender</td>
+</tr>
+<tr>
+<td>200 conexões paradas no <code>gate</code></td>
+<td>O site responde, e o <code>core-api</code> encerrou em 5 s a que foi acompanhada</td>
+</tr>
+<tr>
+<td>Observabilidade ligada</td>
+<td>O painel abre, e o <code>risk</code> a alcança e continua sem internet</td>
+</tr>
+</tbody></table>
+</div>
 <h2 id="memória-e-portas">Memória e portas</h2>
 <ul>
 <li>Fora do Docker, parados: PostgreSQL 59 MB, NATS 27 MB. O resto da <a href="operacao.html#containers">tabela</a> é estimativa.</li>
+<li>Com o <code>gate</code>: 3 MB parado e 12 MB com 200 conexões abertas.</li>
 <li>As portas 18080, 18081, 18090 e 18300 estavam livres. Nomes <code>*.localhost</code> apontam para esta máquina.</li>
 </ul>
 <h2 id="o-que-não-foi-testado">O que não foi testado</h2>
 <ul>
-<li><strong>Nada em Docker:</strong> imagens, Compose, limites de memória e redes.</li>
+<li><strong>Docker fora do Docker Desktop:</strong> Linux nativo, <code>amd64</code> e Docker sem root. As redes foram provadas só no Docker Desktop 29.5.3, em arm64.</li>
 <li><strong>Nada em Go</strong> além do código gerado. As regras do <code>risk</code> são só texto; o arquivo de esquema executa.</li>
 <li>TLS, TLS mútuo e a troca de cada segredo. O NATS foi testado com NKey, sem TLS.</li>
 <li>O login no Go e no navegador: a fila de cálculo da senha, a leitura do cookie e o encerramento de sessões junto com a troca do contador foram provados em roteiro, com um atraso no lugar do Argon2id.</li>

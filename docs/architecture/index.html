@@ -76,7 +76,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>Containers</td>
 <td>2, mais a observabilidade</td>
-<td>9, mais a observabilidade; cerca de 0,5 GB esperados</td>
+<td>10, mais a observabilidade; cerca de 0,5 GB esperados</td>
 <td>O custo do que está acima</td>
 </tr>
 </tbody></table>
@@ -201,7 +201,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><a href="adr/README.html">Decisões (ADRs)</a></td>
-<td>As 20 decisões, com as substituídas marcadas</td>
+<td>As 21 decisões, com as substituídas marcadas</td>
 </tr>
 <tr>
 <td><a href="evidencias.html">Evidências</a></td>
@@ -630,18 +630,21 @@ webhook assinado`&quot;| prov
 <p>As cores não têm significado. PK é a chave que identifica a linha, FK aponta para outra tabela e UK não se repete. Nas ligações, o traço duplo significa &quot;exatamente um&quot;, o círculo significa &quot;pode não haver&quot; e o pé de galinha significa &quot;vários&quot;. Sessões, segundo fator, eventos, avisos e colunas secundárias foram omitidos; o <a href="data/core.sql.html">esquema</a> tem tudo.</p>
 <p><strong>O que observar.</strong> <code>ledger_entries</code> é o coração: cada transação concluída tem dois lançamentos, e os saldos vêm deles. Este é só o banco do <code>core</code>; os dos outros três serviços são separados.</p>
 <h3 id="9-infraestrutura">9. Infraestrutura</h3>
-<figure><a href="diagrams/09-infraestrutura.svg"><img src="diagrams/09-infraestrutura.svg" alt="Infraestrutura" width="1145"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
+<figure><a href="diagrams/09-infraestrutura.svg"><img src="diagrams/09-infraestrutura.svg" alt="Infraestrutura" width="1149"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
   browser[&quot;`**Navegador**
 na mesma máquina`&quot;]
-  subgraph host[&quot;`⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀Docker Compose, projeto flowbank`&quot;]
+  subgraph host[&quot;`Docker Compose, projeto flowbank⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`&quot;]
+    gate[&quot;`**gate**
+portas 18080, 18081 e 18090
+com saída de rede`&quot;]
     api[&quot;`**core-api**
-porta 18080
+sem porta
 papel core_api`&quot;]
     admin[&quot;`**core-admin**
-porta 18081
+sem porta
 papel core_admin`&quot;]
     prov[&quot;`**provider**
-porta 18090
+sem porta
 volume provider-data`&quot;]
     worker[&quot;`**core-worker**
 sem porta
@@ -662,9 +665,11 @@ papel core_auditor`&quot;]
 sem porta
 volume audit-data`&quot;)]
     obs[&quot;`**observability** (opcional)
-porta 18300`&quot;]
+porta 18300
+com saída de rede`&quot;]
   end
-  browser --&gt; api &amp; admin &amp; prov
+  browser --&gt; gate
+  gate --&gt; api &amp; admin &amp; prov
   browser --&gt; obs
   api --&gt; pg
   admin --&gt; pg
@@ -684,11 +689,11 @@ porta 18300`&quot;]
   class browser pessoa
   class api,admin,worker,risk,audit sistema
   class pg,apg dados
-  class nats,obs,prov apoio
+  class nats,obs,prov,gate apoio
   style host fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4
 </code></pre></details></figure>
 <p>&quot;Papel&quot; é o usuário com que se entra no banco, e &quot;volume&quot; é onde os dados ficam. &quot;TLS mútuo&quot; e &quot;NKey&quot; são formas de um serviço provar quem é. Ficaram de fora, para não poluir: os três containers que preparam os bancos e o broker e saem, a consulta do <code>audit</code> ao provedor e o envio de métricas.</p>
-<p><strong>O que observar.</strong> Só quatro portas são publicadas, todas na faixa 18000 e apenas para esta máquina. Bancos e broker não publicam nenhuma, então não disputam portas com os containers que você já tem. Cada processo entra no banco com um papel diferente.</p>
+<p><strong>O que observar.</strong> Só quatro portas são publicadas, todas na faixa 18000 e apenas para esta máquina. Bancos e broker não publicam nenhuma, então não disputam portas com os containers que você já tem. O <code>gate</code> só repassa: é o único, além da observabilidade, que alcança algo fora do projeto, para que um serviço invadido não chegue aos seus outros bancos. Cada processo entra no banco com um papel diferente.</p>
 <h3 id="10-fluxo-de-eventos">10. Fluxo de eventos</h3>
 <figure><a href="diagrams/10-fluxo-eventos.svg"><img src="diagrams/10-fluxo-eventos.svg" alt="Fluxo de eventos" width="885"></a><details><summary>Ver o código Mermaid</summary><pre><code>flowchart TB
   subgraph tx1[&quot;`Mesma transação do banco`&quot;]

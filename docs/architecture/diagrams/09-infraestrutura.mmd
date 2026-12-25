@@ -1,15 +1,18 @@
 flowchart TB
   browser["`**Navegador**
 na mesma máquina`"]
-  subgraph host["`⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀Docker Compose, projeto flowbank`"]
+  subgraph host["`Docker Compose, projeto flowbank⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀`"]
+    gate["`**gate**
+portas 18080, 18081 e 18090
+com saída de rede`"]
     api["`**core-api**
-porta 18080
+sem porta
 papel core_api`"]
     admin["`**core-admin**
-porta 18081
+sem porta
 papel core_admin`"]
     prov["`**provider**
-porta 18090
+sem porta
 volume provider-data`"]
     worker["`**core-worker**
 sem porta
@@ -30,9 +33,11 @@ papel core_auditor`"]
 sem porta
 volume audit-data`")]
     obs["`**observability** (opcional)
-porta 18300`"]
+porta 18300
+com saída de rede`"]
   end
-  browser --> api & admin & prov
+  browser --> gate
+  gate --> api & admin & prov
   browser --> obs
   api --> pg
   admin --> pg
@@ -52,5 +57,5 @@ porta 18300`"]
   class browser pessoa
   class api,admin,worker,risk,audit sistema
   class pg,apg dados
-  class nats,obs,prov apoio
+  class nats,obs,prov,gate apoio
   style host fill:#f7fafd,stroke:#1168bd,stroke-dasharray:6 4

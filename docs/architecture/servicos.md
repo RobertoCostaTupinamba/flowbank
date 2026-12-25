@@ -37,12 +37,19 @@ Um **serviço** tem dados próprios e pode ser publicado sozinho. Um **processo*
 
 | Rede | Quem participa |
 |---|---|
-| `core-db` | Processos do core, `audit`, `postgres-core` |
+| `core-db` | Processos do core, `audit`, `postgres-core`, `gate` |
 | `audit-db` | `audit`, `postgres-audit` |
 | `bus` | `core-worker`, `audit`, `risk`, `nats` |
-| `partner` | `core-worker`, `audit`, `provider` |
+| `partner` | `core-worker`, `audit`, `provider`, `gate` |
+| `publish` | `gate` e, se ligada, a observabilidade |
 
-`risk` não alcança nenhum banco nem o provedor. `provider` não alcança broker nem bancos. `core-api` e `core-admin` não alcançam broker nem provedor. Só `core-api`, `core-admin` e a página do `provider` publicam porta, em 127.0.0.1.
+`risk` não alcança nenhum banco nem o provedor. `provider` não alcança broker nem bancos. `core-api` e `core-admin` não alcançam broker nem provedor. Ninguém dessas redes alcança o outro lado passando pelo `gate`, que só escuta em `publish`. A observabilidade, quando ligada, está em todas.
+
+### Saída de rede
+
+`publish` é a única rede com saída. As outras quatro são internas e isoladas: quem está só nelas não alcança a internet, o computador, nem containers de outros projetos, e não resolve nomes de fora. O `gate` publica as três portas em 127.0.0.1 e repassa os bytes, sem ler, para `core-api`, `core-admin` e a página do `provider`. O motivo e as opções recusadas estão na [ADR 021](adr/021-saida-de-rede.md).
+
+**Risco aceito:** quem invadir o `gate` ou a observabilidade alcança a internet e as portas abertas no computador, inclusive as dos bancos que o dono usa em outros projetos. Lá, o que segura é a senha de cada um. O `gate` não tem segredo nem interpreta o que recebe. A observabilidade é um pacote grande de terceiros, roda como root e é alcançada por todos os processos: só fica ligada em desenvolvimento.
 
 ## O que cada um alcança se for invadido
 
@@ -56,6 +63,7 @@ Supõe que o atacante controla o processo inteiro, com suas credenciais.
 | `provider` | Dizer que foi pago o que não foi | Creditar algo que ninguém pediu, outro valor, ou acima de R$ 10.000,00 por pessoa por dia | Ninguém por dados: ele é a origem do dinheiro. O teto limita o dano |
 | `audit` | Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante; [impedir novas conexões](#quem-pode-atrasar-a-fila-de-eventos) ao banco do core | Alterar o core; reescrever o passado sem contradizer as provas guardadas no core | `core`, que tem as provas; alerta de atraso |
 | `risk` | Ler os eventos, sem nomes, e-mails nem textos; criar alertas falsos ou calar | Bloquear, mover dinheiro, publicar evento do core, apagar eventos | Administradores, ao tratar os alertas |
+| `gate` | Ler e alterar o que passa entre o navegador e as três páginas, porque é HTTP: senhas, códigos e cookies de quem estiver usando; [impedir novas conexões](#quem-pode-atrasar-a-fila-de-eventos) ao banco do core; alcançar a internet e as portas do computador | Entrar no banco, no broker ou na API do provedor; agir por quem não passou por ele | `audit` e `risk`, pelos atos; o próprio cliente, pelo extrato |
 | NATS | Atrasar, apagar ou forjar eventos | Alterar qualquer saldo | `audit`, por lacuna ou por diferença com o banco |
 
 Os limites desta tabela são impostos pelo banco e pelo broker, não pelo código de cada serviço, e foram testados com a credencial de cada processo.
@@ -65,7 +73,7 @@ Os limites desta tabela são impostos pelo banco e pelo broker, não pelo códig
 Nenhum papel além do `core_worker` consegue **parar** o publicador: não alcança a [trava](modelo-de-dados.md#travas-nomeadas), e o banco recusa [o evento que não sairia](contratos-eventos.md#publicação). Restam dois modos de **atrasar**, aceitos como risco:
 
 - **Encher a fila.** `core_api` e `core_admin` podem gravar eventos de acesso válidos, dezenas de milhares por segundo. Saem cerca de 900 por segundo, então um minuto disso esconde por mais de uma hora o que vier depois. Nada se perde: tudo chega à auditoria, atrasado.
-- **Ocupar as conexões sem entrar.** Cada papel tem um [limite de conexões](operacao.md#conexões-com-o-banco-do-core), então quem usa a própria senha não toma o lugar dos outros. Mas o PostgreSQL só confere o limite depois da senha. Quem alcança o banco pela rede (`core-api`, `core-admin`, `core-worker` e `audit`) pode abrir 100 conexões e parar no pedido de senha. Elas bloqueiam todos, inclusive o superusuário, por 60 segundos, e basta reabri-las. Quem já está conectado continua; quem precisar entrar, não consegue. Atinge o core inteiro, não só a fila.
+- **Ocupar as conexões sem entrar.** Cada papel tem um [limite de conexões](operacao.md#conexões-com-o-banco-do-core), então quem usa a própria senha não toma o lugar dos outros. Mas o PostgreSQL só confere o limite depois da senha. Quem alcança o banco pela rede (`core-api`, `core-admin`, `core-worker`, `audit` e `gate`) pode abrir 100 conexões e parar no pedido de senha. Elas bloqueiam todos, inclusive o superusuário, por 60 segundos, e basta reabri-las. Quem já está conectado continua; quem precisar entrar, não consegue. Atinge o core inteiro, não só a fila.
 
 O segundo não lê nem altera nada, e [parar o processo suspeito](operacao.md#conexões-esgotadas) resolve na hora. Diminuir o prazo da senha não adianta, porque basta reabrir. Fechar de verdade pede um intermediário na frente do banco, com limite por origem: é uma peça a mais para um ataque que já exige um processo invadido.
 

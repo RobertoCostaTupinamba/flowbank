@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ADR 021: Só um container tem saída de rede · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="../index.html">Índice</a><a href="../alternativas.html">Alternativas</a><a href="../servicos.html">Serviços</a><a href="../avaliacao-dos-padroes.html">Padrões</a><a href="../regras-financeiras.html">Regras financeiras</a><a href="../modelo-de-dados.html">Dados</a><a href="../contratos-api.html">API</a><a href="../contratos-eventos.html">Eventos</a><a href="../seguranca.html">Segurança</a><a href="../modelo-de-ameacas.html">Ameaças</a><a href="../auditoria-e-risco.html">Auditoria e risco</a><a href="../operacao.html">Operação</a><a href="../tecnologias.html">Tecnologias</a><a href="../etapas.html">Etapas</a><a href="../suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="../adr/README.html">ADRs</a><a href="../evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="adr-021-só-um-container-tem-saída-de-rede">ADR 021: Só um container tem saída de rede</h1>
+<p><strong>Situação:</strong> decisão de arquitetura de 25/12/2026, a pedido do Tech Lead. Complementa a <a href="020-identidade-dos-servicos.html">ADR 020</a></p>
+<p><strong>Motivo:</strong> requisito de segurança</p>
+<p><strong>Contexto.</strong> Em uma rede comum do Docker, todo container alcança a internet, as portas publicadas por outros containers e, no Docker Desktop, as do próprio computador, mesmo as abertas só em 127.0.0.1. Com isso, um processo invadido do FlowBank chegaria aos bancos que o dono usa em outros projetos. Uma rede <code>internal</code> tira a saída, mas não publica porta, e ainda deixa o container alcançar o que escuta em <code>0.0.0.0</code> na máquina do Docker.</p>
+<p><strong>Decisão.</strong> <code>core-db</code>, <code>audit-db</code>, <code>bus</code> e <code>partner</code> são internas e isoladas (<code>internal: true</code> com <code>gateway_mode_ipv4: isolated</code>). Um container novo, <code>gate</code>, publica as portas de <code>core-api</code>, <code>core-admin</code> e <code>provider</code> e repassa os bytes para esses três endereços fixos. É o único do sistema com saída. Não tem segredo, não interpreta o que passa e só escuta na rede <code>publish</code>, então quem está nas outras não consegue usá-lo.</p>
+<p><strong>Alternativas.</strong></p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Opção</th>
+<th>Por que não</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Aceitar e documentar</td>
+<td>Seis containers invadidos alcançariam os bancos do dono, o pior efeito possível deste ambiente</td>
+</tr>
+<tr>
+<td>Uma rede de publicação para cada um dos três que publicam</td>
+<td>Fecha os outros seis, mas os três que recebem dados de fora são os mais expostos e continuariam com saída</td>
+</tr>
+<tr>
+<td>Uma rede de publicação comum aos três</td>
+<td>O mesmo, e ainda ligaria <code>core-api</code> e <code>core-admin</code> à API interna do <code>provider</code>, na porta 8443</td>
+</tr>
+<tr>
+<td>Desligar o mascaramento de endereços da rede</td>
+<td>Testado: no Docker Desktop, não fecha nada</td>
+</tr>
+<tr>
+<td>Regras de firewall na máquina do Docker</td>
+<td>Ficam fora do projeto: cada máquina teria de repeti-las, e o Compose não as confere</td>
+</tr>
+<tr>
+<td>nginx ou HAProxy no lugar do <code>gate</code></td>
+<td>Fariam o mesmo, com uma imagem a mais para vigiar, sistema e shell</td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>Consequências.</strong> São dez containers. Com o <code>gate</code> parado, nada abre no navegador, embora o dinheiro continue certo. Como o navegador usa HTTP, um <code>gate</code> invadido leria senhas e cookies que passam por ele; por isso ele não tem lógica nenhuma além de copiar. A observabilidade, opcional, também publica porta e tem saída: fica desligada durante a avaliação de segurança. É preciso Docker 28 ou mais novo.</p>
+</main>
+</html>

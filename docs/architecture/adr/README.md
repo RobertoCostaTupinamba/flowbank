@@ -26,5 +26,6 @@ Nas novas, "Motivo" separa o que é **requisito** do dono do que é **prática**
 | [018](018-segundo-fator-e-administradores.md) | Administradores separados, segundo fator e segunda pessoa | **Nova** |
 | [019](019-limite-e-bloqueio-no-banco.md) | Limite diário e bloqueio garantidos no banco | **Nova** |
 | [020](020-identidade-dos-servicos.md) | Cada serviço com identidade própria, sem confiar na rede | **Nova** |
+| [021](021-saida-de-rede.md) | Só um container tem saída de rede | **Nova**, complementa a 020 |
 
 Depois de aceito, um ADR não é reescrito: uma decisão nova o substitui e aponta para ele.

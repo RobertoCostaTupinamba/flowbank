@@ -140,7 +140,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </thead>
 <tbody><tr>
 <td><code>core-db</code></td>
-<td>Processos do core, <code>audit</code>, <code>postgres-core</code></td>
+<td>Processos do core, <code>audit</code>, <code>postgres-core</code>, <code>gate</code></td>
 </tr>
 <tr>
 <td><code>audit-db</code></td>
@@ -152,11 +152,18 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 <tr>
 <td><code>partner</code></td>
-<td><code>core-worker</code>, <code>audit</code>, <code>provider</code></td>
+<td><code>core-worker</code>, <code>audit</code>, <code>provider</code>, <code>gate</code></td>
+</tr>
+<tr>
+<td><code>publish</code></td>
+<td><code>gate</code> e, se ligada, a observabilidade</td>
 </tr>
 </tbody></table>
 </div>
-<p><code>risk</code> não alcança nenhum banco nem o provedor. <code>provider</code> não alcança broker nem bancos. <code>core-api</code> e <code>core-admin</code> não alcançam broker nem provedor. Só <code>core-api</code>, <code>core-admin</code> e a página do <code>provider</code> publicam porta, em 127.0.0.1.</p>
+<p><code>risk</code> não alcança nenhum banco nem o provedor. <code>provider</code> não alcança broker nem bancos. <code>core-api</code> e <code>core-admin</code> não alcançam broker nem provedor. Ninguém dessas redes alcança o outro lado passando pelo <code>gate</code>, que só escuta em <code>publish</code>. A observabilidade, quando ligada, está em todas.</p>
+<h3 id="saída-de-rede">Saída de rede</h3>
+<p><code>publish</code> é a única rede com saída. As outras quatro são internas e isoladas: quem está só nelas não alcança a internet, o computador, nem containers de outros projetos, e não resolve nomes de fora. O <code>gate</code> publica as três portas em 127.0.0.1 e repassa os bytes, sem ler, para <code>core-api</code>, <code>core-admin</code> e a página do <code>provider</code>. O motivo e as opções recusadas estão na <a href="adr/021-saida-de-rede.html">ADR 021</a>.</p>
+<p><strong>Risco aceito:</strong> quem invadir o <code>gate</code> ou a observabilidade alcança a internet e as portas abertas no computador, inclusive as dos bancos que o dono usa em outros projetos. Lá, o que segura é a senha de cada um. O <code>gate</code> não tem segredo nem interpreta o que recebe. A observabilidade é um pacote grande de terceiros, roda como root e é alcançada por todos os processos: só fica ligada em desenvolvimento.</p>
 <h2 id="o-que-cada-um-alcança-se-for-invadido">O que cada um alcança se for invadido</h2>
 <p>Supõe que o atacante controla o processo inteiro, com suas credenciais.</p>
 <div class="table"><table>
@@ -205,6 +212,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Administradores, ao tratar os alertas</td>
 </tr>
 <tr>
+<td><code>gate</code></td>
+<td>Ler e alterar o que passa entre o navegador e as três páginas, porque é HTTP: senhas, códigos e cookies de quem estiver usando; <a href="#quem-pode-atrasar-a-fila-de-eventos">impedir novas conexões</a> ao banco do core; alcançar a internet e as portas do computador</td>
+<td>Entrar no banco, no broker ou na API do provedor; agir por quem não passou por ele</td>
+<td><code>audit</code> e <code>risk</code>, pelos atos; o próprio cliente, pelo extrato</td>
+</tr>
+<tr>
 <td>NATS</td>
 <td>Atrasar, apagar ou forjar eventos</td>
 <td>Alterar qualquer saldo</td>
@@ -217,7 +230,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p>Nenhum papel além do <code>core_worker</code> consegue <strong>parar</strong> o publicador: não alcança a <a href="modelo-de-dados.html#travas-nomeadas">trava</a>, e o banco recusa <a href="contratos-eventos.html#publicação">o evento que não sairia</a>. Restam dois modos de <strong>atrasar</strong>, aceitos como risco:</p>
 <ul>
 <li><strong>Encher a fila.</strong> <code>core_api</code> e <code>core_admin</code> podem gravar eventos de acesso válidos, dezenas de milhares por segundo. Saem cerca de 900 por segundo, então um minuto disso esconde por mais de uma hora o que vier depois. Nada se perde: tudo chega à auditoria, atrasado.</li>
-<li><strong>Ocupar as conexões sem entrar.</strong> Cada papel tem um <a href="operacao.html#conexões-com-o-banco-do-core">limite de conexões</a>, então quem usa a própria senha não toma o lugar dos outros. Mas o PostgreSQL só confere o limite depois da senha. Quem alcança o banco pela rede (<code>core-api</code>, <code>core-admin</code>, <code>core-worker</code> e <code>audit</code>) pode abrir 100 conexões e parar no pedido de senha. Elas bloqueiam todos, inclusive o superusuário, por 60 segundos, e basta reabri-las. Quem já está conectado continua; quem precisar entrar, não consegue. Atinge o core inteiro, não só a fila.</li>
+<li><strong>Ocupar as conexões sem entrar.</strong> Cada papel tem um <a href="operacao.html#conexões-com-o-banco-do-core">limite de conexões</a>, então quem usa a própria senha não toma o lugar dos outros. Mas o PostgreSQL só confere o limite depois da senha. Quem alcança o banco pela rede (<code>core-api</code>, <code>core-admin</code>, <code>core-worker</code>, <code>audit</code> e <code>gate</code>) pode abrir 100 conexões e parar no pedido de senha. Elas bloqueiam todos, inclusive o superusuário, por 60 segundos, e basta reabri-las. Quem já está conectado continua; quem precisar entrar, não consegue. Atinge o core inteiro, não só a fila.</li>
 </ul>
 <p>O segundo não lê nem altera nada, e <a href="operacao.html#conexões-esgotadas">parar o processo suspeito</a> resolve na hora. Diminuir o prazo da senha não adianta, porque basta reabrir. Fechar de verdade pede um intermediário na frente do banco, com limite por origem: é uma peça a mais para um ataque que já exige um processo invadido.</p>
 <p>Nos dois casos, o evento parado há mais de 60 segundos dispara o <a href="operacao.html#o-que-se-observa">alerta</a>, que também dispara se o <code>core-admin</code> não conseguir medir, e <code>make verify</code> acusa.</p>

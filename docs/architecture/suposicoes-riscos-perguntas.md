@@ -56,6 +56,7 @@ Mudar qualquer uma destas é barato e não altera a estrutura.
 | Todos os depósitos travam a mesma conta | Depósitos passam um por vez | Medidos cerca de 1000 por segundo |
 | Uma carteira muito movimentada | Suas operações formam fila e podem receber 503 | Repetir é seguro; os [limites de tempo](regras-financeiras.md#limites-de-tempo) contêm a espera |
 | Um só administrador disponível | Estornos altos, desbloqueios e aumentos de limite param | Criar três. É o preço da segunda pessoa |
+| O `gate` ou a observabilidade é invadido | Alcança a internet e as portas do computador, inclusive as dos bancos do dono | Aceito. São os únicos com [saída de rede](servicos.md#saída-de-rede), e a observabilidade é opcional |
 | Memória dividida com outros containers do dono | Disputa | Limites por container e medição na etapa 0 |
 | Diário e eventos crescem sem fim | Conferências mais lentas, disco | Aceitável por milhões de linhas. Depois, conferir por período |
 | Etapa 0 grande e feita por um só | Atrasa todas as frentes | É o preço de não haver arquivo disputado |

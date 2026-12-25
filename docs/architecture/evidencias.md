@@ -225,14 +225,39 @@ Quebrei o algoritmo de propósito.
 - O exemplo de assinatura em [auditoria e risco](auditoria-e-risco.md) foi gerado e conferido por código.
 - Situações, tipos e motivos de recusa que a API mostra são os mesmos do banco, comparados por programa.
 
+## Saída de rede
+
+No Docker Desktop, com alvos criados para o teste no lugar dos containers do dono: um publicado em `0.0.0.0`, um só em 127.0.0.1, um programa no computador e um serviço na máquina do Docker. Nada foi enviado aos do dono. O quarto alvo só foi tentado das redes internas e, depois, com o `gate`.
+
+| De um container em | Alcança |
+|---|---|
+| Rede comum | Os três primeiros alvos, a internet e nomes de fora |
+| Rede comum sem mascaramento de endereços | O mesmo |
+| Rede `internal` e outra para publicar porta | O mesmo |
+| Rede só `internal` | Só o quarto alvo, pelo endereço do gateway |
+| Rede `internal` e `isolated` | Nada |
+
+Depois, o Compose da etapa 0 com as quatro redes isoladas e o `gate`:
+
+| Cenário | Resultado |
+|---|---|
+| Cada um dos nove containers tentando os alvos, a internet e um nome de fora | Nada. Só o `gate` alcança |
+| De `core-api`, as três portas do `gate` em cada endereço dele, e o `provider` | Nada responde |
+| `make smoke`, com as expectativas de rede trocadas | Todas as conferências do projeto passam |
+| Parar `core-api` e `gate` com um pedido em andamento | A resposta chega, e os dois saem com 0 |
+| `core-api` apagado e criado de novo, sem mexer no `gate` | Volta a atender |
+| 200 conexões paradas no `gate` | O site responde, e o `core-api` encerrou em 5 s a que foi acompanhada |
+| Observabilidade ligada | O painel abre, e o `risk` a alcança e continua sem internet |
+
 ## Memória e portas
 
 - Fora do Docker, parados: PostgreSQL 59 MB, NATS 27 MB. O resto da [tabela](operacao.md#containers) é estimativa.
+- Com o `gate`: 3 MB parado e 12 MB com 200 conexões abertas.
 - As portas 18080, 18081, 18090 e 18300 estavam livres. Nomes `*.localhost` apontam para esta máquina.
 
 ## O que não foi testado
 
-- **Nada em Docker:** imagens, Compose, limites de memória e redes.
+- **Docker fora do Docker Desktop:** Linux nativo, `amd64` e Docker sem root. As redes foram provadas só no Docker Desktop 29.5.3, em arm64.
 - **Nada em Go** além do código gerado. As regras do `risk` são só texto; o arquivo de esquema executa.
 - TLS, TLS mútuo e a troca de cada segredo. O NATS foi testado com NKey, sem TLS.
 - O login no Go e no navegador: a fila de cálculo da senha, a leitura do cookie e o encerramento de sessões junto com a troca do contador foram provados em roteiro, com um atraso no lugar do Argon2id.
