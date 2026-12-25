@@ -265,9 +265,9 @@ services:
 
 networks:
   core-db:
-  audit-db:
-  bus:
-  partner:
+  audit-db: { internal: true } # sem saída: quem só está nela, ou em bus, não alcança o computador nem a internet
+  bus: { internal: true }
+  partner: # esta e core-db têm quem publica porta, e uma rede interna não publica
 
 volumes:
   core-data:
