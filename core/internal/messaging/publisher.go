@@ -142,10 +142,9 @@ func (p *Publisher) turn(ctx context.Context, conn *pgx.Conn) (more bool, err er
 func number(ctx context.Context, conn *pgx.Conn) ([]messages.Event, error) {
 	ctx, cancel := context.WithTimeout(ctx, sqlTimeout)
 	defer cancel()
-	// published_at IS NULL, que um evento sem seq sempre cumpre, é o que deixa o banco usar outbox_unpublished.
 	_, err := conn.Exec(ctx, `
 		WITH fresh AS (
-			SELECT id FROM outbox_events WHERE seq IS NULL AND published_at IS NULL ORDER BY id LIMIT $1
+			SELECT id FROM outbox_events WHERE seq IS NULL ORDER BY id LIMIT $1
 		), numbered AS (
 			SELECT id, (SELECT coalesce(max(seq), 0) FROM outbox_events) + row_number() OVER (ORDER BY id) AS seq FROM fresh
 		)
