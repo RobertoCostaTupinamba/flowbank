@@ -84,16 +84,7 @@ type contract struct {
 // in executa fn como os processos fazem: no papel dado, com db.InTx.
 func (c *contract) in(t *testing.T, role string, fn func(tx pgx.Tx) error) error {
 	t.Helper()
-	err := db.InTx(t.Context(), c.pools[role], fn)
-	skipIfMissing(t, err)
-	return err
-}
-
-func skipIfMissing(t *testing.T, err error) {
-	t.Helper()
-	if errors.Is(err, ledger.ErrNotImplemented) {
-		t.Skip("falta implementar o pacote ledger: ", err)
-	}
+	return db.InTx(t.Context(), c.pools[role], fn)
 }
 
 func must(t *testing.T, err error) {
@@ -189,7 +180,6 @@ func (c *contract) transfer(t *testing.T, role string, p ledger.TransferParams) 
 func (c *contract) mustTransfer(t *testing.T, p ledger.TransferParams) (id uuid.UUID) {
 	t.Helper()
 	id, err := c.transfer(t, api, p)
-	skipIfMissing(t, err)
 	must(t, err)
 	return id
 }
@@ -271,7 +261,7 @@ func (c *contract) rejectedMovesNothing(t *testing.T) {
 func (c *contract) crossedTransfers(t *testing.T) {
 	ana, bia := c.ana, c.bia
 	a, b := c.wallet(t, ana, 10_000), c.wallet(t, bia, 10_000)
-	c.mustTransfer(t, params(ana, a, b, 1)) // pula aqui, e não nas goroutines, se faltar implementar
+	c.mustTransfer(t, params(ana, a, b, 1))
 	before := c.deadlocks(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute) // só para não ficar preso: sem ele, valeria o do go test
 	defer cancel()
@@ -342,7 +332,6 @@ func (c *contract) overdraft(t *testing.T) {
 	source, destination := c.wallet(t, ana, 1000), c.wallet(t, bia, 0)
 	p := params(ana, source, destination, 1001)
 	_, err := c.transfer(t, api, p)
-	skipIfMissing(t, err)
 	wantConstraint(t, err, "wallet_not_negative")
 	c.wantBalance(t, source, 1000)
 	c.wantBalance(t, destination, 0)
@@ -390,7 +379,6 @@ func (c *contract) dailyLimit(t *testing.T) {
 	source, destination := c.wallet(t, caio, 1000), c.wallet(t, c.bia, 0)
 	p := params(caio, source, destination, 501)
 	_, err = c.transfer(t, api, p)
-	skipIfMissing(t, err)
 	wantCode(t, "Transfer", err, "FB001")
 	c.wantRecorded(t, p.IdempotencyKey, 0)
 	c.wantBalance(t, source, 1000)
@@ -669,7 +657,6 @@ func (c *contract) blocked(t *testing.T, tx pgx.Tx, call func() error) <-chan er
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
 		select {
 		case err := <-result:
-			skipIfMissing(t, err)
 			t.Fatalf("the call did not wait for the lock: %v", err)
 		default:
 		}
@@ -704,7 +691,6 @@ func (c *contract) errorsArriveWhole(t *testing.T) {
 		_, err := tx.Exec(t.Context(), "SET LOCAL statement_timeout = '100ms'")
 		must(t, err)
 		err = tc.call(tx)
-		skipIfMissing(t, err)
 		wantCode(t, tc.name, err, "57014")
 	}
 }
@@ -714,10 +700,8 @@ func (c *contract) lockIsCurrent(t *testing.T) {
 	a, b := c.wallet(t, ana, 1000), c.wallet(t, bia, 0)
 	first, second := c.begin(t, c.pools[api]), c.begin(t, c.pools[api])
 	_, err := c.Lock(t.Context(), first, a, b)
-	skipIfMissing(t, err)
 	must(t, err)
 	_, err = c.Transfer(t.Context(), first, params(ana, a, b, 700))
-	skipIfMissing(t, err)
 	must(t, err)
 
 	var accounts []ledger.Account

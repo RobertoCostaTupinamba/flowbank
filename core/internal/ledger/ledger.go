@@ -18,12 +18,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var (
-	// ErrNotImplemented: nenhuma função daqui o devolve mais. ledgertest.Contract ainda o usa para pular um caso.
-	ErrNotImplemented = errors.New("ledger: ainda não implementado")
-	// ErrAccountNotFound: Lock recebeu um id que não é de nenhuma conta.
-	ErrAccountNotFound = errors.New("ledger: conta inexistente")
-)
+// ErrAccountNotFound: Lock recebeu um id que não é de nenhuma conta.
+var ErrAccountNotFound = errors.New("ledger: conta inexistente")
 
 // Account é uma conta lida com a trava obtida: os valores são os atuais até o fim da transação.
 type Account struct {

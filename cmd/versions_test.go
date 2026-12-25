@@ -1,4 +1,4 @@
-package deps
+package cmd_test
 
 import (
 	"os"
@@ -8,7 +8,7 @@ import (
 
 // As versões de docs/architecture/tecnologias.md. go get e go mod tidy podem trocá-las sem avisar.
 func TestApprovedVersions(t *testing.T) {
-	mod, err := os.ReadFile("../../go.mod")
+	mod, err := os.ReadFile("../go.mod")
 	if err != nil {
 		t.Fatal(err)
 	}
