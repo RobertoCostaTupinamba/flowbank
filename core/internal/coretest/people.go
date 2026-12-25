@@ -16,7 +16,7 @@ import (
 )
 
 // MFAKey é a chave que cifra os segredos de segundo fator destas pessoas, sorteada a cada execução. Entregue-a ao
-// código testado; para um processo de verdade, grave-a como mfa_key em SECRETS_DIR.
+// código testado; Keys a grava como mfa_key em SECRETS_DIR, e Process a entrega ao processo.
 var MFAKey = random(32)
 
 // Person é uma conta pronta, com o que só o dono dela sabe.

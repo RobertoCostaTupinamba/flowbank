@@ -29,8 +29,11 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"flowbank/core/internal/adminapi"
 	adminserver "flowbank/core/internal/adminapi/server"
+	"flowbank/core/internal/appapi"
 	appserver "flowbank/core/internal/appapi/server"
+	"flowbank/core/internal/coretest"
 	"flowbank/core/internal/session"
 	"flowbank/core/internal/session/sessiontest"
 	"flowbank/core/internal/web"
@@ -114,9 +117,40 @@ func apps(t *testing.T, d *sessiontest.DB) (app, admin http.Handler) {
 	return web.Handler("app", appAPI, nil, appPool), web.Handler("admin", adminAPI, nil, adminPool)
 }
 
+// reached responde no lugar da operação, seja ela qual for, a tudo o que chegaria a ela.
+func reached(_ func(context.Context, http.ResponseWriter, *http.Request, any) (any, error), operation string) func(context.Context, http.ResponseWriter, *http.Request, any) (any, error) {
+	return func(_ context.Context, w http.ResponseWriter, _ *http.Request, _ any) (any, error) {
+		w.Header().Set("Operation", operation)
+		w.WriteHeader(http.StatusNoContent)
+		return nil, nil
+	}
+}
+
+// gates são os dois públicos com o código gerado de verdade e reached no lugar das operações: provam o que as
+// camadas de cima deixam passar, sem depender do que cada operação faz.
+func gates(t *testing.T, d *sessiontest.DB) (app, admin http.Handler) {
+	t.Helper()
+	appAPI := appapi.HandlerWithOptions(appapi.NewStrictHandlerWithOptions(nil, []appapi.StrictMiddlewareFunc{reached},
+		appapi.StrictHTTPServerOptions{RequestErrorHandlerFunc: web.WriteRequestError, ResponseErrorHandlerFunc: web.WriteError}),
+		appapi.StdHTTPServerOptions{BaseURL: "/v1", ErrorHandlerFunc: web.WriteRequestError})
+	adminAPI := adminapi.HandlerWithOptions(adminapi.NewStrictHandlerWithOptions(nil, []adminapi.StrictMiddlewareFunc{reached},
+		adminapi.StrictHTTPServerOptions{RequestErrorHandlerFunc: web.WriteRequestError, ResponseErrorHandlerFunc: web.WriteError}),
+		adminapi.StdHTTPServerOptions{BaseURL: "/v1", ErrorHandlerFunc: web.WriteRequestError})
+	return web.Handler("app", appAPI, nil, d.Pool(t, "core_api")), web.Handler("admin", adminAPI, nil, d.Pool(t, "core_admin"))
+}
+
+func wantReached(t *testing.T, res response, operation string) {
+	t.Helper()
+	if got := res.Header.Get("Operation"); res.Status != http.StatusNoContent || got != operation {
+		t.Errorf("got %d %q %s, want the request to reach %s", res.Status, got, res.Body, operation)
+	}
+}
+
 func TestRequests(t *testing.T) {
 	d := sessiontest.Start(t)
+	coretest.Keys(t)
 	app, admin := apps(t, d)
+	appGate, adminGate := gates(t, d)
 	cookie, adminCookie := d.Login(t, "app", "full"), d.Login(t, "admin", "full")
 	key := http.Header{"Idempotency-Key": {id}}
 	full := fmt.Sprintf(transfer, "10")
@@ -129,8 +163,6 @@ func TestRequests(t *testing.T) {
 		status             int
 		code, field        string
 	}{
-		"valid":                    {app, "POST", "/v1/transfers", full, key, 501, "internal_error", ""},
-		"exactly 64 KiB":           {app, "POST", "/v1/transfers", pad(64 << 10), key, 501, "internal_error", ""},
 		"64 KiB and one byte":      {app, "POST", "/v1/transfers", pad(64<<10 + 1), key, 400, "invalid_request", ""},
 		"not JSON":                 {app, "POST", "/v1/transfers", "amount=10", key, 400, "invalid_request", ""},
 		"truncated JSON":           {app, "POST", "/v1/transfers", full[:len(full)-1], key, 400, "invalid_request", ""},
@@ -160,7 +192,6 @@ func TestRequests(t *testing.T) {
 		"two cursors":              {app, "GET", "/v1/transactions?cursor=a&cursor=b", "", nil, 422, "validation_failed", "cursor"},
 		"unknown route":            {app, "GET", "/v1/nothing", "", nil, 404, "not_found", ""},
 		"wrong method":             {app, "PATCH", "/v1/me", "{}", nil, 404, "not_found", ""},
-		"admin valid":              {admin, "GET", "/v1/deposits", "", nil, 501, "internal_error", ""},
 		"admin limit=abc":          {admin, "GET", "/v1/deposits?limit=abc", "", nil, 422, "validation_failed", "limit"},
 		"admin without q":          {admin, "GET", "/v1/customers", "", nil, 422, "validation_failed", "q"},
 		"admin malformed UUID":     {admin, "GET", "/v1/customers/x", "", nil, 400, "invalid_request", ""},
@@ -175,6 +206,13 @@ func TestRequests(t *testing.T) {
 		})
 	}
 
+	t.Run("what the refusals above are compared with", func(t *testing.T) {
+		wantReached(t, send(appGate, "POST", "/v1/transfers", full, key, cookie), "CreateTransfer")
+		wantReached(t, send(appGate, "POST", "/v1/transfers", pad(64<<10), key, cookie), "CreateTransfer")
+		wantProblem(t, send(appGate, "POST", "/v1/transfers", pad(64<<10+1), key, cookie), 400, "invalid_request")
+		wantReached(t, send(adminGate, "GET", "/v1/deposits", "", nil, adminCookie), "ListDeposits")
+	})
+
 	// A primeira que falhar responde: cross_origin, 401, 400.
 	t.Run("order", func(t *testing.T) {
 		foreign := http.Header{"Sec-Fetch-Site": {"cross-site"}}
@@ -187,7 +225,7 @@ func TestRequests(t *testing.T) {
 		wantProblem(t, send(app, "GET", "/v1/nothing", "", nil), 401, "unauthenticated")
 		wantProblem(t, send(app, "POST", "/v1/sessions", "{", nil), 400, "invalid_request")
 		same := http.Header{"Sec-Fetch-Site": {"same-origin"}, "Origin": {"http://flowbank.localhost:18080"}}
-		wantProblem(t, send(app, "POST", "/v1/sessions", "{}", same), 501, "internal_error")
+		wantReached(t, send(appGate, "POST", "/v1/sessions", "{}", same), "Login")
 	})
 
 	t.Run("sessions", func(t *testing.T) {
@@ -198,20 +236,20 @@ func TestRequests(t *testing.T) {
 		// O token de um público, mesmo no cookie do outro, não abre nada.
 		wantProblem(t, send(app, "GET", "/v1/me", "", nil, as("flowbank_app", adminCookie.Value)), 401, "unauthenticated")
 		wantProblem(t, send(admin, "GET", "/v1/me", "", nil, as("flowbank_admin", cookie.Value)), 401, "unauthenticated")
-		for audience, h := range map[string]http.Handler{"app": app, "admin": admin} {
+		for audience, h := range map[string]http.Handler{"app": appGate, "admin": adminGate} {
 			half := d.Login(t, audience, "password")
 			wantProblem(t, send(h, "GET", "/v1/me", "", nil, half), 401, "unauthenticated")
 			wantProblem(t, send(h, "POST", "/v1/sessions/current/step-up", "{}", nil, half), 401, "unauthenticated")
 			wantProblem(t, send(h, "PUT", "/v1/me/password", "{}", nil, half), 401, "unauthenticated")
-			wantProblem(t, send(h, "POST", "/v1/sessions/current/second-factor", "{}", nil, half), 501, "internal_error")
-			wantProblem(t, send(h, "DELETE", "/v1/sessions/current", "", nil, half), 501, "internal_error")
+			wantReached(t, send(h, "POST", "/v1/sessions/current/second-factor", "{}", nil, half), "SubmitSecondFactor")
+			wantReached(t, send(h, "DELETE", "/v1/sessions/current", "", nil, half), "Logout")
 		}
 	})
 
 	// Só isenta do limite por IP: inválido, o login segue como se ele não existisse.
 	t.Run("a broken known-browser cookie does not stop a login", func(t *testing.T) {
-		wantProblem(t, send(app, "POST", "/v1/sessions", "{}", http.Header{"Cookie": {"flowbank_app_browser=%zz"}}), 501, "internal_error")
-		wantProblem(t, send(admin, "POST", "/v1/sessions", "{}", http.Header{"Cookie": {"flowbank_admin_browser=%zz; other=1"}}), 501, "internal_error")
+		wantReached(t, send(appGate, "POST", "/v1/sessions", "{}", http.Header{"Cookie": {"flowbank_app_browser=%zz"}}), "Login")
+		wantReached(t, send(adminGate, "POST", "/v1/sessions", "{}", http.Header{"Cookie": {"flowbank_admin_browser=%zz; other=1"}}), "Login")
 	})
 
 	t.Run("handlers see the session", func(t *testing.T) {

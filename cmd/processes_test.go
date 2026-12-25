@@ -5,9 +5,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base32"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -58,6 +62,8 @@ type world struct {
 	ca            []byte
 }
 
+// startWorld compila os quatro serviços e sobe os bancos e o broker, ainda sem as migrações e os fluxos: quem os cria são
+// core migrate e core nats-setup.
 func startWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{binaries: t.TempDir(), all: t.TempDir(), web: t.TempDir()}
@@ -114,13 +120,33 @@ func startWorld(t *testing.T) *world {
 		w.write(t, name+".crt", cert)
 		w.write(t, name+".key", key)
 	}
-	for _, name := range []string{"mfa_key", "browser_key_app", "browser_key_admin", "webhook.key", "webhook.pub", "checkpoint.key"} {
+	for _, name := range []string{"mfa_key", "browser_key_app", "browser_key_admin", "checkpoint.key"} {
 		w.write(t, name, bytes.Repeat([]byte("k"), 32))
 	}
+	w.webhookKeys(t)
 	if err := os.WriteFile(filepath.Join(w.web, "index.html"), []byte("the app"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return w
+}
+
+// webhookKeys grava um par Ed25519 no formato de deploy/secrets.
+func (w *world) webhookKeys(t *testing.T) {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateDER, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicDER, err := x509.MarshalPKIXPublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.write(t, "webhook.key", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateDER}))
+	w.write(t, "webhook.pub", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: publicDER}))
 }
 
 func read(t *testing.T, path string) []byte {
@@ -255,10 +281,16 @@ func freeAddr(t *testing.T) string {
 // get devolve 0 se ninguém responder.
 func (w *world) get(t *testing.T, method, url string) (status int, body string) {
 	t.Helper()
+	return w.send(t, method, url, "")
+}
+
+// send é get com um corpo.
+func (w *world) send(t *testing.T, method, url, content string) (status int, body string) {
+	t.Helper()
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(w.ca)
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots}, DisableKeepAlives: true}
-	request, err := http.NewRequestWithContext(t.Context(), method, url, nil)
+	request, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(content))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,8 +299,8 @@ func (w *world) get(t *testing.T, method, url string) (status int, body string) 
 		return 0, err.Error()
 	}
 	defer func() { _ = response.Body.Close() }()
-	content, _ := io.ReadAll(response.Body)
-	return response.StatusCode, string(content)
+	answer, _ := io.ReadAll(response.Body)
+	return response.StatusCode, string(answer)
 }
 
 func (w *world) ready(t *testing.T, url string) {
@@ -386,7 +418,10 @@ func TestProcesses(t *testing.T) {
 			url := "https://" + r.internal
 			w.ready(t, url+"/readyz")
 			w.want(t, http.MethodGet, url+"/healthz", http.StatusOK, "")
-			w.want(t, http.MethodPost, url+"/webhooks/provider", http.StatusNotImplemented, "internal_error")
+			// Grande demais, o aviso é recusado antes de qualquer outra conferência: basta para saber que a rota existe.
+			if status, body := w.send(t, http.MethodPost, url+"/webhooks/provider", strings.Repeat("a", 16<<10+1)); status != http.StatusBadRequest || !strings.Contains(body, "invalid_request") {
+				t.Errorf("webhook: got %d, %q; want 400 invalid_request", status, body)
+			}
 			w.want(t, http.MethodGet, url+"/v1/me", http.StatusNotFound, "not_found")
 			eventually(t, 10*time.Second, "publisher lock", func() bool {
 				return count(t, owner, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = 'flowbank')") == 1
@@ -522,8 +557,10 @@ func TestProcesses(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = response.Body.Close() }()
-			if body, err := io.ReadAll(response.Body); err != nil || response.StatusCode != http.StatusNotImplemented {
-				t.Errorf("got %d, %q, %v; want the whole 501", response.StatusCode, body, err)
+			// Só quem leu até o último byte sabe que é JSON e que o nome não é texto. A operação não chega a rodar.
+			if body, err := io.ReadAll(response.Body); err != nil || response.StatusCode != http.StatusUnprocessableEntity ||
+				!json.Valid(body) || !strings.Contains(string(body), "display_name") {
+				t.Errorf("got %d, %q, %v; want the whole 422", response.StatusCode, body, err)
 			}
 			r.wantExit(t, 0, 5*time.Second)
 		})
@@ -660,7 +697,7 @@ func TestProcesses(t *testing.T) {
 	})
 }
 
-// halfRequest manda um cadastro sem o último byte do corpo.
+// halfRequest manda um cadastro sem o último byte do corpo. Com ele, a resposta é 422: o nome é um número.
 func (w *world) halfRequest(t *testing.T, addr string) net.Conn {
 	t.Helper()
 	c, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
@@ -668,7 +705,7 @@ func (w *world) halfRequest(t *testing.T, addr string) net.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
-	body := `{"email":"ana@example.com","display_name":"Ana","password":"uma senha bem longa"`
+	body := `{"email":"ana@example.com","display_name":1,"password":"uma senha bem longa"`
 	if _, err := fmt.Fprintf(c, "POST /v1/users HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body)+1, body); err != nil {
 		t.Fatal(err)
 	}

@@ -52,7 +52,7 @@ paths:
         default:
           description: >-
             invalid_request (400), forbidden (403, certificado sem permissão), not_found (404), reference_conflict (409, mesma referência com outro valor),
-            internal_error (500)
+            internal_error (500), temporarily_unavailable (503, não respondeu em 10 s; o resultado é desconhecido, e repetir é seguro)
           content:
             application/problem+json:
               schema:
@@ -99,7 +99,7 @@ paths:
         default:
           description: >-
             invalid_request (400), forbidden (403, certificado sem permissão), not_found (404), reference_conflict (409, mesma referência com outro valor),
-            internal_error (500)
+            internal_error (500), temporarily_unavailable (503, não respondeu em 10 s; o resultado é desconhecido, e repetir é seguro)
           content:
             application/problem+json:
               schema:
@@ -133,7 +133,7 @@ paths:
         default:
           description: >-
             invalid_request (400), forbidden (403, certificado sem permissão), not_found (404), reference_conflict (409, mesma referência com outro valor),
-            internal_error (500)
+            internal_error (500), temporarily_unavailable (503, não respondeu em 10 s; o resultado é desconhecido, e repetir é seguro)
           content:
             application/problem+json:
               schema:
