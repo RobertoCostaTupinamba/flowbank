@@ -3,14 +3,19 @@ package api
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"flowbank/pkg/platform/process"
+	"flowbank/pkg/platform/telemetry"
+	"flowbank/provider/internal/charges"
 	"flowbank/provider/internal/providerapi"
 )
 
@@ -35,8 +40,7 @@ var (
 	errForbidden      = problem{"Este certificado não pode fazer isto.", http.StatusForbidden, "forbidden"}
 	errNotFound       = problem{"Não encontrado.", http.StatusNotFound, "not_found"}
 	errInternal       = problem{"Algo deu errado.", http.StatusInternalServerError, "internal_error"}
-	// O contrato não tem um código próprio para isto.
-	errNotImplemented = problem{"Esta operação ainda não está disponível.", http.StatusNotImplemented, "internal_error"}
+	errConflict       = problem{"Esta referência já tem uma cobrança de outro valor.", http.StatusConflict, "reference_conflict"}
 )
 
 func (p problem) write(w http.ResponseWriter) {
@@ -46,16 +50,16 @@ func (p problem) write(w http.ResponseWriter) {
 }
 
 // New devolve as rotas de /v1. A conexão precisa ter um certificado de cliente já conferido, de Worker ou de Audit.
-func New() http.Handler {
+func New(store charges.Store, key ed25519.PrivateKey, pageURL string, ttl time.Duration) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { errNotFound.write(w) })
 	invalid := func(w http.ResponseWriter, _ *http.Request, _ error) { errInvalidRequest.write(w) }
-	strict := providerapi.NewStrictHandlerWithOptions(server{}, nil, providerapi.StrictHTTPServerOptions{
+	strict := providerapi.NewStrictHandlerWithOptions(server{store, key, pageURL, ttl}, nil, providerapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: invalid,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			var p problem
 			if !errors.As(err, &p) {
-				slog.ErrorContext(r.Context(), "erro interno", "error", err)
+				slog.ErrorContext(r.Context(), "erro interno", "error", telemetry.SafeText(err))
 				p = errInternal
 			}
 			p.write(w)
@@ -77,16 +81,71 @@ func authorize(next http.Handler) http.Handler {
 	})
 }
 
-type server struct{}
+// O maior valor de uma cobrança, o do contrato.
+const maxAmount = 1_000_000
 
-func (server) ListCharges(context.Context, providerapi.ListChargesRequestObject) (providerapi.ListChargesResponseObject, error) {
-	return nil, errNotImplemented
+type server struct {
+	store   charges.Store
+	key     ed25519.PrivateKey // calcula o endereço de pagamento
+	pageURL string
+	ttl     time.Duration
 }
 
-func (server) CreateCharge(context.Context, providerapi.CreateChargeRequestObject) (providerapi.CreateChargeResponseObject, error) {
-	return nil, errNotImplemented
+func (s server) ListCharges(ctx context.Context, r providerapi.ListChargesRequestObject) (providerapi.ListChargesResponseObject, error) {
+	var cursor string
+	if r.Params.Cursor != nil {
+		cursor = *r.Params.Cursor
+	}
+	found, next, err := s.store.Paid(ctx, r.Params.SettledFrom, cursor)
+	if errors.Is(err, charges.ErrCursor) {
+		return nil, errInvalidRequest
+	}
+	if err != nil {
+		return nil, err
+	}
+	response := providerapi.ListCharges200JSONResponse{Items: make([]providerapi.Charge, len(found))}
+	for i, c := range found {
+		response.Items[i] = body(c)
+	}
+	if next != "" {
+		response.NextCursor = &next
+	}
+	return response, nil
 }
 
-func (server) GetChargeByReference(context.Context, providerapi.GetChargeByReferenceRequestObject) (providerapi.GetChargeByReferenceResponseObject, error) {
-	return nil, errNotImplemented
+func (s server) CreateCharge(ctx context.Context, r providerapi.CreateChargeRequestObject) (providerapi.CreateChargeResponseObject, error) {
+	asked := r.Body
+	if asked.Reference == uuid.Nil || asked.AmountCents < 1 || asked.AmountCents > maxAmount {
+		return nil, errInvalidRequest
+	}
+	token := charges.Token(s.key, asked.Reference)
+	c, err := s.store.Create(ctx, asked.Reference, asked.AmountCents, token, s.ttl)
+	if errors.Is(err, charges.ErrConflict) {
+		return nil, errConflict
+	}
+	if err != nil {
+		return nil, err
+	}
+	b := body(c)
+	return providerapi.CreateCharge200JSONResponse{Id: b.Id, Reference: b.Reference, AmountCents: b.AmountCents,
+		Status: providerapi.CreatedChargeStatus(b.Status), SettledAt: b.SettledAt, PaymentUrl: s.pageURL + "/pay/" + token}, nil
+}
+
+func (s server) GetChargeByReference(ctx context.Context, r providerapi.GetChargeByReferenceRequestObject) (providerapi.GetChargeByReferenceResponseObject, error) {
+	c, err := s.store.ByReference(ctx, r.Reference)
+	if errors.Is(err, charges.ErrNotFound) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return providerapi.GetChargeByReference200JSONResponse(body(c)), nil
+}
+
+func body(c charges.Charge) providerapi.Charge {
+	b := providerapi.Charge{Id: c.ID, Reference: c.Reference, AmountCents: c.AmountCents, Status: providerapi.ChargeStatus(c.Status)}
+	if !c.SettledAt.IsZero() {
+		b.SettledAt = &c.SettledAt
+	}
+	return b
 }
