@@ -379,6 +379,10 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>React escapa textos; <code>Content-Security-Policy: default-src &#39;self&#39;; frame-ancestors &#39;none&#39;; form-action &#39;self&#39;; base-uri &#39;none&#39;</code></td>
 </tr>
 <tr>
+<td>Arquivo ou resposta lido como outro tipo</td>
+<td><code>X-Content-Type-Options: nosniff</code> em toda resposta</td>
+</tr>
+<tr>
 <td>Outro site disparar uma ação</td>
 <td><code>SameSite=Strict</code> e <code>http.CrossOriginProtection</code>, da biblioteca padrão do Go. Portas diferentes são origens diferentes</td>
 </tr>

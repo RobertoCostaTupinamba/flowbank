@@ -29,6 +29,9 @@ Versões consultadas em 24/12/2026 nos registros oficiais (go.dev, proxy.golang.
 | `modernc.org/sqlite` | 1.64.0 | PostgreSQL em cada serviço, bbolt | `provider` e `risk` têm um só processo escrevendo. Go puro, sem compilador C |
 | TOTP próprio com `crypto/hmac` | Go | `pquerna/otp` 1.5.0 | São cerca de 20 linhas, conferidas com os vetores da RFC 6238 |
 | `crypto/ed25519`, `crypto/tls`, AES-GCM | Go | Bibliotecas de terceiros, Vault | Padrão da linguagem. Vault seria mais um serviço para uma máquina só |
+| `golang.org/x/term` | 0.49.0 | `stty` | Senha digitada no terminal sem aparecer, em `admin create` e `admin reset` |
+| `rsc.io/qr` | 0.2.0 | Serviço externo de QR code | QR code do segundo fator em texto, no terminal: o segredo não sai da máquina |
+| Lista de senhas comuns do [SecLists](https://github.com/danielmiessler/SecLists) | 2026.2 | Consulta a um serviço | As 10.000 mais usadas que têm 12 caracteres ou mais, embutidas no programa. Licença MIT |
 | `log/slog` | Go | zap, zerolog | Está na biblioteca padrão |
 
 ## Frontend

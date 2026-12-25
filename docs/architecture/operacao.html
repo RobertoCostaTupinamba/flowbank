@@ -132,7 +132,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td><code>RETRY_BASE</code></td>
 <td><code>2s</code></td>
-<td>Espera inicial de eventos e webhooks</td>
+<td>Espera inicial. A dos eventos é lida pelo <code>nats-setup</code>, que a grava nos leitores; a dos webhooks, pelo <code>core-worker</code> e pelo <code>provider</code></td>
 </tr>
 <tr>
 <td><code>RECONCILE_INTERVAL</code>, <code>AUDIT_COMPARE_INTERVAL</code></td>
@@ -155,13 +155,48 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Vencimento de uma cobrança. É prazo do provedor simulado, que faz papel de outra empresa, e só ele lê</td>
 </tr>
 <tr>
+<td><code>NATS_URL</code></td>
+<td><code>tls://nats:4222</code></td>
+<td>Endereço do broker</td>
+</tr>
+<tr>
+<td><code>CORE_DB_HOST</code>, <code>AUDIT_DB_HOST</code></td>
+<td><code>postgres-core</code>, <code>postgres-audit</code></td>
+<td>Bancos. É também o nome conferido no certificado</td>
+</tr>
+<tr>
+<td><code>WEBHOOK_DESTINATION</code></td>
+<td><code>flowbank-local</code></td>
+<td><a href="contratos-eventos.html#webhooks-do-provedor">Destino</a> que entra na assinatura dos webhooks, igual no <code>provider</code> e no <code>core-worker</code>. Vazio ou com ponto, eles não iniciam</td>
+</tr>
+<tr>
+<td><code>HTTP_ADDR</code></td>
+<td><code>:18080</code>, <code>:18081</code>, <code>:18090</code></td>
+<td>Onde <code>core-api</code>, <code>core-admin</code> e a página do <code>provider</code> escutam, dentro do container</td>
+</tr>
+<tr>
+<td><code>INTERNAL_ADDR</code></td>
+<td><code>:8443</code></td>
+<td>Webhook no <code>core-worker</code> e API interna no <code>provider</code></td>
+</tr>
+<tr>
+<td><code>DATA_FILE</code></td>
+<td><code>/data/provider.db</code>, <code>/data/risk.db</code></td>
+<td>Arquivo SQLite do <code>provider</code> e do <code>risk</code></td>
+</tr>
+<tr>
+<td><code>WEB_DIR</code></td>
+<td><code>/web</code></td>
+<td>Arquivos da aplicação no <code>core-api</code> e no <code>core-admin</code>. Vazia não serve nenhum</td>
+</tr>
+<tr>
 <td><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></td>
 <td>vazia</td>
 <td>Vazia desliga só o envio; o <code>trace_id</code> continua sendo gerado</td>
 </tr>
 </tbody></table>
 </div>
-<p>Os tempos acima existem para que os testes usem milissegundos. Regras de negócio do FlowBank (limites, prazos, valores que pedem código ou segunda pessoa) <strong>não</strong> são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do <code>risk</code>.</p>
+<p>Os tempos acima existem para que os testes usem milissegundos, e os endereços, para que usem portas livres. Regras de negócio do FlowBank (limites, prazos, valores que pedem código ou segunda pessoa) <strong>não</strong> são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do <code>risk</code>.</p>
 <p>Conexões por processo: 20 no <code>core-api</code>, 10 no <code>core-admin</code>, 8 no <code>core-worker</code>, 5 no <code>audit</code>. Quem não consegue uma em 2 s recebe 503. <code>/readyz</code> usa uma conexão própria, com limite de 1 s. Os <a href="regras-financeiras.html#limites-de-tempo">limites de tempo</a> são fixados pelo programa ao abrir cada conexão.</p>
 <p><strong>Papel do banco.</strong> Antes de atender, cada processo confere <code>current_user</code>. Se não for o seu, registra o motivo e termina com erro.</p>
 <h2 id="o-que-se-observa">O que se observa</h2>
@@ -285,6 +320,10 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Ler <code>last_error</code>, corrigir a causa, <code>flowbank &lt;serviço&gt; replay &lt;id&gt;</code>, que anota <code>replayed_at</code></td>
 </tr>
 <tr>
+<td>Evento não publicado há mais de 60 s</td>
+<td><a href="#fila-de-eventos-parada">Fila de eventos parada</a></td>
+</tr>
+<tr>
 <td>Divergência interna</td>
 <td>Ler <code>reconciliation_findings</code> e achar a causa pelo <code>trace_id</code>. Saldo derivado errado: procedimento abaixo</td>
 </tr>
@@ -326,6 +365,62 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
+<h3 id="fila-de-eventos-parada">Fila de eventos parada</h3>
+<p>As transferências continuam, mas a <a href="auditoria-e-risco.html#a-janela-sem-auditoria">auditoria não vê o que acontece</a>. Os eventos esperam no banco e saem em ordem quando a causa acaba. <strong>Nunca apague, altere, pule nem marque um evento como publicado à mão:</strong> a lacuna apareceria como fraude, e ele pode ser a prova.</p>
+<ol>
+<li>Ler o motivo em <code>docker compose logs core-worker</code>.</li>
+<li>Ver o primeiro da fila e o tamanho dela, com <code>docker compose exec postgres-core psql -U core_owner flowbank</code>:</li>
+</ol>
+<pre><code class="language-sql">SELECT count(*) FROM outbox_events WHERE published_at IS NULL;
+SELECT id, seq, type, data-&gt;&gt;&#39;process&#39; AS processo, octet_length(data::text) AS tamanho, occurred_at
+  FROM outbox_events WHERE published_at IS NULL ORDER BY seq NULLS LAST, id LIMIT 1;
+</code></pre>
+<div class="table"><table>
+<thead>
+<tr>
+<th>O que se vê</th>
+<th>Causa</th>
+<th>O que fazer</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Erro de conexão, prazo ou disco</td>
+<td>O broker, não o evento</td>
+<td>Conferir <code>nats</code> e o disco. A fila anda sozinha quando ele volta</td>
+</tr>
+<tr>
+<td>Nenhum erro, e o primeiro da fila muda</td>
+<td>Muitos eventos</td>
+<td>Esperar. Se um processo gravou muito mais que o normal, tratar como possível invasão dele</td>
+</tr>
+<tr>
+<td>O log diz que a trava está com outro</td>
+<td>Outra réplica, que pode estar presa</td>
+<td>A consulta abaixo mostra quem. Reiniciar o <code>core-worker</code> a solta</td>
+</tr>
+<tr>
+<td>O mesmo evento é recusado, com mais de 16.384 de tamanho</td>
+<td>O banco não deixa isso acontecer: alguém tirou a regra</td>
+<td>Seguir os passos abaixo</td>
+</tr>
+<tr>
+<td>O mesmo evento é recusado, com tamanho normal</td>
+<td>Defeito no publicador</td>
+<td>Corrigir o código. A fila espera</td>
+</tr>
+</tbody></table>
+</div>
+<pre><code class="language-sql">SELECT a.pid, a.usename, a.client_addr, a.backend_start FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+ WHERE l.locktype = &#39;advisory&#39; AND (l.classid, l.objid, l.objsubid) = (1, 0, 2);
+</code></pre>
+<p><strong>Evento grande demais.</strong> Só o dono do banco consegue tirar a regra, então trate como possível invasão.</p>
+<ol>
+<li>Guardar uma cópia: <code>docker compose exec postgres-core pg_dump -U core_owner flowbank &gt; antes.sql</code>.</li>
+<li>Conferir se <code>outbox_events_data_check</code> existe: <code>\d outbox_events</code>.</li>
+<li>Em <code>deploy/nats/nats.conf</code>, subir <code>max_payload</code> acima do tamanho do evento, com folga, e rodar <code>docker compose restart nats</code>. O evento sai em segundos, e os outros atrás dele.</li>
+<li>Voltar <code>max_payload</code> a <code>1048576</code> e reiniciar o <code>nats</code> de novo.</li>
+<li>Rodar <code>make verify</code> e investigar o processo que aparece na coluna <code>processo</code>.</li>
+</ol>
 <h3 id="trocar-um-segredo">Trocar um segredo</h3>
 <div class="table"><table>
 <thead>

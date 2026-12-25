@@ -2,7 +2,7 @@
 
 Em 24/12/2026, os esquemas e os mecanismos foram postos à prova com PostgreSQL 18.7, NATS 2.15.4 e SQLite temporários, fora do repositório e do Docker. Os roteiros eram descartáveis, em JavaScript, e não fazem parte da entrega. **Isto prova o desenho, não a implementação:** o QA deve refazer tudo contra o código em Go.
 
-Os resultados são do esquema atual, salvo os marcados com **¹**, que vêm da primeira proposta, e os marcados com **²**, da segunda. O mecanismo deles não mudou e eles não foram repetidos. Os da seção [Entre serviços](#entre-serviços) são da versão que o dono aprovou, commit fc2444b: o ajuste seguinte não tocou na publicação de eventos.
+Os resultados são do esquema atual, salvo os marcados com **¹**, que vêm da primeira proposta, e os marcados com **²**, da segunda. O mecanismo deles não mudou e eles não foram repetidos. A [fila de eventos](#fila-de-eventos) mudou por último, e só essa seção foi feita com o esquema de agora; o que mudou nele são recusas novas, um índice e menos permissões. Os da seção [Entre serviços](#entre-serviços) são da versão que o dono aprovou, commit fc2444b: o ajuste seguinte não tocou na publicação de eventos.
 
 Cada processo usou a sua própria credencial (`core_api`, `core_admin`, `core_worker`), inclusive na reconciliação. O dono das tabelas só aparece para montar cenários e para fazer o papel de quem tomou o banco.
 
@@ -95,6 +95,32 @@ Tirando só as duas travas do esquema atual, as cinco primeiras voltam a falhar.
 | O mesmo, **antes** da publicação | **Ninguém acusa.** É o [limite declarado](auditoria-e-risco.md) |
 | Autor trocado em uma transação; transação sem evento | A auditoria acusa as duas |
 | Diário reescrito, com todos os hashes refeitos | Acusado pelas provas guardadas no core |
+
+## Fila de eventos
+
+A revisão do publicador achou dois modos de um processo parar a fila. Estes testes usaram o código em Go da etapa 0, com PostgreSQL 18.7 e NATS 2.15.4 em containers de teste e o `init.sh` e o `nats.conf` reais. "Parou" é: o evento e os cinco seguintes ainda na fila depois de 6 segundos.
+
+| Cenário, com `core_api` | Antes | Agora |
+|---|---|---|
+| 1,1 MB em `details`, ou em `trace` | Parou | O banco recusa |
+| 20 KB: 10.050 listas uma dentro da outra | Parou, com menos de 64 KiB: é o Go que não consegue escrevê-las | O banco recusa |
+| Nove números `1e131000`, que ocupam 262 bytes no banco | Parou: viram 1,2 MB de texto | O banco recusa |
+| 16 KB de listas aninhadas, ou de `<`, que cresce seis vezes no JSON | Sai | Sai |
+| Segurar as travas que alcança | Parou, na revisão | A fila anda. Das 21 funções de trava, `core_api` e `core_worker` têm uma cada; `core_admin` e `core_auditor`, nenhuma |
+
+Com o esquema novo:
+
+| Outros cenários | Resultado |
+|---|---|
+| Maior evento legítimo: alerta com 100 transações e 500 caracteres de controle no texto | 7.386 bytes. O maior ato de administrador, 3.417 |
+| Alerta com 101 transações; cobrança com id de 20 KB | Recusados, sem afetar a fila |
+| Numerar 500 eventos com 6 milhões na fila | 6 ms; sem o índice novo, 1,6 s. Logo depois de uma rajada, até o banco atualizar as estatísticas, ainda pode levar 1 s |
+| Evento de 1,1 MB com a regra tirada pelo dono, seguindo [o procedimento](operacao.md#fila-de-eventos-parada) | Saiu 2 segundos depois de reiniciar o broker; nenhuma lacuna |
+| Migração sem devolver as travas a `core_owner` | Falha: a ferramenta de migração usa uma |
+| `core_auditor` abrindo conexões | Abriu 95, e o `core_worker` não conseguiu mais entrar. **Não foi fechado** |
+| Mensagem reprocessada que morre de novo, com `core_worker` | Volta a ficar em aberto, com a causa nova. Conteúdo e data não podem ser alterados |
+| Cobrança recusada ou vencida com data de pagamento; paga sem ela; devolvida com outra | O banco do provedor recusa |
+| Testes da etapa 0: migrações, publicador, leitores, papéis, `ledger` e `testkit` | Passam, com dois ajustes: um teste e uma função de apoio usavam travas que agora são negadas |
 
 ## Senha, código e webhook
 

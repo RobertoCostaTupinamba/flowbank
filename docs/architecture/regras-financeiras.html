@@ -179,7 +179,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <p>Os passos 1 a 9 são uma única transação do banco em <code>READ COMMITTED</code>.</p>
 <ol>
 <li><code>BEGIN</code>. A conexão já traz os <a href="#limites-de-tempo">limites de tempo</a>.</li>
-<li><code>SELECT pg_advisory_xact_lock(hashtextextended(usuario || &#39;:transfer:&#39; || chave, 0))</code>. Requisições com a mesma chave passam uma por vez.</li>
+<li><code>SELECT pg_advisory_xact_lock(hashtextextended(usuario || &#39;:transfer:&#39; || chave, 0))</code>. Requisições com a mesma chave passam uma por vez. É a <a href="modelo-de-dados.html#travas-nomeadas">única trava nomeada</a> que o <code>core-api</code> pode usar.</li>
 <li>Procura transação com <code>(initiated_by, type = &#39;transfer&#39;, idempotency_key)</code>. Se existir, encerra e responde conforme a <a href="#idempotência">idempotência</a>.</li>
 <li><code>SELECT ... FROM accounts WHERE id = ANY(...) ORDER BY id FOR UPDATE</code>. Trava as duas contas; lê dono, saldo e bloqueio atuais.</li>
 <li>Se o destino é de outra pessoa, <code>lock_daily_transfers(usuario)</code> trava e devolve o uso de hoje e o limite.</li>
@@ -361,7 +361,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li>O provedor debita a conta fictícia e grava o webhook na mesma transação, depois o envia assinado.</li>
 <li>O <code>core-worker</code> confere a assinatura e o prazo, grava em <code>webhook_inbox</code> e responde. Em seguida processa: confere de novo e credita.</li>
 </ol>
-<p><strong>O que vale no provedor.</strong> Uma cobrança vence 24 horas depois de criada. Paga, recusada e vencida são finais: a página informa e não aceita outro pagamento. Se a conta escolhida não tem saldo, a página avisa, a cobrança continua aberta e a pessoa escolhe outra. Só o operador devolve uma cobrança paga.</p>
+<p><strong>O que vale no provedor.</strong> Uma cobrança vence 24 horas depois de criada. Paga, recusada e vencida são finais: a página informa e não aceita outro pagamento. Se a conta escolhida não tem saldo, a página avisa, a cobrança continua aberta e a pessoa escolhe outra. Só o operador devolve uma cobrança paga, e ela continua com a data do pagamento. Recusada ou vencida não tem essa data.</p>
 <div class="table"><table>
 <thead>
 <tr>

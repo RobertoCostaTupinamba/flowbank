@@ -169,7 +169,9 @@
         "rule": { "type": "string" },
         "subject_user_id": { "type": "string", "format": "uuid" },
         "transaction_ids": {
+          "description": "As transações que dispararam a regra; se forem mais de 100, as 100 mais recentes",
           "type": "array",
+          "maxItems": 100,
           "items": { "type": "string", "format": "uuid" }
         },
         "detected_at": { "type": "string", "format": "date-time" },
@@ -253,7 +255,9 @@
         "rule": { "enum": ["many_transfers", "pass_through", "below_threshold", "new_recipient_high_value", "many_rejections", "admin_browsing"] },
         "subject_user_id": { "type": "string", "format": "uuid" },
         "transaction_ids": {
+          "description": "As transações que dispararam a regra; se forem mais de 100, as 100 mais recentes",
           "type": "array",
+          "maxItems": 100,
           "items": { "type": "string", "format": "uuid" }
         },
         "detected_at": { "type": "string", "format": "date-time" }

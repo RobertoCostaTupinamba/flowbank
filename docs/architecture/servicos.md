@@ -20,12 +20,12 @@ Um **serviço** tem dados próprios e pode ser publicado sozinho. Um **processo*
 | Navegador → `core-api`, `core-admin` | HTTP em 127.0.0.1 | Cookie de sessão | Tela oferece repetir com a mesma chave |
 | Navegador → `provider` | HTTP em 127.0.0.1 | Endereço da cobrança com token de 256 bits, como um boleto | A pessoa tenta depois |
 | Processos do `core` → PostgreSQL | TLS | Papel e senha próprios de cada processo | 503; nada é gravado pela metade |
-| `core-worker` → `provider` | HTTPS com TLS mútuo | Certificado de cliente `core-worker` | Depósito fica `requested` e é tentado de novo |
+| `core-worker` → `provider` | HTTPS com TLS mútuo | Certificado de cliente `core-worker-client` | Depósito fica `requested` e é tentado de novo |
 | `provider` → `core-worker` | Webhook em HTTPS | Assinatura Ed25519 da mensagem | Repete por 24 h; o core também consulta |
 | `core-worker` → NATS | TLS | Chave NKey do serviço | Eventos esperam na tabela `outbox_events` |
 | `audit`, `risk` → NATS | TLS | Chave NKey do serviço | Reconectam e continuam de onde pararam |
 | `audit` → PostgreSQL do core | TLS | Papel `core_auditor`, só leitura, só quatro visões | Conferência atrasa e gera alerta |
-| `audit` → `provider` | HTTPS com TLS mútuo | Certificado de cliente `audit`, só consulta | Conferência de depósitos atrasa |
+| `audit` → `provider` | HTTPS com TLS mútuo | Certificado de cliente `audit-client`, só consulta | Conferência de depósitos atrasa |
 
 **Por que mecanismos diferentes.** Entre processos que controlamos, basta provar a identidade da conexão. No webhook é preciso provar a **mensagem**: ela é guardada, processada depois e conferida de novo, quando a conexão já não existe.
 
@@ -50,15 +50,24 @@ Supõe que o atacante controla o processo inteiro, com suas credenciais.
 
 | Invadido | Consegue | Não consegue | Quem percebe |
 |---|---|---|---|
-| `core-api` | Agir como qualquer cliente: transferir até o limite diário de cada um, pedir depósitos e estornos, trocar senhas de clientes, ler seus dados | Criar depósito ou estorno, desbloquear, subir limite, mudar saldo, ver ou alterar contas, sessões e contadores de tentativa de administrador, gravar sem gerar evento | `risk`, pelos padrões; o próprio cliente, pelo extrato |
-| `core-admin` | Fingir ser dois administradores e aprovar estornos **pedidos por clientes**, bloquear, desbloquear e mudar limites; ler dados de clientes | Transferir, depositar, inventar pedido de estorno, ler a senha cifrada ou o segundo fator de clientes, trocar senha ou segundo fator de cliente sem deixar ato registrado | `audit`, que guarda cada ato; `risk`, pela quantidade |
+| `core-api` | Agir como qualquer cliente: transferir até o limite diário de cada um, pedir depósitos e estornos, trocar senhas de clientes, ler seus dados; atrasar a auditoria e o `risk`, [enchendo a fila de eventos](#quem-pode-atrasar-a-fila-de-eventos) | Criar depósito ou estorno, desbloquear, subir limite, mudar saldo, ver ou alterar contas, sessões e contadores de tentativa de administrador, gravar sem gerar evento, parar a fila com um evento que não sai ou com a trava do publicador | `risk`, pelos padrões; o alerta de evento parado; o próprio cliente, pelo extrato |
+| `core-admin` | Fingir ser dois administradores e aprovar estornos **pedidos por clientes**, bloquear, desbloquear e mudar limites; ler dados de clientes; encher a fila de eventos | Transferir, depositar, inventar pedido de estorno, ler a senha cifrada ou o segundo fator de clientes, trocar senha ou segundo fator de cliente sem deixar ato registrado | `audit`, que guarda cada ato; `risk`, pela quantidade |
 | `core-worker` | Creditar depósito **já pedido** por um cliente e não pago; atrasar tudo; publicar eventos falsos | Inventar pedido de depósito, mudar o valor dele, transferir, estornar, aprovar ou negar pedido | `audit`, que compara com o provedor e com o banco |
 | `provider` | Dizer que foi pago o que não foi | Creditar algo que ninguém pediu, outro valor, ou acima de R$ 10.000,00 por pessoa por dia | Ninguém por dados: ele é a origem do dinheiro. O teto limita o dano |
-| `audit` | Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante | Alterar o core; reescrever o passado sem contradizer as provas guardadas no core | `core`, que tem as provas; alerta de atraso |
+| `audit` | Ler transações e saldos, sem nomes nem e-mails; parar de auditar; mentir daqui em diante; ocupar as conexões do banco do core | Alterar o core; reescrever o passado sem contradizer as provas guardadas no core | `core`, que tem as provas; alerta de atraso |
 | `risk` | Ler os eventos, sem nomes, e-mails nem textos; criar alertas falsos ou calar | Bloquear, mover dinheiro, publicar evento do core, apagar eventos | Administradores, ao tratar os alertas |
 | NATS | Atrasar, apagar ou forjar eventos | Alterar qualquer saldo | `audit`, por lacuna ou por diferença com o banco |
 
 Os limites desta tabela são impostos pelo banco e pelo broker, não pelo código de cada serviço, e foram testados com a credencial de cada processo.
+
+### Quem pode atrasar a fila de eventos
+
+Nenhum papel além do `core_worker` consegue **parar** o publicador: não alcança a [trava](modelo-de-dados.md#travas-nomeadas), e o banco recusa [o evento que não sairia](contratos-eventos.md#publicação). Restam dois modos de **atrasar**, que não foram fechados:
+
+- **Encher a fila.** `core_api` e `core_admin` podem gravar eventos de acesso válidos, dezenas de milhares por segundo. Saem cerca de 900 por segundo, então um minuto disso esconde por mais de uma hora o que vier depois. Nada se perde: tudo chega à auditoria, atrasado.
+- **Ocupar as conexões.** Qualquer papel do banco do core, até o `core_auditor`, pode abrir todas as conexões livres (foram 95). Quem já está conectado continua; quem precisar entrar, não consegue. Atinge o core inteiro, não só a fila.
+
+Nos dois casos, o evento parado há mais de 60 segundos dispara o [alerta](operacao.md#o-que-se-observa), que também dispara se o `core-admin` não conseguir medir, e `make verify` acusa.
 
 ## Segredos
 
@@ -67,12 +76,12 @@ Arquivos em `secrets/`, fora do git, criados por `make secrets` com valores alea
 | Segredo | Quem recebe |
 |---|---|
 | Senha de cada papel do banco | O processo daquele papel; `core_owner` e `audit_owner`, só os containers de migração |
-| `mfa_key`, cifra dos segredos de dois fatores | `core-api`, `core-admin` |
+| `mfa_key`, cifra dos segredos de dois fatores | `core-api`, `core-admin` e `core-migrate`, para `admin create` e `admin reset` |
 | `browser_key_app` e `browser_key_admin`, assinam o cookie de [navegador conhecido](seguranca.md#navegador-conhecido) | `core-api`, a primeira; `core-admin`, a segunda |
 | Chave privada de webhook | `provider`. O `core-worker` tem só a pública |
 | Chave privada das provas | `audit`. A pública fica na página de operação |
-| Chaves NKey | Cada serviço, a sua. O NATS tem só as públicas |
-| Certificados de cliente | `core-worker` e `audit` |
+| Chaves NKey | Cada serviço, a sua. O NATS tem só as públicas, em `nats_nkeys.conf`, que o `nats.conf` inclui |
+| Certificados de cliente `core-worker-client` e `audit-client` | `core-worker`, o primeiro; `audit`, o segundo |
 | Chave da autoridade certificadora | Ninguém: fica em `secrets/ca/`, não é montada |
 
 `make check` procura segredos em arquivos versionados. A troca de cada segredo está em [operação](operacao.md#trocar-um-segredo).

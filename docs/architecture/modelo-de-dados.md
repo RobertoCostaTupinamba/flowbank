@@ -48,6 +48,7 @@ Nenhum papel da aplicação altera saldo, transação, lançamento ou uso diári
 - **`transactions.id` é UUID v7.** Cresce com o tempo e permite paginar o histórico por `id`.
 - **O tipo de movimento é preso ao papel.** `check_transaction` compara `session_user`, quem conectou, com o tipo. Um processo invadido continua só com o seu.
 - **O evento nasce por gatilho.** O Go não grava eventos de negócio. Só o que não tem linha própria usa uma função, `record_security_event`, que carimba o processo de origem.
+- **Todo evento gravado consegue sair.** O publicador para no primeiro que o broker recusa, então o banco recusa antes: o conteúdo, em texto, tem no máximo 16 KiB, e o `trace_id` segue o formato. O maior evento legítimo tem 7,4 KB: a conclusão de um alerta com 100 transações e um texto de 500 caracteres de controle. Uma cobrança com id gigante, vinda do provedor, deixa só aquele depósito em `requested`.
 - **O ato de administrador é o próprio registro.** Inserir em `admin_actions` bloqueia a carteira; não há permissão para bloquear sem inserir. Os três atos que aliviam uma proteção só têm efeito quando `decided_by` é outra pessoa, e `admin_actions_single` deixa um só em aberto por alvo e tipo. Atos novos sobre o mesmo alvo passam um por vez, por uma trava que `lower_own_limit` também usa, e quem pede é travado contra `remove_admin`. Sem isso, uma proteção não enxergaria um pedido ainda não gravado, e ele sobreviveria a ela.
 - **`daily_usage` é uma linha por pessoa e dia**, e é ela que enfileira transferências da mesma pessoa.
 - **`business_day` é gravado, não deduzido da hora.** Vem de `now()`, que é a hora do início da transação do banco e não muda durante ela: leitura, recusa e soma do limite usam o mesmo dia, mesmo passando da meia-noite. A aplicação não o escolhe.
@@ -62,3 +63,41 @@ Nenhum papel da aplicação altera saldo, transação, lançamento ou uso diári
 - A primeira de cada serviço é o arquivo deste diretório, sem mudanças.
 - Só avançam. Desfazer é escrever outra migração.
 - Quem precisar de migração pede ao Tech Lead, para não haver dois arquivos com o mesmo número.
+
+## Travas nomeadas
+
+O PostgreSQL deixa qualquer papel usar as travas `pg_advisory_*`, que valem para o banco inteiro. Com isso, até o `core_auditor`, só de leitura, tomaria a vez do publicador de eventos. Aqui, cada papel só recebe a função que usa:
+
+| Papel | Função | Para quê |
+|---|---|---|
+| `core_api` | `pg_advisory_xact_lock(bigint)` | Requisições com a mesma chave, uma por vez |
+| `core_worker` | `pg_try_advisory_lock(integer, integer)`, com a chave `(1, 0)` | Um só publicador |
+| `core_admin`, `core_auditor` | Nenhuma | As de `run_admin_action` rodam como `core_owner` |
+| `core_owner` | Todas | Migrações, que travam sozinhas, e gatilhos |
+
+As chaves de um `bigint` e as de dois `integer` [nunca se encontram](https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS), então nada que o `core_api` segure alcança a do publicador.
+
+Só o superusuário muda funções do sistema. Por isso este trecho fica em `deploy/postgres-core/init.sh`, logo depois de `CREATE DATABASE`, e não na migração:
+
+```bash
+# As travas nomeadas valem para o banco inteiro, e o PostgreSQL deixa todos usarem.
+# Aqui, cada papel só recebe a que usa.
+# As de um bigint e as de dois integer nunca se encontram:
+# core_api não alcança a do publicador, que é do core_worker.
+# Só o superusuário muda funções do sistema; por isso não está na migração.
+sql --dbname "$database" <<'SQL'
+DO $$
+DECLARE f regprocedure;
+BEGIN
+  FOR f IN
+    SELECT oid FROM pg_proc
+    WHERE pronamespace = 'pg_catalog'::regnamespace AND proname LIKE '%advisory%'
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO core_owner', f);  -- migrações e gatilhos
+  END LOOP;
+END $$;
+GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint) TO core_api;                -- repetição da mesma chave
+GRANT EXECUTE ON FUNCTION pg_try_advisory_lock(integer, integer) TO core_worker;    -- um só publicador
+SQL
+```

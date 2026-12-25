@@ -152,6 +152,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><strong><code>transactions.id</code> é UUID v7.</strong> Cresce com o tempo e permite paginar o histórico por <code>id</code>.</li>
 <li><strong>O tipo de movimento é preso ao papel.</strong> <code>check_transaction</code> compara <code>session_user</code>, quem conectou, com o tipo. Um processo invadido continua só com o seu.</li>
 <li><strong>O evento nasce por gatilho.</strong> O Go não grava eventos de negócio. Só o que não tem linha própria usa uma função, <code>record_security_event</code>, que carimba o processo de origem.</li>
+<li><strong>Todo evento gravado consegue sair.</strong> O publicador para no primeiro que o broker recusa, então o banco recusa antes: o conteúdo, em texto, tem no máximo 16 KiB, e o <code>trace_id</code> segue o formato. O maior evento legítimo tem 7,4 KB: a conclusão de um alerta com 100 transações e um texto de 500 caracteres de controle. Uma cobrança com id gigante, vinda do provedor, deixa só aquele depósito em <code>requested</code>.</li>
 <li><strong>O ato de administrador é o próprio registro.</strong> Inserir em <code>admin_actions</code> bloqueia a carteira; não há permissão para bloquear sem inserir. Os três atos que aliviam uma proteção só têm efeito quando <code>decided_by</code> é outra pessoa, e <code>admin_actions_single</code> deixa um só em aberto por alvo e tipo. Atos novos sobre o mesmo alvo passam um por vez, por uma trava que <code>lower_own_limit</code> também usa, e quem pede é travado contra <code>remove_admin</code>. Sem isso, uma proteção não enxergaria um pedido ainda não gravado, e ele sobreviveria a ela.</li>
 <li><strong><code>daily_usage</code> é uma linha por pessoa e dia</strong>, e é ela que enfileira transferências da mesma pessoa.</li>
 <li><strong><code>business_day</code> é gravado, não deduzido da hora.</strong> Vem de <code>now()</code>, que é a hora do início da transação do banco e não muda durante ela: leitura, recusa e soma do limite usam o mesmo dia, mesmo passando da meia-noite. A aplicação não o escolhe.</li>
@@ -167,5 +168,60 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li>Só avançam. Desfazer é escrever outra migração.</li>
 <li>Quem precisar de migração pede ao Tech Lead, para não haver dois arquivos com o mesmo número.</li>
 </ul>
+<h2 id="travas-nomeadas">Travas nomeadas</h2>
+<p>O PostgreSQL deixa qualquer papel usar as travas <code>pg_advisory_*</code>, que valem para o banco inteiro. Com isso, até o <code>core_auditor</code>, só de leitura, tomaria a vez do publicador de eventos. Aqui, cada papel só recebe a função que usa:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Papel</th>
+<th>Função</th>
+<th>Para quê</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core_api</code></td>
+<td><code>pg_advisory_xact_lock(bigint)</code></td>
+<td>Requisições com a mesma chave, uma por vez</td>
+</tr>
+<tr>
+<td><code>core_worker</code></td>
+<td><code>pg_try_advisory_lock(integer, integer)</code>, com a chave <code>(1, 0)</code></td>
+<td>Um só publicador</td>
+</tr>
+<tr>
+<td><code>core_admin</code>, <code>core_auditor</code></td>
+<td>Nenhuma</td>
+<td>As de <code>run_admin_action</code> rodam como <code>core_owner</code></td>
+</tr>
+<tr>
+<td><code>core_owner</code></td>
+<td>Todas</td>
+<td>Migrações, que travam sozinhas, e gatilhos</td>
+</tr>
+</tbody></table>
+</div>
+<p>As chaves de um <code>bigint</code> e as de dois <code>integer</code> <a href="https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS">nunca se encontram</a>, então nada que o <code>core_api</code> segure alcança a do publicador.</p>
+<p>Só o superusuário muda funções do sistema. Por isso este trecho fica em <code>deploy/postgres-core/init.sh</code>, logo depois de <code>CREATE DATABASE</code>, e não na migração:</p>
+<pre><code class="language-bash"># As travas nomeadas valem para o banco inteiro, e o PostgreSQL deixa todos usarem.
+# Aqui, cada papel só recebe a que usa.
+# As de um bigint e as de dois integer nunca se encontram:
+# core_api não alcança a do publicador, que é do core_worker.
+# Só o superusuário muda funções do sistema; por isso não está na migração.
+sql --dbname &quot;$database&quot; &lt;&lt;&#39;SQL&#39;
+DO $$
+DECLARE f regprocedure;
+BEGIN
+  FOR f IN
+    SELECT oid FROM pg_proc
+    WHERE pronamespace = &#39;pg_catalog&#39;::regnamespace AND proname LIKE &#39;%advisory%&#39;
+  LOOP
+    EXECUTE format(&#39;REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC&#39;, f);
+    EXECUTE format(&#39;GRANT EXECUTE ON FUNCTION %s TO core_owner&#39;, f);  -- migrações e gatilhos
+  END LOOP;
+END $$;
+GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint) TO core_api;                -- repetição da mesma chave
+GRANT EXECUTE ON FUNCTION pg_try_advisory_lock(integer, integer) TO core_worker;    -- um só publicador
+SQL
+</code></pre>
 </main>
 </html>

@@ -13,7 +13,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <main>
 <h1 id="o-que-foi-testado-no-desenho">O que foi testado no desenho</h1>
 <p>Em 24/12/2026, os esquemas e os mecanismos foram postos à prova com PostgreSQL 18.7, NATS 2.15.4 e SQLite temporários, fora do repositório e do Docker. Os roteiros eram descartáveis, em JavaScript, e não fazem parte da entrega. <strong>Isto prova o desenho, não a implementação:</strong> o QA deve refazer tudo contra o código em Go.</p>
-<p>Os resultados são do esquema atual, salvo os marcados com <strong>¹</strong>, que vêm da primeira proposta, e os marcados com <strong>²</strong>, da segunda. O mecanismo deles não mudou e eles não foram repetidos. Os da seção <a href="#entre-serviços">Entre serviços</a> são da versão que o dono aprovou, commit fc2444b: o ajuste seguinte não tocou na publicação de eventos.</p>
+<p>Os resultados são do esquema atual, salvo os marcados com <strong>¹</strong>, que vêm da primeira proposta, e os marcados com <strong>²</strong>, da segunda. O mecanismo deles não mudou e eles não foram repetidos. A <a href="#fila-de-eventos">fila de eventos</a> mudou por último, e só essa seção foi feita com o esquema de agora; o que mudou nele são recusas novas, um índice e menos permissões. Os da seção <a href="#entre-serviços">Entre serviços</a> são da versão que o dono aprovou, commit fc2444b: o ajuste seguinte não tocou na publicação de eventos.</p>
 <p>Cada processo usou a sua própria credencial (<code>core_api</code>, <code>core_admin</code>, <code>core_worker</code>), inclusive na reconciliação. O dono das tabelas só aparece para montar cenários e para fazer o papel de quem tomou o banco.</p>
 <h2 id="o-que-as-duas-revisões-encontraram">O que as duas revisões encontraram</h2>
 <p>O mesmo roteiro, com 36 conferências, rodou na versão revisada (commit 35aba44) e na atual. <strong>Antes, 28 falhavam. Agora, nenhuma.</strong></p>
@@ -308,6 +308,89 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>Diário reescrito, com todos os hashes refeitos</td>
 <td>Acusado pelas provas guardadas no core</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="fila-de-eventos">Fila de eventos</h2>
+<p>A revisão do publicador achou dois modos de um processo parar a fila. Estes testes usaram o código em Go da etapa 0, com PostgreSQL 18.7 e NATS 2.15.4 em containers de teste e o <code>init.sh</code> e o <code>nats.conf</code> reais. &quot;Parou&quot; é: o evento e os cinco seguintes ainda na fila depois de 6 segundos.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cenário, com <code>core_api</code></th>
+<th>Antes</th>
+<th>Agora</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1,1 MB em <code>details</code>, ou em <code>trace</code></td>
+<td>Parou</td>
+<td>O banco recusa</td>
+</tr>
+<tr>
+<td>20 KB: 10.050 listas uma dentro da outra</td>
+<td>Parou, com menos de 64 KiB: é o Go que não consegue escrevê-las</td>
+<td>O banco recusa</td>
+</tr>
+<tr>
+<td>Nove números <code>1e131000</code>, que ocupam 262 bytes no banco</td>
+<td>Parou: viram 1,2 MB de texto</td>
+<td>O banco recusa</td>
+</tr>
+<tr>
+<td>16 KB de listas aninhadas, ou de <code>&lt;</code>, que cresce seis vezes no JSON</td>
+<td>Sai</td>
+<td>Sai</td>
+</tr>
+<tr>
+<td>Segurar as travas que alcança</td>
+<td>Parou, na revisão</td>
+<td>A fila anda. Das 21 funções de trava, <code>core_api</code> e <code>core_worker</code> têm uma cada; <code>core_admin</code> e <code>core_auditor</code>, nenhuma</td>
+</tr>
+</tbody></table>
+</div>
+<p>Com o esquema novo:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Outros cenários</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Maior evento legítimo: alerta com 100 transações e 500 caracteres de controle no texto</td>
+<td>7.386 bytes. O maior ato de administrador, 3.417</td>
+</tr>
+<tr>
+<td>Alerta com 101 transações; cobrança com id de 20 KB</td>
+<td>Recusados, sem afetar a fila</td>
+</tr>
+<tr>
+<td>Numerar 500 eventos com 6 milhões na fila</td>
+<td>6 ms; sem o índice novo, 1,6 s. Logo depois de uma rajada, até o banco atualizar as estatísticas, ainda pode levar 1 s</td>
+</tr>
+<tr>
+<td>Evento de 1,1 MB com a regra tirada pelo dono, seguindo <a href="operacao.html#fila-de-eventos-parada">o procedimento</a></td>
+<td>Saiu 2 segundos depois de reiniciar o broker; nenhuma lacuna</td>
+</tr>
+<tr>
+<td>Migração sem devolver as travas a <code>core_owner</code></td>
+<td>Falha: a ferramenta de migração usa uma</td>
+</tr>
+<tr>
+<td><code>core_auditor</code> abrindo conexões</td>
+<td>Abriu 95, e o <code>core_worker</code> não conseguiu mais entrar. <strong>Não foi fechado</strong></td>
+</tr>
+<tr>
+<td>Mensagem reprocessada que morre de novo, com <code>core_worker</code></td>
+<td>Volta a ficar em aberto, com a causa nova. Conteúdo e data não podem ser alterados</td>
+</tr>
+<tr>
+<td>Cobrança recusada ou vencida com data de pagamento; paga sem ela; devolvida com outra</td>
+<td>O banco do provedor recusa</td>
+</tr>
+<tr>
+<td>Testes da etapa 0: migrações, publicador, leitores, papéis, <code>ledger</code> e <code>testkit</code></td>
+<td>Passam, com dois ajustes: um teste e uma função de apoio usavam travas que agora são negadas</td>
 </tr>
 </tbody></table>
 </div>

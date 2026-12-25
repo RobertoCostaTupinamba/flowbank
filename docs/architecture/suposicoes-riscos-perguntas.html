@@ -121,7 +121,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>Um só publicador de eventos</td>
 <td>Uma mensagem que não se consegue publicar para a fila de todas</td>
-<td>Preferível a uma lacuna. Alerta em 60 s</td>
+<td>Preferível a uma lacuna. O banco <a href="contratos-eventos.html#publicação">recusa a que não sairia</a>. Alerta em 60 s, e <a href="operacao.html#fila-de-eventos-parada">o que fazer</a></td>
+</tr>
+<tr>
+<td>Um processo invadido enche a fila ou ocupa as conexões do banco</td>
+<td>Auditoria e <code>risk</code> atrasados; no segundo caso, o core sem novas conexões</td>
+<td>Não impedido, só <a href="servicos.html#quem-pode-atrasar-a-fila-de-eventos">percebido</a>. Um limite de conexões por papel fecharia o segundo</td>
 </tr>
 <tr>
 <td>Todos os depósitos travam a mesma conta</td>
