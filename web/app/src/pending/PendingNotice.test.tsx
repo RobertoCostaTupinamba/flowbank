@@ -131,16 +131,33 @@ it('consulta que falha oferece "Verificar"', async () => {
   expect(screen.getByText('Transferência concluída')).toBeTruthy()
 })
 
-it('401 na consulta mantém a pendência e pede para entrar', async () => {
-  server.use(
-    http.get('*/v1/transactions', () =>
-      HttpResponse.json({ status: 401, code: 'unauthenticated', title: 'Entre.' }, { status: 401 }),
-    ),
-  )
+const unauthenticated = () => HttpResponse.json({ status: 401, code: 'unauthenticated', title: 'Entre.' }, { status: 401 })
+
+it('401 na consulta com a sessão valendo: pergunta só mais uma vez e não diz que ela terminou', async () => {
+  let asked = 0
+  server.use(http.get('*/v1/transactions', () => (asked++, unauthenticated())))
   storeFromOtherTab(me.id)
   open('/carteiras')
-  await wait(10)
-  expect(screen.getByRole('link', { name: 'Entrar de novo' })).toBeTruthy()
+  await wait(60_000)
+  // Uma da primeira montagem do StrictMode; da segunda, a consulta e a repetição.
+  expect(asked).toBe(3)
+  expect(screen.queryByText('Sua sessão terminou')).toBeNull()
+  expect(screen.getByText('Não sabemos se a operação foi concluída')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Verificar' })).toBeTruthy()
+  expect(listPending(me.id)).toHaveLength(1)
+})
+
+it('401 na consulta com a sessão encerrada: pede para entrar e mantém a pendência', async () => {
+  storeFromOtherTab(me.id)
+  server.use(
+    http.get('*/v1/transactions', () => {
+      server.use(http.get('*/v1/me', unauthenticated))
+      return unauthenticated()
+    }),
+  )
+  open('/carteiras')
+  await wait(500)
+  expect(screen.getByRole('heading', { level: 1, name: 'Entrar' })).toBeTruthy()
   expect(listPending(me.id)).toHaveLength(1)
 })
 

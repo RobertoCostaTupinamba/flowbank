@@ -2,7 +2,7 @@
 // mesmo que a mesma pessoa entre de novo: o que ficou em curso não repete nem apaga nada.
 import { ApiProblem } from '@flowbank/shared/problem'
 import { watchSessionUser } from '@flowbank/shared/session'
-import { api } from '../api'
+import { currentUser } from '../features/auth/session'
 
 let session = 0
 export const currentSession = () => session
@@ -22,7 +22,7 @@ export const sessionEnded = () => new ApiProblem({ code: 'unauthenticated', stat
 export async function confirmOwner(userId: string, alive: () => boolean): Promise<void> {
   let id: string | undefined
   try {
-    id = (await api.GET('/me')).data?.id
+    id = (await currentUser()).id
   } catch (error) {
     if (error instanceof ApiProblem && error.code === 'unauthenticated') throw error
     // Uma recusa do /me não é a do pedido: o resultado dele fica desconhecido.

@@ -7,12 +7,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api'
+import { codeOf } from '../features/auth/problems'
 import { meQuery, walletsQuery } from '../queries'
 import type { components } from '../schema'
 import { rejectionText } from './labels'
 import { isFinal, isSending, lookup, NotSaved, send, type Result } from './send'
 import { confirmOwner, openSession, sessionEnded } from './session'
-import { claim, findPending, lastSendSeenAt, removePending, sameRequest, StoredChanged, subscribe, type Pending } from './store'
+import { claim, findPending, lastSendSeenAt, refusalOf, removePending, sameRequest, StoredChanged, subscribe, type Pending } from './store'
 
 // Lista vazia só é conclusiva em consulta iniciada 15 s depois do último envio.
 const SETTLE_MS = 15_000
@@ -59,6 +60,7 @@ export function Operation({
   const details = useId()
   const { key } = pending
   const lastSend = useSyncExternalStore(subscribe, () => lastSendSeenAt(userId, key))
+  const refusal = useSyncExternalStore(subscribe, () => refusalOf(userId, key))
 
   const begin = useCallback(() => {
     window.clearTimeout(timer.current)
@@ -88,10 +90,23 @@ export function Operation({
         const left = lastSendSeenAt(userId, key) + SETTLE_MS - performance.now()
         timer.current = window.setTimeout(() => void check(), Math.max(0, Math.ceil(left)))
       }
+      const alive = openSession(userId)
+      const ask = async () => {
+        try {
+          return await lookup(pending)
+        } catch (error) {
+          if (codeOf(error) !== 'unauthenticated' || !current() || !alive()) throw error
+        }
+        // Este 401 pode ser do token que um código acabou de trocar: com a sessão confirmada, pergunta só mais uma vez.
+        await confirmOwner(userId, alive)
+        return lookup(pending).catch((error: unknown) => {
+          // A sessão vale: o resultado fica em aberto, com "Verificar".
+          throw codeOf(error) === 'unauthenticated' ? new Error('consulta recusada com a sessão valendo') : error
+        })
+      }
       try {
-        const alive = openSession(userId)
         if (!alive()) throw sessionEnded()
-        const result = await lookup(pending)
+        const result = await ask()
         if (!current()) return
         if (!alive()) throw sessionEnded()
         if (result) {
@@ -139,8 +154,11 @@ export function Operation({
   }, [check, outdated])
   useEffect(() => (own ? claim(pending.key) : undefined), [own, pending.key])
 
+  // O resultado encontrado vale mais que a recusa, e ela mais que uma consulta que não encontra nada.
   // Enquanto a nova consulta não começa, a conclusão vencida já não aparece.
-  const step = outdated ? 'checking' : state.step
+  const shown: State =
+    refusal && state.step !== 'done' ? { step: 'failed', problem: refusal } : outdated ? { step: 'checking' } : state
+  const { step } = shown
   // Outra aba encerrou a operação, ou o guardado mudou: nada é enviado por cima.
   const intact = sameRequest(findPending(userId, key), pending)
   function giveUp({ started, alive }: Extract<State, { step: 'notFound' }>) {
@@ -165,7 +183,7 @@ export function Operation({
     failed: noun.refused,
     done: noun.done,
   }[step]
-  const rejected = state.step === 'done' && 'status' in state.result && state.result.status === 'rejected'
+  const rejected = shown.step === 'done' && 'status' in shown.result && shown.result.status === 'rejected'
   const shownTitle = rejected ? noun.refused : title
   useEffect(() => {
     if (own) heading.current?.focus()
@@ -187,21 +205,21 @@ export function Operation({
             : 'Ela não foi registrada, e o pedido foi encerrado ou alterado fora desta tela.')}
         {step === 'unauthenticated' && 'Entre de novo para conferir o que aconteceu.'}
       </div>
-      {state.step === 'notSaved' && (
+      {shown.step === 'notSaved' && (
         <p role="alert" className="text-red-700">
           Não foi possível guardar o pedido neste navegador.
         </p>
       )}
-      {state.step === 'unknown' && state.problem?.status === 429 && <ProblemAlert problem={state.problem} />}
-      {state.step === 'failed' && <Refusal problem={state.problem} />}
-      {state.step === 'done' && <Receipt kind={kindOf(pending)} result={state.result} />}
-      {state.step === 'unauthenticated' && (
+      {shown.step === 'unknown' && shown.problem?.status === 429 && <ProblemAlert problem={shown.problem} />}
+      {shown.step === 'failed' && <Refusal problem={shown.problem} />}
+      {shown.step === 'done' && <Receipt kind={kindOf(pending)} result={shown.result} />}
+      {shown.step === 'unauthenticated' && (
         <Link to="/entrar" className={link}>
           Entrar de novo
         </Link>
       )}
       <div className="flex flex-wrap gap-2">
-        {state.step === 'needsCode' && <Button onClick={() => setState({ step: 'stepUp' })}>Digitar o código</Button>}
+        {shown.step === 'needsCode' && <Button onClick={() => setState({ step: 'stepUp' })}>Digitar o código</Button>}
         {['unknown', 'needsCode', 'notSaved', 'unauthenticated'].includes(step) && (
           <Button variant="secondary" aria-describedby={details} onClick={() => void check()}>
             Verificar
@@ -212,19 +230,19 @@ export function Operation({
             Enviar de novo
           </Button>
         )}
-        {state.step === 'notFound' && !outdated && (
-          <Button variant="secondary" aria-describedby={details} onClick={() => giveUp(state)}>
+        {shown.step === 'notFound' && (
+          <Button variant="secondary" aria-describedby={details} onClick={() => giveUp(shown)}>
             {intact ? 'Desistir' : closeLabel}
           </Button>
         )}
-        {(state.step === 'done' || state.step === 'failed') && (
+        {(shown.step === 'done' || shown.step === 'failed') && (
           <Button variant="secondary" onClick={onClose}>
             {closeLabel}
           </Button>
         )}
       </div>
       <StepUpDialog
-        open={state.step === 'stepUp'}
+        open={shown.step === 'stepUp'}
         onSubmit={async (code) => {
           codeSession.current = openSession(userId)
           if (!codeSession.current()) throw sessionEnded()
