@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/nats-io/nkeys"
@@ -102,10 +103,8 @@ func generate(w *writer) error {
 			return err
 		}
 	}
-	for _, service := range []string{"core-worker", "audit", "risk", "nats-setup"} {
-		if err := natsKey(w, "nkey_"+service); err != nil {
-			return err
-		}
+	if err := natsKeys(w); err != nil {
+		return err
 	}
 	return certificates(w)
 }
@@ -128,20 +127,29 @@ func signingKey(w *writer, name string) error {
 		name+".pub", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: publicDER}))
 }
 
-func natsKey(w *writer, name string) error {
-	user, err := nkeys.CreateUser()
-	if err != nil {
-		return err
+// natsKeys grava um par por serviço e, em nats_nkeys.conf, as públicas como variáveis, que o nats.conf inclui: a
+// imagem do NATS não tem shell para montá-las.
+func natsKeys(w *writer) error {
+	var variables strings.Builder
+	for _, service := range []string{"core-worker", "audit", "risk", "nats-setup"} {
+		user, err := nkeys.CreateUser()
+		if err != nil {
+			return err
+		}
+		seed, err := user.Seed()
+		if err != nil {
+			return err
+		}
+		public, err := user.PublicKey()
+		if err != nil {
+			return err
+		}
+		if err := w.pair("nkey_"+service, seed, "nkey_"+service+".pub", []byte(public)); err != nil {
+			return err
+		}
+		fmt.Fprintf(&variables, "NKEY_%s: %s\n", strings.ToUpper(strings.ReplaceAll(service, "-", "_")), public)
 	}
-	seed, err := user.Seed()
-	if err != nil {
-		return err
-	}
-	public, err := user.PublicKey()
-	if err != nil {
-		return err
-	}
-	return w.pair(name, seed, name+".pub", []byte(public))
+	return w.write("nats_nkeys.conf", []byte(variables.String()))
 }
 
 // certificates emite um certificado por servidor e um por cliente. A chave da autoridade fica em ca/, que
