@@ -122,17 +122,20 @@ func TestSituations(t *testing.T) {
 		w.until(t, id, "credited")
 		w.want(t, id, "credited", 1, 1500)
 	})
-	t.Run("unknown kind of webhook", func(t *testing.T) {
-		id := w.charged(t, w.person(t), 1500)
-		webhook := paid(id, 1500)
-		webhook.Type = "charge.other"
-		w.send(t, webhook)
-		w.treated(t, webhook, "dead")
-		if got := w.text(t, "SELECT attempts::text FROM webhook_inbox WHERE webhook_id = $1", webhook.ID); got != "8" {
-			t.Errorf("dead after %s attempts, want 8", got)
-		}
-		w.want(t, id, "awaiting_payment", 0, 0)
-	})
+	// Os tipos fora do contrato, inclusive a situação que só o core usa, morrem sem mexer no depósito.
+	for _, kind := range []string{"charge.other", "charge.lost", "paid"} {
+		t.Run("unknown kind of webhook: "+kind, func(t *testing.T) {
+			id := w.charged(t, w.person(t), 1500)
+			webhook := paid(id, 1500)
+			webhook.Type = kind
+			w.send(t, webhook)
+			w.treated(t, webhook, "dead")
+			if got := w.text(t, "SELECT attempts::text FROM webhook_inbox WHERE webhook_id = $1", webhook.ID); got != "8" {
+				t.Errorf("dead after %s attempts, want 8", got)
+			}
+			w.want(t, id, "awaiting_payment", 0, 0)
+		})
+	}
 }
 
 // O aviso nunca chega: só a consulta diz o que houve.
