@@ -30,16 +30,23 @@ import (
 
 func main() {
 	signal.Ignore(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-	fmt.Printf("args=%v copy=%s group=%d.\n", os.Args[1:], os.Getenv("COPY"), syscall.Getpgrp())
+	fmt.Printf("args=%v copy=%s group=%d. pid=%d.\n", os.Args[1:], os.Getenv("COPY"), syscall.Getpgrp(), os.Getpid())
 	if os.Getenv("MODE") == "exit" {
 		fmt.Fprintln(os.Stderr, "giving up")
 		os.Exit(3)
 	}
-	if err := exec.Command("sleep", "600").Start(); err != nil {
+	child := exec.Command("sleep", "600")
+	if os.Getenv("MODE") == "leave" {
+		child.Stdout = os.Stdout // com a saída presa pelo filho, o teste demora 1 s para saber do fim
+	}
+	if err := child.Start(); err != nil {
 		panic(err)
 	}
 	time.Sleep(50 * time.Millisecond)
 	fmt.Println("ready")
+	if os.Getenv("MODE") == "leave" {
+		os.Exit(3)
+	}
 	time.Sleep(10 * time.Minute)
 }
 `
@@ -61,19 +68,35 @@ func ready(p *testkit.Process) func() bool {
 	return func() bool { return strings.Contains(p.Output(), "ready\n") }
 }
 
+var pidLine = regexp.MustCompile(`pid=(\d+)\.`)
+
+// waitLeft espera o programa em MODE=leave sair, sem passar por WaitExit: para Process, ele ainda está rodando.
+func waitLeft(t *testing.T, p *testkit.Process) {
+	t.Helper()
+	p.WaitReady(t, ready(p))
+	pid := number(t, pidLine, p.Output())
+	eventually(t, "program gone", func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) })
+}
+
+func number(t *testing.T, line *regexp.Regexp, output string) int {
+	t.Helper()
+	m := line.FindStringSubmatch(output)
+	if m == nil {
+		t.Fatalf("no %v in %q", line, output)
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 var groupLine = regexp.MustCompile(`group=(\d+)\.`)
 
 // wantGone confere que não sobrou ninguém do grupo escrito em output: nem o programa, nem o filho, nem o vigia.
 func wantGone(t *testing.T, output string) {
 	t.Helper()
-	m := groupLine.FindStringSubmatch(output)
-	if m == nil {
-		t.Fatalf("no group in %q", output)
-	}
-	group, err := strconv.Atoi(m[1])
-	if err != nil {
-		t.Fatal(err)
-	}
+	group := number(t, groupLine, output)
 	if group == syscall.Getpgrp() {
 		t.Fatal("the process is in the group of the test")
 	}
@@ -113,7 +136,9 @@ func TestTwoCopiesKillAndRestart(t *testing.T) {
 		if s := two.WaitExit(t); s.ExitCode() != 3 {
 			t.Errorf("two ended with %v, want 3", s)
 		}
-		two.Restart(t, "MODE=")
+		two.Restart(t, "MODE=leave")
+		waitLeft(t, two)
+		two.Restart(t, "MODE=") // Restart não promete uma queda: ter saído sozinho nesse meio-tempo não é erro
 		two.WaitReady(t, ready(two))
 	})
 	for _, out := range outputs {
@@ -150,8 +175,12 @@ func TestChild(t *testing.T) {
 	case "timeout":
 		time.Sleep(time.Minute)
 	case "dead":
-		_ = syscall.Kill(-mustGroup(t, p.Output()), syscall.SIGKILL)
+		_ = syscall.Kill(-number(t, groupLine, p.Output()), syscall.SIGKILL)
 		p.WaitExit(t)
+		p.Kill(t)
+	case "left":
+		p.Restart(t, "MODE=leave")
+		waitLeft(t, p)
 		p.Kill(t)
 	}
 }
@@ -164,15 +193,6 @@ func child(t *testing.T, name, timeout string, env ...string) (output string, er
 	cmd.WaitDelay = 10 * time.Second // um processo esquecido seguraria a saída
 	out, err := cmd.CombinedOutput()
 	return string(out), err
-}
-
-func mustGroup(t *testing.T, output string) int {
-	t.Helper()
-	group, err := strconv.Atoi(groupLine.FindStringSubmatch(output)[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return group
 }
 
 func TestNothingIsLeftBehind(t *testing.T) {
@@ -188,6 +208,7 @@ func TestNothingIsLeftBehind(t *testing.T) {
 		{"panic", false, "ready"},
 		{"died", false, "giving up"},
 		{"dead", false, "já tinha terminado"},
+		{"left", false, "terminou sozinho: exit status 3"},
 		{"goroutine", false, ""},
 		{"exit", false, ""},
 		{"killed", false, ""},
@@ -195,7 +216,11 @@ func TestNothingIsLeftBehind(t *testing.T) {
 	} {
 		t.Run(tc.ending, func(t *testing.T) {
 			t.Parallel()
-			out, err := child(t, "TestChild", "5s", "TESTKIT_ENDING="+tc.ending, "TESTKIT_PROGRAM="+binary)
+			limit := "30s"
+			if tc.ending == "timeout" {
+				limit = "5s"
+			}
+			out, err := child(t, "TestChild", limit, "TESTKIT_ENDING="+tc.ending, "TESTKIT_PROGRAM="+binary)
 			if errors.Is(err, exec.ErrWaitDelay) || (err == nil) != tc.ok {
 				t.Errorf("ended with %v", err)
 			}

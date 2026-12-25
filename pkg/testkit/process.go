@@ -140,15 +140,18 @@ func (p *Process) ended() bool {
 	}
 }
 
-// Kill mata o programa com SIGKILL, que ele não tem como tratar, e espera o fim. Falha se ele já tinha terminado
-// sozinho: o teste não provaria a queda que queria.
+// Kill mata o programa com SIGKILL, que ele não tem como tratar, e espera o fim. Falha se ele terminou
+// sozinho, antes ou nesse instante: o teste não provaria a queda que queria.
 func (p *Process) Kill(t *testing.T) {
 	t.Helper()
 	if p.ended() {
 		t.Fatalf("testkit: %s já tinha terminado: %v", p.name, p.cmd.ProcessState)
 	}
+	// Entre a morte do programa e ended há um intervalo: só o modo como ele terminou diz quem o matou.
 	_ = p.cmd.Process.Kill()
-	p.WaitExit(t)
+	if state := p.WaitExit(t); state.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL { //nolint:errcheck // o tipo é fixo no Unix
+		t.Fatalf("testkit: %s terminou sozinho: %v", p.name, state)
+	}
 }
 
 // WaitExit espera, por até 30 s, o programa terminar sozinho, como em um ponto de parada, e devolve como foi.
@@ -166,9 +169,8 @@ func (p *Process) WaitExit(t *testing.T) *os.ProcessState {
 // daqui em diante: Restart(t, "FAULT=") tira o ponto de parada que o derrubou.
 func (p *Process) Restart(t *testing.T, env ...string) {
 	t.Helper()
-	if !p.ended() {
-		p.Kill(t)
-	}
+	_ = p.cmd.Process.Kill() // e não Kill: aqui tanto faz como terminou
+	p.WaitExit(t)
 	p.env = append(p.env, env...) // na repetição, vale o último
 	p.start(t)
 }
