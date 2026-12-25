@@ -2,7 +2,9 @@ package payments_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +45,10 @@ func newWorld(t *testing.T, pg *testkit.PG) *world {
 	server := httptest.NewServer(web.Handler("app", routes, nil, w.pool))
 	t.Cleanup(server.Close)
 	w.api = api{server.URL, server.Client()}
+	// Para holdInsert. Sem ninguém segurando, não espera.
+	w.exec(t, `CREATE FUNCTION hold_insert() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS
+			$$ BEGIN PERFORM pg_advisory_xact_lock_shared(42, 0); RETURN NEW; END $$;
+		CREATE TRIGGER hold_insert BEFORE INSERT ON transactions FOR EACH ROW EXECUTE FUNCTION hold_insert()`)
 	return w
 }
 
@@ -173,4 +179,84 @@ func wantProblem(t *testing.T, what string, res response, status int, code strin
 		}
 	}
 	return p
+}
+
+// transfer envia R$ cents com a chave dada.
+func (a api) transfer(t *testing.T, who customer, key, from, to uuid.UUID, cents int64) response {
+	t.Helper()
+	return a.post(t, who, key.String(), order(from, to, cents, ""))
+}
+
+func order(from, to uuid.UUID, cents int64, rest string) string {
+	return fmt.Sprintf(`{"source_wallet_id":%q,"destination_wallet_id":%q,"amount_cents":%d%s}`, from, to, cents, rest)
+}
+
+// post é o POST /transfers como veio. Erro de rede vira situação 0: serve fora da goroutine do teste.
+func (a api) post(t *testing.T, who customer, key, body string) response {
+	t.Helper()
+	res, err := a.send(t, who, "POST", "/transfers", http.Header{"Idempotency-Key": {key}}, body)
+	if err != nil {
+		return response{body: []byte(err.Error())}
+	}
+	return res
+}
+
+// start faz o pedido em outra goroutine.
+func start(fn func() response) <-chan response {
+	result := make(chan response, 1)
+	go func() { result <- fn() }()
+	return result
+}
+
+// gate segura quem chegar a um ponto do banco, até release.
+type gate struct {
+	pg      *testkit.PG
+	pid     uint32
+	release func()
+}
+
+// holdWallet para as transferências desta carteira ao travar as contas, antes de qualquer decisão.
+func (w *world) holdWallet(t *testing.T, wallet uuid.UUID) gate {
+	t.Helper()
+	return w.hold(t, "SELECT FROM accounts WHERE id = '"+wallet.String()+"' FOR UPDATE")
+}
+
+// holdInsert para as transferências ao gravar, com tudo já decidido.
+func (w *world) holdInsert(t *testing.T) gate {
+	t.Helper()
+	return w.hold(t, "SELECT pg_advisory_xact_lock(42, 0)")
+}
+
+func (w *world) hold(t *testing.T, sql string) gate {
+	t.Helper()
+	tx, err := w.pg.Owner.Begin(t.Context())
+	must(t, err)
+	release := func() { _ = tx.Rollback(context.Background()) }
+	t.Cleanup(release)
+	_, err = tx.Exec(t.Context(), sql)
+	must(t, err)
+	return gate{w.pg, tx.Conn().PgConn().PID(), release}
+}
+
+// waitFor volta quando alguém estiver esperando pela conexão pid, e diz quem.
+func waitFor(t *testing.T, pg *testkit.PG, pid uint32) (waiting uint32) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+		waiting = scan[uint32](t, pg, "SELECT coalesce(min(pid), 0) FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))", pid)
+		if waiting != 0 {
+			return waiting
+		}
+	}
+	t.Fatal("nobody came to wait")
+	return 0
+}
+
+func (g gate) wait(t *testing.T) (waiting uint32) { t.Helper(); return waitFor(t, g.pg, g.pid) }
+
+// wantRecorded confere quantas transações há com a chave.
+func (w *world) wantRecorded(t *testing.T, key uuid.UUID, want int) {
+	t.Helper()
+	if got := scan[int](t, w.pg, "SELECT count(*) FROM transactions WHERE idempotency_key = $1", key); got != want {
+		t.Errorf("%d transactions with the key, want %d", got, want)
+	}
 }
