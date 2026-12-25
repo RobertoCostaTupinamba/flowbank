@@ -26,7 +26,7 @@ import (
 const target = "secrets"
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	if err := create(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "make secrets:", err)
@@ -36,7 +36,10 @@ func main() {
 }
 
 func create(ctx context.Context) (err error) {
-	// Lstat, e não o erro do Rename: ele trocaria uma pasta vazia sem reclamar.
+	if _, err := os.Stat("go.mod"); err != nil { // em outra pasta, o git não ignoraria secrets/
+		return errors.New("rode na raiz do projeto, onde está o go.mod; nada foi criado")
+	}
+	// O Rename do fim também recusa o que já existe; conferir antes dá uma mensagem clara e não gera nada à toa.
 	if _, err := os.Lstat(target); err == nil {
 		return errors.New("secrets/ já existe; nada foi alterado. Para trocar um segredo, siga docs/architecture/operacao.md")
 	} else if !errors.Is(err, fs.ErrNotExist) {

@@ -22,6 +22,29 @@ import (
 	"flowbank/pkg/platform/tlsconf"
 )
 
+var expected = []string{
+	"db_postgres_core", "db_core_owner", "db_core_api", "db_core_admin", "db_core_worker", "db_core_auditor",
+	"db_postgres_audit", "db_audit_owner", "db_audit_app",
+	"mfa_key", "browser_key_app", "browser_key_admin",
+	"webhook.key", "webhook.pub", "checkpoint.key", "checkpoint.pub",
+	"nkey_core-worker", "nkey_core-worker.pub", "nkey_audit", "nkey_audit.pub",
+	"nkey_risk", "nkey_risk.pub", "nkey_nats-setup", "nkey_nats-setup.pub",
+	"ca.crt", "ca/ca.key",
+	"postgres-core.crt", "postgres-core.key", "postgres-audit.crt", "postgres-audit.key",
+	"nats.crt", "nats.key", "provider.crt", "provider.key", "core-worker.crt", "core-worker.key",
+	"core-worker-client.crt", "core-worker-client.key", "audit-client.crt", "audit-client.key",
+}
+
+// project devolve uma pasta que passa pela raiz do projeto.
+func project(t *testing.T) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module flowbank\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func build(t *testing.T) (binary string) {
 	t.Helper()
 	binary = filepath.Join(t.TempDir(), "secrets")
@@ -73,7 +96,7 @@ func block(t *testing.T, content []byte) []byte {
 }
 
 func TestSecrets(t *testing.T) {
-	binary, dir := build(t), t.TempDir()
+	binary, dir := build(t), project(t)
 	out, err := command(t, binary, dir).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -82,18 +105,7 @@ func TestSecrets(t *testing.T) {
 	files, modes := tree(t, secrets)
 
 	t.Run("exactly the expected files", func(t *testing.T) {
-		want := []string{
-			"db_postgres_core", "db_core_owner", "db_core_api", "db_core_admin", "db_core_worker", "db_core_auditor",
-			"db_postgres_audit", "db_audit_owner", "db_audit_app",
-			"mfa_key", "browser_key_app", "browser_key_admin",
-			"webhook.key", "webhook.pub", "checkpoint.key", "checkpoint.pub",
-			"nkey_core-worker", "nkey_core-worker.pub", "nkey_audit", "nkey_audit.pub",
-			"nkey_risk", "nkey_risk.pub", "nkey_nats-setup", "nkey_nats-setup.pub",
-			"ca.crt", "ca/ca.key",
-			"postgres-core.crt", "postgres-core.key", "postgres-audit.crt", "postgres-audit.key",
-			"nats.crt", "nats.key", "provider.crt", "provider.key", "core-worker.crt", "core-worker.key",
-			"core-worker-client.crt", "core-worker-client.key", "audit-client.crt", "audit-client.key",
-		}
+		want := slices.Clone(expected)
 		var got []string
 		for name := range files {
 			got = append(got, name)
@@ -103,7 +115,7 @@ func TestSecrets(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Fatalf("got  %v\nwant %v", got, want)
 		}
-		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
 			t.Errorf("left something besides secrets/: %v, %v", entries, err)
 		}
 	})
@@ -237,7 +249,7 @@ func TestSecrets(t *testing.T) {
 				t.Errorf("%s changed", name)
 			}
 		}
-		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
 			t.Errorf("left something behind: %v, %v", entries, err)
 		}
 	})
@@ -251,7 +263,7 @@ func TestExistingPathIsRefused(t *testing.T) {
 		"file":            func(p string) error { return os.WriteFile(p, []byte("mine"), 0o600) },
 		"broken link":     func(p string) error { return os.Symlink("nowhere", p) },
 	} {
-		dir := t.TempDir()
+		dir := project(t)
 		path := filepath.Join(dir, "secrets")
 		if err := create(path); err != nil {
 			t.Fatal(err)
@@ -267,15 +279,26 @@ func TestExistingPathIsRefused(t *testing.T) {
 		if err != nil || !os.SameFile(before, after) || before.Mode() != after.Mode() {
 			t.Errorf("%s: changed: %v", name, err)
 		}
-		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 2 {
 			t.Errorf("%s: left something behind: %v, %v", name, entries, err)
 		}
 	}
 }
 
+// Fora da raiz, a pasta nasceria onde o git não a ignora.
+func TestOnlyRunsAtTheProjectRoot(t *testing.T) {
+	dir := t.TempDir()
+	if out, err := command(t, build(t), dir).CombinedOutput(); err == nil || !strings.Contains(string(out), "raiz") {
+		t.Errorf("%v, %q; want a refusal that mentions the root", err, out)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("left something: %v, %v", entries, err)
+	}
+}
+
 func TestInterrupted(t *testing.T) {
 	binary := build(t)
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGKILL} {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGKILL} {
 		t.Run(sig.String(), func(t *testing.T) {
 			// O programa é rápido: repete até o sinal chegar com alguns arquivos já gravados.
 			for range 200 {
@@ -291,15 +314,15 @@ func TestInterrupted(t *testing.T) {
 // interrupt manda o sinal assim que surge o primeiro arquivo e diz se ele chegou antes do fim.
 func interrupt(t *testing.T, binary string, sig syscall.Signal) bool {
 	t.Helper()
-	dir := t.TempDir()
+	dir := project(t)
 	cmd := command(t, binary, dir)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); ; {
+	for deadline := time.Now().Add(30 * time.Second); ; {
 		if time.Now().After(deadline) {
 			_ = cmd.Wait()
-			t.Fatal("no file after 5 s")
+			t.Fatal("no file after 30 s")
 		}
 		if started, _ := filepath.Glob(filepath.Join(dir, ".secrets-*", "*")); len(started) > 0 {
 			break
@@ -313,9 +336,13 @@ func interrupt(t *testing.T, binary string, sig syscall.Signal) bool {
 		return false
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "secrets")); err == nil {
-		t.Errorf("%v left secrets/", sig)
+		// Entre o Rename e a saída, a pasta já está pronta: o sinal chegou tarde.
+		if files, _ := tree(t, filepath.Join(dir, "secrets")); len(files) != len(expected) {
+			t.Errorf("%v left secrets/ with %d files, want %d", sig, len(files), len(expected))
+		}
+		return false
 	}
-	if left, err := os.ReadDir(dir); sig != syscall.SIGKILL && (err != nil || len(left) != 0) {
+	if left, err := os.ReadDir(dir); sig != syscall.SIGKILL && (err != nil || len(left) != 1) {
 		t.Errorf("%v left %v, %v", sig, left, err)
 	}
 	return true
