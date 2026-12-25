@@ -94,8 +94,9 @@ type counter struct {
 
 // checkPassword segue "Como uma tentativa é contada", de docs/architecture/seguranca.md: lê os contadores, espera a
 // vaga, soma e só então confere. No limite, é o 429; errada, errInvalidCredentials, com o evento. email é o digitado,
-// que pode não ser de ninguém: a conferência custa o mesmo.
-func (a accounts) checkPassword(ctx context.Context, acc account, email, password string, rules ...attempts.Rule) (try *attempt, err error) {
+// que pode não ser de ninguém: a conferência custa o mesmo. actor é a pessoa da sessão, e nil no login: quem erra ali
+// pode ser qualquer um.
+func (a accounts) checkPassword(ctx context.Context, actor *uuid.UUID, acc account, email, password string, rules ...attempts.Rule) (try *attempt, err error) {
 	ip := web.ClientIP(ctx)
 	counted := make([]counter, len(rules))
 	for i, rule := range rules {
@@ -131,18 +132,18 @@ func (a accounts) checkPassword(ctx context.Context, acc account, email, passwor
 		return nil, err
 	}
 	if !ok || acc == noAccount {
-		return nil, a.refuse(ctx, acc.id)
+		return nil, a.refuse(ctx, actor, acc.id)
 	}
 	return &attempt{slot, a, counted}, nil
 }
 
 // refuse registra a falha e devolve errInvalidCredentials.
-func (a accounts) refuse(ctx context.Context, who uuid.UUID) error {
+func (a accounts) refuse(ctx context.Context, actor *uuid.UUID, who uuid.UUID) error {
 	subject := &who
 	if who == uuid.Nil {
 		subject = nil
 	}
-	if err := db.InTx(ctx, a.pool, func(tx pgx.Tx) error { return record(ctx, tx, "login_failed", nil, subject) }); err != nil {
+	if err := db.InTx(ctx, a.pool, func(tx pgx.Tx) error { return record(ctx, tx, "login_failed", actor, subject) }); err != nil {
 		return err
 	}
 	return errInvalidCredentials
@@ -210,7 +211,7 @@ func (a accounts) login(ctx context.Context, typed, password string, browser *st
 	if browser != nil && a.knownBrowser(*browser, acc, time.Now()) {
 		rules = rules[:1]
 	}
-	try, err := a.checkPassword(ctx, acc, email, password, rules...)
+	try, err := a.checkPassword(ctx, nil, acc, email, password, rules...)
 	if err != nil {
 		return "", err
 	}
@@ -224,7 +225,7 @@ func (a accounts) login(ctx context.Context, typed, password string, browser *st
 		return entry{acc.id, acc.epoch, stage, token, "login_succeeded"}, err
 	})
 	if errors.Is(err, session.ErrStale) { // a credencial mudou durante a conferência
-		return "", a.refuse(ctx, acc.id)
+		return "", a.refuse(ctx, nil, acc.id)
 	}
 	if err != nil {
 		return "", err
@@ -267,7 +268,7 @@ func (a accounts) changePassword(ctx context.Context, current, next string) erro
 	if wrong != nil {
 		return web.Invalid(wrong...)
 	}
-	try, err := a.checkPassword(ctx, acc, acc.email, current, attempts.LoginByIPAndEmail)
+	try, err := a.checkPassword(ctx, &s.UserID, acc, acc.email, current, attempts.LoginByIPAndEmail)
 	if err != nil {
 		return err
 	}

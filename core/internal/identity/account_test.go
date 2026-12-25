@@ -148,6 +148,25 @@ func TestAccounts(t *testing.T) {
 		}
 	})
 
+	t.Run("the database refuses the COMMIT of a log in", func(t *testing.T) {
+		for refusals, in := range map[int]bool{1: true, 3: false} {
+			t.Run(fmt.Sprint(refusals), func(t *testing.T) {
+				p, b := coretest.Customer(t, w.PG), w.browser(t, "app", "10.2.0.7")
+				w.refuseCommits(t, refusals)
+				a, rows := b.login(t, p.Email, p.Password), 0
+				if in {
+					wantCookies(t, a.want(t, 200, ""), "flowbank_app", "flowbank_app_browser")
+					rows = 1
+				} else {
+					a.want(t, 503, "temporarily_unavailable")
+				}
+				if sessions, events := w.sessions(t, p.ID), w.events(t, "login_succeeded", p.ID); sessions != rows || events != rows || b.alive(t) != in {
+					t.Errorf("%d sessions and %d events, want %d of each", sessions, events, rows)
+				}
+			})
+		}
+	})
+
 	t.Run("the second factor keeps the session incomplete", func(t *testing.T) {
 		for audience, p := range map[string]*coretest.Person{
 			"app": coretest.Customer(t, w.PG, coretest.WithSecondFactor(time.Now().Add(-time.Hour))), "admin": coretest.Admin(t, w.PG)} {
@@ -207,6 +226,9 @@ func TestAccounts(t *testing.T) {
 			bodies[fmt.Sprint(a.body)] = true
 			if n := w.events(t, "login_failed", tc.subject) - before; n != 1 {
 				t.Errorf("%d: %d login_failed events, want 1", i, n)
+			}
+			if tc.subject != uuid.Nil && w.actors(t, "login_failed", tc.subject) != "" {
+				t.Errorf("%d: the event says who tried, and nobody knows", i)
 			}
 			if n := w.failures(t, "10.2.0.5 "+tc.email); n == 0 {
 				t.Errorf("%d: the attempt was not counted", i)
@@ -326,6 +348,9 @@ func TestAccounts(t *testing.T) {
 			b.changePassword(t, p.Password+"x", anotherPassword).want(t, 401, "invalid_credentials")
 			if n := w.failures(t, ip+" "+p.Email); n != 1 {
 				t.Errorf("%d attempts counted, want 1", n)
+			}
+			if actor := w.actors(t, "login_failed", p.ID); actor != p.ID.String() {
+				t.Errorf("a wrong password inside the session was recorded as made by %q", actor)
 			}
 
 			a := b.changePassword(t, p.Password, anotherPassword).want(t, 204, "")

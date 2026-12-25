@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -90,6 +91,31 @@ func (w *world) events(t *testing.T, action string, who uuid.UUID) int {
 		AND data->'details' = '{}' AND data->>'subject_user_id' IS NOT DISTINCT FROM nullif($2, $3)`, action, who.String(), uuid.Nil.String())
 }
 
+// actors devolve quem fez cada um desses eventos, sem repetir; "" é ninguém conhecido.
+func (w *world) actors(t *testing.T, action string, who uuid.UUID) string {
+	t.Helper()
+	return one[string](t, w, `SELECT coalesce(string_agg(DISTINCT coalesce(data->>'actor_user_id', ''), ' '), 'no event')
+		FROM outbox_events WHERE data->>'action' = $1 AND data->>'subject_user_id' = $2`, action, who.String())
+}
+
+// refuseCommits faz o banco recusar, com 40001, os próximos n COMMITs que criarem uma sessão ou trocarem o token dela.
+func (w *world) refuseCommits(t *testing.T, n int) {
+	t.Helper()
+	w.exec(t, fmt.Sprintf(`CREATE SEQUENCE refusals;
+		CREATE FUNCTION refuse_commit() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+		BEGIN
+			IF nextval('public.refusals') <= %d THEN RAISE EXCEPTION 'refused' USING ERRCODE = '40001'; END IF;
+			RETURN NULL;
+		END $$;
+		CREATE CONSTRAINT TRIGGER refuse_commit AFTER INSERT OR UPDATE OF token_hash ON sessions
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse_commit()`, n))
+	t.Cleanup(func() {
+		if _, err := w.Owner.Exec(context.WithoutCancel(t.Context()), "DROP FUNCTION refuse_commit CASCADE; DROP SEQUENCE refusals"); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 // waitForLocks espera n transações presas em uma trava. É o que prova que os pedidos se cruzaram.
 func (w *world) waitForLocks(t *testing.T, n int) {
 	t.Helper()
@@ -99,6 +125,23 @@ func (w *world) waitForLocks(t *testing.T, n int) {
 		}
 	}
 	t.Fatalf("fewer than %d transactions are waiting", n)
+}
+
+// hold prende a linha da pessoa enquanto work roda e só a solta quando n transações esperam por alguma trava.
+func (w *world) hold(t *testing.T, who uuid.UUID, n int, work func()) {
+	t.Helper()
+	tx, err := w.Owner.Begin(t.Context())
+	must(t, err)
+	_, err = tx.Exec(t.Context(), "SELECT FROM users WHERE id = $1 FOR UPDATE", who)
+	must(t, err)
+	released := make(chan struct{})
+	go func() {
+		defer close(released)
+		defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+		w.waitForLocks(t, n)
+	}()
+	work()
+	<-released
 }
 
 // park segura quem for conferir a senha de email vindo de ip: ele já leu a senha gravada e para ao somar a tentativa.

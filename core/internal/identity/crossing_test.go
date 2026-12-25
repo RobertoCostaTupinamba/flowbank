@@ -1,6 +1,7 @@
 package identity_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -132,6 +133,24 @@ func TestCrossings(t *testing.T) {
 		}
 	})
 
+	// Com a linha da pessoa presa até as duas esperarem, travar a sessão antes de users fecharia um círculo.
+	t.Run("two changes of password in one session", func(t *testing.T) {
+		before := w.deadlocks(t)
+		p, b := coretest.Customer(t, w.PG), []*browser{w.browser(t, "app", here), w.browser(t, "app", away)}
+		w.fullSession(t, b[0], p.ID, 0)
+		b[1].set("flowbank_app", b[0].cookie("flowbank_app"))
+		answers := make([]answer, 2)
+		w.hold(t, p.ID, 2, func() {
+			together(2, func(i int) { answers[i] = b[i].changePassword(t, p.Password, fmt.Sprint(anotherPassword, i)) })
+		})
+		if count(answers, 204, "") != 1 || count(answers, 401, "unauthenticated") != 1 {
+			t.Errorf("got %d and %d, want 204 and 401", answers[0].status, answers[1].status)
+		}
+		if after := w.deadlocks(t); after != before {
+			t.Errorf("%d deadlocks", after-before)
+		}
+	})
+
 	t.Run("two sessions end the others at once", func(t *testing.T) {
 		for range 10 {
 			p := coretest.Customer(t, w.PG)
@@ -140,19 +159,10 @@ func TestCrossings(t *testing.T) {
 				w.fullSession(t, x, p.ID, 0)
 			}
 			answers := make([]answer, 2)
-			// Com a linha da pessoa presa, os dois passam pela conferência da sessão antes de um deles agir.
-			tx, err := w.Owner.Begin(t.Context())
-			must(t, err)
-			_, err = tx.Exec(t.Context(), "SELECT FROM users WHERE id = $1 FOR UPDATE", p.ID)
-			must(t, err)
-			released := make(chan struct{})
-			go func() {
-				defer close(released)
-				w.waitForLocks(t, 2)
-				_ = tx.Rollback(t.Context())
-			}()
-			together(2, func(i int) { answers[i] = b[i].do(t, http.MethodDelete, "/sessions/others", nil) })
-			<-released
+			// Os dois passam pela conferência da sessão antes de um deles agir.
+			w.hold(t, p.ID, 2, func() {
+				together(2, func(i int) { answers[i] = b[i].do(t, http.MethodDelete, "/sessions/others", nil) })
+			})
 			if count(answers, 204, "") != 1 || count(answers, 401, "unauthenticated") != 1 {
 				t.Fatalf("got %d and %d, want 204 and 401", answers[0].status, answers[1].status)
 			}
