@@ -61,9 +61,23 @@ Segredos são arquivos, descritos em [serviços](servicos.md#segredos). O resto 
 
 Os tempos acima existem para que os testes usem milissegundos, e os endereços, para que usem portas livres. Regras de negócio do FlowBank (limites, prazos, valores que pedem código ou segunda pessoa) **não** são variáveis: estão no esquema ou no código, para que ninguém as afrouxe sem revisão. As da detecção são um arquivo do `risk`.
 
-Conexões por processo: 20 no `core-api`, 10 no `core-admin`, 8 no `core-worker`, 5 no `audit`. Quem não consegue uma em 2 s recebe 503. `/readyz` usa uma conexão própria, com limite de 1 s. Os [limites de tempo](regras-financeiras.md#limites-de-tempo) são fixados pelo programa ao abrir cada conexão.
+Conexões por processo: 20 no `core-api`, 10 no `core-admin`, 8 no `core-worker`, 5 no `audit` (3 no banco dele e 2 no do core). Quem não consegue uma em 2 s recebe 503. `/readyz` usa uma conexão própria, com limite de 1 s. Os [limites de tempo](regras-financeiras.md#limites-de-tempo) são fixados pelo programa ao abrir cada conexão.
 
 **Papel do banco.** Antes de atender, cada processo confere `current_user`. Se não for o seu, registra o motivo e termina com erro.
+
+### Conexões com o banco do core
+
+O PostgreSQL aceita 100, e 3 são só do superusuário. O `init.sh` dá um limite a cada papel, para que um não tome o lugar dos outros:
+
+| Papel | Limite | Conta |
+|---|---|---|
+| `core_api` | 42 | 2 cópias × (20 + 1 do `/readyz`) |
+| `core_admin` | 22 | 2 cópias × (10 + 1) |
+| `core_worker` | 20 | 2 cópias × (8 + 1), e 2 para comandos de terminal |
+| `core_auditor` | 8 | 2 cópias × 2, e 4 para comandos e `psql` |
+| `core_owner` | As 5 que sobram | Migração ou `admin create`, 2; cópia e `psql` |
+
+Quem mudar o conjunto de um processo, ou quiser uma terceira cópia, refaz a conta: a soma não passa de 92.
 
 ## O que se observa
 
@@ -121,7 +135,7 @@ Quando há mais de um, vale o de cima para baixo nesta ordem: 1, 2, 3, 0. Rotina
 | `risk` recusa iniciar: arquivo vazio | [Refazer o `risk`](#refazer-o-risk) |
 | Avisos e depósitos atrasados | Conferir se `core-worker` e `nats` estão de pé ou reiniciando em laço |
 | Um processo não inicia | Ler o log. Os motivos comuns são segredo ausente e papel de banco errado |
-| Muitos 503 | Conferir `/readyz` e as travas em `pg_stat_activity` |
+| Muitos 503 | Conferir `/readyz` e as travas em `pg_stat_activity`. Se nem o `psql` entra, [conexões esgotadas](#conexões-esgotadas) |
 
 ### Fila de eventos parada
 
@@ -156,6 +170,28 @@ SELECT a.pid, a.usename, a.client_addr, a.backend_start FROM pg_locks l JOIN pg_
 3. Em `deploy/nats/nats.conf`, subir `max_payload` acima do tamanho do evento, com folga, e rodar `docker compose restart nats`. O evento sai em segundos, e os outros atrás dele.
 4. Voltar `max_payload` a `1048576` e reiniciar o `nats` de novo.
 5. Rodar `make verify` e investigar o processo que aparece na coluna `processo`.
+
+### Conexões esgotadas
+
+O log do `postgres-core` diz qual é o caso:
+
+| Mensagem | Causa | O que fazer |
+|---|---|---|
+| `too many connections for role "…"` | Só esse papel chegou ao limite: conexão que vaza, cópia a mais ou invasão | Reiniciar o processo dele e procurar a causa. Os outros não são afetados |
+| `sorry, too many clients already` | Alguém ocupa o banco sem entrar. [Risco aceito](servicos.md#quem-pode-atrasar-a-fila-de-eventos) | Seguir os passos abaixo |
+
+Nem o superusuário consegue entrar, então a origem se vê pelos processos do container:
+
+```bash
+docker compose exec postgres-core bash -c "cat /proc/[0-9]*/cmdline | tr '\0' '\n' |
+  grep -oP '[0-9.]+(?=\([0-9]+\) authentication)' | sort | uniq -c"
+docker compose exec postgres-core getent hosts <endereço>
+```
+
+1. O primeiro comando conta, por endereço, as conexões paradas no pedido de senha. O normal é nenhuma ou poucas.
+2. O segundo diz de que container é o endereço.
+3. Guardar o log dele e pará-lo: `docker compose logs <serviço> > suspeito.log` e `docker compose stop <serviço>`. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.
+4. Tratar como invasão: não religar antes de achar a causa, [trocar os segredos](#trocar-um-segredo) dele e rodar `make verify`.
 
 ### Trocar um segredo
 

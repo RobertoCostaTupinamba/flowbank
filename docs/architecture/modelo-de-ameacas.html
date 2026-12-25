@@ -565,8 +565,22 @@ pedido e valor`&quot;| worker
 <td>13.2.2</td>
 </tr>
 <tr>
-<td>Atrasar a fila enchendo-a de eventos, ou ocupar as conexões do banco</td>
-<td><strong>Não impedido</strong>, só <a href="servicos.html#quem-pode-atrasar-a-fila-de-eventos">percebido</a>: evento parado há mais de 60 s</td>
+<td>Tomar as conexões dos outros papéis com a própria senha, por invasão ou defeito</td>
+<td><a href="operacao.html#conexões-com-o-banco-do-core">Limite de conexões</a> por papel, que só o superusuário muda</td>
+<td>Banco</td>
+<td>Com os quatro papéis no máximo, <code>core_owner</code> ainda abre 5. Duas cópias de cada processo, com tudo ocupado, respondem 200 em <code>/readyz</code></td>
+<td>2.4.1</td>
+</tr>
+<tr>
+<td>Ocupar as conexões do banco parando no pedido de senha</td>
+<td><strong>Risco aceito</strong>, só <a href="servicos.html#quem-pode-atrasar-a-fila-de-eventos">percebido</a>: processos sem conexão nova e evento parado há mais de 60 s</td>
+<td><code>core-admin</code>, <code>make verify</code></td>
+<td>100 conexões sem senha bloqueiam todos; <a href="operacao.html#conexões-esgotadas">o procedimento</a> acha a origem e libera o banco</td>
+<td>2.4.1</td>
+</tr>
+<tr>
+<td>Atrasar a fila enchendo-a de eventos</td>
+<td><strong>Risco aceito</strong>, só <a href="servicos.html#quem-pode-atrasar-a-fila-de-eventos">percebido</a>: evento parado há mais de 60 s</td>
 <td><code>core-admin</code>, <code>make verify</code></td>
 <td>Com 1 milhão de eventos na fila e depois de <code>ANALYZE</code>, numerar 500 leva menos de 0,1 s; o alerta dispara; ao fim, tudo está no diário, sem lacuna</td>
 <td>2.4.1</td>

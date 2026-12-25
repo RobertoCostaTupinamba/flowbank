@@ -377,8 +377,24 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Falha: a ferramenta de migração usa uma</td>
 </tr>
 <tr>
-<td><code>core_auditor</code> abrindo conexões</td>
-<td>Abriu 95, e o <code>core_worker</code> não conseguiu mais entrar. <strong>Não foi fechado</strong></td>
+<td><code>core_auditor</code> abrindo conexões, antes do limite por papel</td>
+<td>Abriu 95, e o <code>core_worker</code> não conseguiu mais entrar</td>
+</tr>
+<tr>
+<td>Com o limite, os quatro papéis no máximo</td>
+<td><code>core_owner</code> ainda abre 5 e o superusuário, 3. Nem o papel nem <code>core_owner</code> conseguem aumentar o limite</td>
+</tr>
+<tr>
+<td>Duas cópias do <code>core-admin</code> com tudo ocupado</td>
+<td>Limite 20: <code>/readyz</code> responde 503 nas duas. Limite 22: 200</td>
+</tr>
+<tr>
+<td>100 conexões paradas no pedido de senha, sem credencial</td>
+<td>Ninguém entra por 59 s, nem o superusuário. <strong>Risco aceito</strong></td>
+</tr>
+<tr>
+<td><a href="operacao.html#conexões-esgotadas">Procedimento</a> nesse caso</td>
+<td>Mostra o container de origem. Pará-lo libera o banco em menos de 1 s</td>
 </tr>
 <tr>
 <td>Mensagem reprocessada que morre de novo, com <code>core_worker</code></td>

@@ -51,7 +51,8 @@ Mudar qualquer uma destas é barato e não altera a estrutura.
 | Mais peças que o uso exige | Mais o que manter, configurar e quebrar | É o objetivo de prática. O dinheiro não depende de nenhuma delas: com tudo fora, menos o core, transferências funcionam |
 | Muita regra em gatilhos do banco | Quem lê só o Go não vê parte do comportamento | [ADR 003](adr/003-ledger.md), comentários no esquema e testes que atacam o banco direto |
 | Um só publicador de eventos | Uma mensagem que não se consegue publicar para a fila de todas | Preferível a uma lacuna. O banco [recusa a que não sairia](contratos-eventos.md#publicação). Alerta em 60 s, e [o que fazer](operacao.md#fila-de-eventos-parada) |
-| Um processo invadido enche a fila ou ocupa as conexões do banco | Auditoria e `risk` atrasados; no segundo caso, o core sem novas conexões | Não impedido, só [percebido](servicos.md#quem-pode-atrasar-a-fila-de-eventos). Um limite de conexões por papel fecharia o segundo |
+| Um processo invadido enche a fila de eventos | Auditoria e `risk` atrasados | Aceito e [percebido](servicos.md#quem-pode-atrasar-a-fila-de-eventos). Nada se perde |
+| Um processo invadido ocupa o banco com conexões sem senha | O core sem novas conexões enquanto durar | Aceito e [percebido](servicos.md#quem-pode-atrasar-a-fila-de-eventos). O limite por papel não alcança quem não entrou; o remédio é [parar o processo suspeito](operacao.md#conexões-esgotadas) |
 | Todos os depósitos travam a mesma conta | Depósitos passam um por vez | Medidos cerca de 1000 por segundo |
 | Uma carteira muito movimentada | Suas operações formam fila e podem receber 503 | Repetir é seguro; os [limites de tempo](regras-financeiras.md#limites-de-tempo) contêm a espera |
 | Um só administrador disponível | Estornos altos, desbloqueios e aumentos de limite param | Criar três. É o preço da segunda pessoa |
