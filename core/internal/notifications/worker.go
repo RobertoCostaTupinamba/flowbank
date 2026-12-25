@@ -108,6 +108,8 @@ func (r reader) Handle(ctx context.Context, e messages.Event) error {
 	return nil
 }
 
+// notify grava um aviso. Sem pessoa, falha, e o evento vira mensagem morta de propósito: o banco não gera um assim, então,
+// se aparecer, é defeito, e deve alarmar.
 func (r reader) notify(ctx context.Context, e messages.Event, user *uuid.UUID, kind string, transaction *uuid.UUID) error {
 	_, err := r.pool.Exec(ctx, `INSERT INTO notifications (user_id, event_id, kind, transaction_id) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (event_id, user_id) DO NOTHING`, user, e.ID, kind, transaction)
