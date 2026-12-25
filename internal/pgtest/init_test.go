@@ -120,6 +120,11 @@ func TestInitOnReadyDatabaseIsHarmless(t *testing.T) {
 			if err := s.container.Start(t.Context()); err != nil {
 				t.Fatalf("database did not come back: %v\n%s", err, logs(t, s.container))
 			}
+			// O log guarda os dois avisos da criação, e a porta abre antes de o banco aceitar conexões: a espera de Start já se
+			// dá por satisfeita. Só o terceiro aviso é o deste início.
+			if err := wait.ForLog("database system is ready to accept connections").WithOccurrence(3).WaitUntilReady(t.Context(), s.container); err != nil {
+				t.Fatal(err)
+			}
 			if s.addr, err = s.container.PortEndpoint(t.Context(), "5432/tcp", ""); err != nil {
 				t.Fatal(err)
 			}
