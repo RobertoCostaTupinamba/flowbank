@@ -1,7 +1,26 @@
-import { NavLink, Outlet } from 'react-router'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router'
 import { focusRing } from './Button'
 
-export function Layout({ name, links = [] }: { name: string; links?: { to: string; label: string }[] }) {
+// Fora do componente: a navegação entre os dois layouts monta outro Layout.
+let shownPath: string | undefined
+
+export function Layout({
+  name,
+  links = [],
+  actions,
+}: {
+  name: string
+  links?: { to: string; label: string }[]
+  actions?: ReactNode
+}) {
+  const { pathname } = useLocation()
+  const main = useRef<HTMLElement>(null)
+  // Na troca de tela (não no carregamento), leva o foco ao conteúdo.
+  useEffect(() => {
+    if (shownPath !== undefined && shownPath !== pathname) main.current?.focus()
+    shownPath = pathname
+  }, [pathname])
   return (
     <div className="min-h-screen">
       <a href="#conteudo" className={`sr-only focus:not-sr-only focus:absolute focus:bg-white focus:p-2 ${focusRing}`}>
@@ -9,7 +28,10 @@ export function Layout({ name, links = [] }: { name: string; links?: { to: strin
       </a>
       <header className="border-b border-slate-300 bg-white">
         <div className="mx-auto max-w-4xl px-4 py-3">
-          <p className="font-semibold">{name}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold">{name}</p>
+            {actions && <div className="flex items-center gap-2">{actions}</div>}
+          </div>
           {links.length > 0 && (
             <nav aria-label="Principal">
               <ul className="mt-2 flex flex-wrap gap-x-1">
@@ -29,7 +51,7 @@ export function Layout({ name, links = [] }: { name: string; links?: { to: strin
           )}
         </div>
       </header>
-      <main id="conteudo" className="mx-auto max-w-4xl px-4 py-6">
+      <main ref={main} id="conteudo" tabIndex={-1} className="mx-auto max-w-4xl px-4 py-6 outline-none">
         <Outlet />
       </main>
     </div>

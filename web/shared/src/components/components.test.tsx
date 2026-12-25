@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -126,5 +126,52 @@ describe('Dialog', () => {
       </Dialog>,
     )
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('MoneyField e leitor de tela', () => {
+  it('anuncia o erro e mantém a descrição de quem chama', async () => {
+    const user = userEvent.setup()
+    render(
+      <>
+        <p id="saldo">Saldo: R$ 10,00</p>
+        <MoneyField label="Valor" value="1.23" onChange={vi.fn()} aria-describedby="saldo" />
+      </>,
+    )
+    const input = screen.getByRole('textbox', { name: 'Valor' })
+    expect(input.getAttribute('aria-describedby')).toBe('saldo')
+    await user.tab()
+    await user.tab()
+    const error = screen.getByRole('alert')
+    expect(input.getAttribute('aria-describedby')).toBe(`saldo ${error.id}`)
+  })
+})
+
+describe('Dialog que a tela não quer fechar', () => {
+  const view = (open: boolean, onClose: () => void) => (
+    <Dialog open={open} title="Confirmar" onClose={onClose}>
+      x
+    </Dialog>
+  )
+
+  it('Esc não fecha sozinho: quem decide é a tela', () => {
+    const onClose = vi.fn()
+    render(view(true, onClose))
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog')
+    const esc = new Event('cancel', { cancelable: true })
+    fireEvent(dialog, esc)
+    expect(esc.defaultPrevented).toBe(true)
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(dialog.open).toBe(true)
+  })
+
+  it('reabre se o navegador fechar mesmo assim e a tela mantiver aberto', () => {
+    render(view(true, vi.fn()))
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog')
+    act(() => {
+      dialog.open = false
+      dialog.dispatchEvent(new Event('close'))
+    })
+    expect(dialog.open).toBe(true)
   })
 })

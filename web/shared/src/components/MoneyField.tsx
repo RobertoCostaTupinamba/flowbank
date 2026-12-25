@@ -10,7 +10,7 @@ type Props = Omit<ComponentProps<'input'>, 'onChange' | 'value' | 'type'> & {
 }
 
 // O texto é de quem digita; os centavos (ou null) saem junto, para a tela decidir se pode enviar.
-export function MoneyField({ label, value, onChange, error, onBlur, ...props }: Props) {
+export function MoneyField({ label, value, onChange, error, onBlur, 'aria-describedby': describedBy, ...props }: Props) {
   const id = useId()
   const [left, setLeft] = useState(false)
   const invalid = left && value.trim() !== '' && parseCents(value) === null
@@ -30,7 +30,7 @@ export function MoneyField({ label, value, onChange, error, onBlur, ...props }: 
           autoComplete="off"
           value={value}
           aria-invalid={message !== undefined}
-          aria-describedby={message ? `${id}-error` : undefined}
+          aria-describedby={[describedBy, message && `${id}-error`].filter(Boolean).join(' ') || undefined}
           className={`min-h-11 w-full min-w-0 rounded-md border border-slate-400 bg-white px-3 aria-invalid:border-red-700 ${focusRing}`}
           onChange={(event) => onChange(event.target.value, parseCents(event.target.value))}
           onBlur={(event) => {
@@ -40,7 +40,7 @@ export function MoneyField({ label, value, onChange, error, onBlur, ...props }: 
         />
       </div>
       {message && (
-        <p id={`${id}-error`} className="text-sm text-red-700">
+        <p id={`${id}-error`} role="alert" className="text-sm text-red-700">
           {message}
         </p>
       )}

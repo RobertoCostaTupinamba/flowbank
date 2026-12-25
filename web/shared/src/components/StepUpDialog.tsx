@@ -1,0 +1,95 @@
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { ApiProblem } from '../problem'
+import { Button, focusRing } from './Button'
+import { Dialog } from './Dialog'
+
+const UNKNOWN = 'Não sabemos se o código foi confirmado. Espere o próximo código do aplicativo e tente de novo.'
+
+type Props = {
+  open: boolean
+  onSubmit: (code: string) => Promise<unknown>
+  onSuccess: () => void
+  onCancel: () => void
+  onUnauthenticated: (problem: ApiProblem) => void
+}
+
+// Confirmação por código. Não conhece rota nem operação, e nunca reenvia sozinho.
+// O código fica só no estado deste componente.
+export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenticated }: Props) {
+  const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const inFlight = useRef(false)
+  const [code, setCode] = useState('')
+  const [sending, setSending] = useState(false)
+  const [message, setMessage] = useState('')
+  const [wait, setWait] = useState(0)
+  const ready = code.length === 6 && !sending && wait === 0
+
+  useEffect(() => {
+    if (wait === 0) return
+    const timer = setTimeout(() => setWait(wait - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [wait])
+
+  function cancel() {
+    if (inFlight.current) return
+    setCode('')
+    setMessage('')
+    onCancel()
+  }
+
+  async function send(event: FormEvent) {
+    event.preventDefault()
+    if (!ready || inFlight.current) return
+    inFlight.current = true
+    setSending(true)
+    setMessage('')
+    let failure: { error: unknown } | undefined
+    try {
+      await onSubmit(code)
+    } catch (error) {
+      failure = { error }
+    }
+    inFlight.current = false
+    setSending(false)
+    setCode('')
+    if (!failure) return onSuccess()
+    const problem = failure.error instanceof ApiProblem ? failure.error : null
+    if (problem?.code === 'unauthenticated') return onUnauthenticated(problem)
+    input.current?.focus()
+    if (!problem || problem.code === 'no_response' || problem.status >= 500) return setMessage(UNKNOWN)
+    setMessage(problem.message)
+    if (problem.status === 429) setWait(problem.retryAfter ?? 0)
+  }
+
+  return (
+    <Dialog open={open} title="Confirme sua identidade" onClose={cancel} closeLabel="Cancelar" closeDisabled={sending}>
+      <form onSubmit={send} className="flex flex-col gap-3">
+        <label htmlFor={id} className="font-medium">
+          Código de 6 dígitos
+        </label>
+        {/* Sem `name` e sem maxLength: não vai para o endereço, e colar "123 456" não é cortado. */}
+        <input
+          ref={input}
+          id={id}
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          value={code}
+          readOnly={sending}
+          onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+          className={`min-h-11 rounded-md border border-slate-400 px-3 tracking-widest ${focusRing}`}
+        />
+        {message && (
+          <p role="alert" className="text-sm text-red-700">
+            {message}
+          </p>
+        )}
+        {wait > 0 && <p className="text-sm">Espere {wait} s para tentar de novo.</p>}
+        <Button type="submit" disabled={!ready}>
+          Confirmar
+        </Button>
+      </form>
+    </Dialog>
+  )
+}
