@@ -7,20 +7,24 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 project=${SMOKE_PROJECT:-flowbank-smoke}
-export COMPOSE_PROJECT_NAME=$project COMPOSE_PROFILES=
+export COMPOSE_PROJECT_NAME=$project COMPOSE_PROFILES= OTEL_EXPORTER_OTLP_ENDPOINT= # vazios, para valerem mais que o .env
 export COMPOSE_PARALLEL_LIMIT=1 # uma imagem por vez, para não tomar a memória da máquina
-unset OTEL_EXPORTER_OTLP_ENDPOINT
 work=$(mktemp -d)
-probe_image=$(docker compose config --images | grep '^postgres:' | head -1) # tem bash, e a máquina já a tem
+trap 'rm -rf "$work"' EXIT
+[[ -d secrets ]] || make secrets
+docker compose config --format json > "$work/config"
+probe_image=$(grep -o '"image": "postgres:[^"]*' "$work/config" | sed 's/.*"//' | sort -u) # tem bash, e a máquina já a tem
+uid=$(grep -o '"user": "[0-9]*' "$work/config" | sed 's/.*"//' | sort -u)
 
 fail() { echo "FALHOU: $*" >&2; exit 1; }
 step() { printf '\n== %s\n' "$*"; }
 same() { [[ $2 == "$3" ]] || fail "$1: esperado [$2], veio [$3]"; echo "  ok  $1"; }
-port() { docker compose config --format json | tr -d ' \n' | grep -o "\"target\":$1,\"published\":\"[0-9]*\"" | grep -o '[0-9]*"$' | tr -d '"'; }
+port() { tr -d ' \n' < "$work/config" | grep -o "\"target\":$1,\"published\":\"[0-9]*\"" | grep -o '[0-9]*"$' | tr -d '"'; }
 id() { docker compose ps -aq "$1"; }
 each() { docker inspect -f "$2" "$(id "$1")"; }
 status() { curl -s -o /dev/null --max-time 5 -w '%{http_code}' "$@" || true; }
 core_sql() { docker compose exec -T postgres-core psql -U postgres -Atq -v ON_ERROR_STOP=1 flowbank -c "$1"; }
+((uid)) || fail "FLOWBANK_UID=0 no .env: os containers rodariam como root. Ponha o número do dono de secrets/, que id -u mostra"
 until_is() { # descrição, valor, segundos, comando...
   local what=$1 want=$2 limit=$((SECONDS + $3)) got; shift 3
   while got=$("$@" 2>/dev/null || true); [[ $got != "$want" ]]; do
@@ -32,6 +36,7 @@ until_is() { # descrição, valor, segundos, comando...
 
 # O que a especificação diz: serviço, redes, memória esperada e limite em MB, segredos.
 services="postgres-core postgres-audit nats core-api core-admin core-worker provider audit risk gate"
+once="core-migrate audit-migrate nats-setup"
 spec() {
   case $1 in
     postgres-core) echo "core-db|150|512|ca.crt db_core_admin db_core_api db_core_auditor db_core_owner db_core_worker db_postgres postgres-core.crt postgres-core.key" ;;
@@ -51,50 +56,76 @@ spec() {
 }
 field() { spec "$1" | cut -d'|' -f"$2"; }
 
-# Containers de fora em execução. Os do testcontainers ficam de fora: nascem e morrem com os testes de alguém.
+# O que cada container enxerga montado: origem, destino e se grava.
+mounts() {
+  local n source
+  for n in $(field "$1" 4); do
+    source=$n
+    [[ $n != db_postgres ]] || source=db_${1//-/_}
+    echo "secrets/$source /run/secrets/$n false"
+  done
+  case $1 in
+    postgres-*) printf '%s\n' "${1#postgres-}-data /var/lib/postgresql true" "deploy/$1/init.sh /docker-entrypoint-initdb.d/init.sh false" "tmpfs /tmp" "tmpfs /var/run/postgresql" ;;
+    nats) printf '%s\n' "nats-data /data true" "deploy/nats/nats.conf /etc/nats/nats.conf false" ;;
+    provider | risk) echo "$1-data /data true" ;;
+  esac
+}
+# Todos os arquivos que o container pode ter, fora os que o Docker cria. As aplicações levam um código no nome dos seus.
+files() {
+  local n
+  for n in $(field "$1" 4); do echo "run/secrets/$n"; done
+  case $1 in
+    nats) printf '%s\n' nats-server nats-server.conf etc/nats/nats.conf ;;
+    core-api | core-admin) printf '%s\n' usr/bin/flowbank web/index.html web/assets/favicon.svg web/assets/index.css web/assets/index.js ;;
+    *) echo usr/bin/flowbank ;;
+  esac
+}
+
+# Containers de fora em execução, com o horário de início.
 foreign() {
   local c
   for c in $(docker ps -q); do
-    docker inspect -f '{{if not (or (eq (index .Config.Labels "com.docker.compose.project") "'"$project"'") (index .Config.Labels "org.testcontainers"))}}{{.Name}} {{.State.StartedAt}}{{end}}' "$c" 2>/dev/null || true
+    docker inspect -f '{{if ne (index .Config.Labels "com.docker.compose.project") "'"$project"'"}}{{.Name}} {{.State.StartedAt}}{{end}}' "$c" 2>/dev/null || true
   done | grep . | sort || true
 }
 
 step "Antes de começar"
 for target in 18080 18081 18090; do ports="${ports:-} $(port $target)"; done
-ports="$ports ${GRAFANA_PORT:-$( (sed -n 's/^GRAFANA_PORT=//p' .env 2>/dev/null; echo 18300) | head -1)}"
 for p in $ports; do
   if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then
-    rm -rf "$work"
     fail "a porta $p já está em uso. Nada foi iniciado nem parado. Pare quem a usa (se for o FlowBank: docker compose down) ou troque a porta no .env"
   fi
 done
 if [[ -n $(docker ps -aq --filter "label=com.docker.compose.project=$project")$(docker volume ls -q --filter "label=com.docker.compose.project=$project") ]]; then
-  rm -rf "$work"
   fail "já existe um projeto $project. Se sobrou de uma prova interrompida, apague com: docker compose -p $project down -v"
 fi
-[[ -d secrets ]] || make secrets
-uid=$(sed -n 's/^FLOWBANK_UID=//p' .env 2>/dev/null | tail -1)
-uid=${uid:-1000}
+hour_ago=$(date -u -v-1H +%FT%T 2>/dev/null || date -u -d '1 hour ago' +%FT%T) # macOS ou Linux
 foreign > "$work/before"
 echo "  containers de fora em execução: $(grep -c . "$work/before" || true)"
 
 finish() {
-  local code=$? name
+  local code=$? name since
   trap - EXIT
+  trap '' INT TERM # um segundo Ctrl+C não corta a limpeza
   if ((code)); then
     docker compose ps -a >&2 || true
     docker compose logs --tail 15 >&2 || true
   fi
   step "Fim: apaga só o projeto $project"
-  docker rm -f "$project-intruder" "$project-outside" >/dev/null 2>&1 || true
+  docker rm -f "$project-intruder" "$project-outside" "$project-hoarder" >/dev/null 2>&1 || true
   docker network rm "$project-outside" >/dev/null 2>&1 || true
   docker compose down -v --rmi local --remove-orphans >/dev/null 2>&1 || { echo "FALHOU: não consegui apagar o projeto $project" >&2; code=1; }
   foreign > "$work/after"
-  while read -r name; do
-    grep -qxF "$name" "$work/after" || { echo "FALHOU: container de fora parou ou reiniciou durante a prova: $name" >&2; code=1; }
+  while read -r name since; do
+    if grep -qxF "$name $since" "$work/after"; then continue; fi
+    if [[ $since < $hour_ago ]]; then
+      echo "FALHOU: container de fora parou ou reiniciou durante a prova: $name $since" >&2; code=1
+    else
+      echo "  aviso: container de fora, criado há pouco, parou ou reiniciou durante a prova: $name $since"
+    fi
   done < "$work/before"
   rm -rf "$work"
-  if ((code)); then echo "make smoke: FALHOU" >&2; else echo "  ok  containers de fora com os mesmos horários de início"; echo "make smoke: tudo certo em ${SECONDS}s"; fi
+  if ((code)); then echo "make smoke: FALHOU" >&2; else echo "  ok  containers de fora de pé há mais de uma hora: mesmos horários de início"; echo "make smoke: tudo certo em ${SECONDS}s"; fi
   exit "$code"
 }
 trap finish EXIT
@@ -104,7 +135,7 @@ step "Construir e subir"
 docker compose build -q
 docker compose up -d --wait --quiet-pull 2> "$work/up" || { cat "$work/up" >&2; fail "docker compose up"; }
 same "containers em execução" "$(printf '%s\n' $services | sort | xargs)" "$(docker compose ps --services | sort | xargs)"
-for s in core-migrate audit-migrate nats-setup; do same "$s terminou" "exited 0" "$(each $s '{{.State.Status}} {{.State.ExitCode}}')"; done
+for s in $once; do same "$s terminou" "exited 0" "$(each $s '{{.State.Status}} {{.State.ExitCode}}')"; done
 
 step "Endereços"
 app=http://127.0.0.1:$(port 18080) admin=http://127.0.0.1:$(port 18081) provider=http://127.0.0.1:$(port 18090)
@@ -160,13 +191,16 @@ for s in $services; do
   esac
   same "$s: usuário, capacidades, sem novos privilégios e redes que alcança" "$uid 0000000000000000 1 $want" "$(head -1 "$work/seen-$s")$reach"
 done
-for s in $services core-migrate audit-migrate nats-setup; do
-  same "$s: redes, limite de memória, segredos, só leitura" \
-    "$(field "$s" 1)|$(($(field "$s" 3) * 1048576))|$(field "$s" 4)|true [ALL] [no-new-privileges:true] $uid:$uid" \
+for s in $services $once; do
+  case " $once " in *" $s "*) restart=no ;; *) restart=unless-stopped ;; esac
+  case $s in *-migrate) grace=300 ;; *) grace=20 ;; esac
+  same "$s: redes, limites, só leitura, reinício e prazo para parar" \
+    "$(field "$s" 1)|$(($(field "$s" 3) * 1048576)) 256 json-file map[max-file:3 max-size:10m]|true [ALL] [no-new-privileges:true] $uid:$uid|$restart $grace" \
     "$(each "$s" '{{range $n, $v := .NetworkSettings.Networks}}{{println $n}}{{end}}' | grep . | sed "s/^${project}_//" | sort | xargs)|$(
-      each "$s" '{{.HostConfig.Memory}}')|$(
-      each "$s" '{{range .Mounts}}{{println .Destination}}{{end}}' | sed -n 's:^/run/secrets/::p' | LC_ALL=C sort | xargs)|$(
-      each "$s" '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} {{.Config.User}}')"
+      each "$s" '{{.HostConfig.Memory}} {{.HostConfig.PidsLimit}} {{.HostConfig.LogConfig.Type}} {{.HostConfig.LogConfig.Config}}|{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} {{.Config.User}}|{{.HostConfig.RestartPolicy.Name}} {{json .Config.StopTimeout}}')"
+  same "$s: nada montado além do previsto" "$(mounts "$s" | LC_ALL=C sort)" "$(
+    each "$s" '{{range .Mounts}}{{or .Name .Source}} {{.Destination}} {{.RW}}{{println}}{{end}}{{range $path, $o := .HostConfig.Tmpfs}}tmpfs {{$path}}{{println}}{{end}}' |
+      grep . | sed "s|^/host_mnt/|/|; s|^$PWD/||; s|^$(pwd -P)/||; s|^${project}_||" | LC_ALL=C sort)"
 done
 same "portas publicadas, só em 127.0.0.1" "$(printf '127.0.0.1:%s\n' "$(port 18080)" "$(port 18081)" "$(port 18090)" | sort | xargs)" \
   "$(for s in $services; do each "$s" '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostIp}}:{{.HostPort}}{{println}}{{end}}{{end}}'; done | grep . | sort | xargs)"
@@ -180,22 +214,29 @@ for s in core-api core-admin core-worker provider audit risk gate; do
   done
   if LC_ALL=C grep -aqF 'flowbank/cmd/gate' "$work/binary"; then carries="$carries gate"; fi
   if LC_ALL=C grep -aqF '<kill|pause|error>' "$work/binary"; then carries="$carries faultinject"; fi
-  shell=$(docker export "$(id $s)" | tar t | grep -cE '(^|/)(sh|bash|busybox)$' || true)
-  same "$s: só o próprio código, sem faultinject nem shell" " $own 0" "$carries $shell"
+  same "$s: só o próprio código, sem faultinject" " $own" "$carries"
 done
 patterns() {
-  local f
+  local f # as chaves binárias, como apareceriam em um texto
   for f in secrets/db_* secrets/nkey_*; do case $f in *.pub) ;; *) cat "$f"; echo ;; esac; done
-  for f in secrets/*.key; do sed -n 2p "$f"; done
-  for f in secrets/mfa_key secrets/browser_key_*; do base64 < "$f"; od -An -v -tx1 "$f" | tr -d ' \n'; echo; done
+  for f in secrets/*.key secrets/ca/ca.key; do sed -n 2p "$f"; done
+  for f in secrets/mfa_key secrets/browser_key_*; do base64 < "$f" | tr -d '='; od -An -v -tx1 "$f" | tr -d ' \n'; echo; done
 }
 count=$(patterns | grep -c .)
-((count >= 25)) || fail "só $count segredos para procurar"
-hide() { grep -cFf <(patterns | grep .) || true; }
+((count == 29)) || fail "$count segredos para procurar, e são 29"
+hide() { LC_ALL=C grep -acFf <(patterns | grep .) || true; }
 same "a busca por segredos encontra um que está lá" 1 "$(cat secrets/db_core_api | hide)"
 # shellcheck disable=SC2046
-same "nenhum dos $count segredos em docker inspect, nas camadas da imagem nem no log" 0 \
-  "$({ docker inspect $(docker compose ps -aq); for i in $(docker inspect -f '{{.Image}}' $(docker compose ps -aq) | sort -u); do docker history --no-trunc "$i"; done; docker compose logs; } | hide)"
+same "nenhum dos $count segredos em docker inspect nem nos comandos que fizeram as imagens" 0 \
+  "$({ docker inspect $(docker compose ps -aq); for i in $(docker inspect -f '{{.Image}}' $(docker compose ps -aq) | sort -u); do docker history --no-trunc "$i"; done; } | hide)"
+for s in $services $once; do
+  case $s in postgres-*) continue ;; esac # imagem oficial, fixada pelo resumo
+  docker export -o "$work/export" "$(id "$s")" # sem o conteúdo do que é montado
+  same "$s: só os arquivos previstos na imagem, sem shell, e nenhum segredo neles" "$(files "$s" | LC_ALL=C sort | xargs) 0" "$(
+    tar tf "$work/export" | grep -vE '/$|^(\.dockerenv|dev/console|etc/(hostname|hosts|mtab|resolv\.conf))$' |
+      sed -E 's:^(web/assets/.*)-[A-Za-z0-9_-]{8}\.(js|css|svg)$:\1.\2:' | LC_ALL=C sort | xargs) $(hide < "$work/export")"
+done
+clean_log() { same "nenhum dos $count segredos no log $1" 0 "$(docker compose logs 2>&1 | hide)"; }
 
 memory() {
   local s used total=0
@@ -228,16 +269,32 @@ until_is "os dois eventos saíram para o NATS" "2 0" 30 waiting
 step "Conjuntos de conexões"
 # Com a tabela de sessões travada, cada pedido segura uma conexão até o prazo, e o conjunto enche. O ping é do /readyz, que tem uma
 # conexão só dele.
-core_sql "BEGIN; LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(3); COMMIT" >/dev/null & lock=$!
-sleep 0.7
-for i in $(seq 25); do
-  status -b "flowbank_app=$(printf '%043d' "$i")" "$app/v1/me" > "$work/r$i" &
+core_sql "BEGIN; LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(60)" >/dev/null 2>&1 & lock=$!
+holder="FROM pg_locks WHERE relation = 'sessions'::regclass AND mode = 'AccessExclusiveLock' AND granted"
+locked() { core_sql "SELECT count(*) $holder"; }
+until_is "a tabela de sessões está travada" 1 20 locked
+for i in $(seq 40); do
+  status -b "flowbank_app=$(printf '%043d' "$i")" "$app/v1/me" >/dev/null &
   status -b "flowbank_admin=$(printf '%043d' "$i")" "$admin/v1/me" >/dev/null &
 done
 pools() { core_sql "SELECT string_agg(usename || ' ' || n, ', ' ORDER BY usename) FROM (SELECT usename, count(*) n FROM pg_stat_activity WHERE usename IN ('core_api', 'core_admin') AND query <> '-- ping' GROUP BY 1) p"; }
-until_is "20 no core-api e 10 no core-admin, e não mais" "core_admin 10, core_api 20" 2 pools
-wait "$lock"
+until_is "20 no core-api e 10 no core-admin, e não mais" "core_admin 10, core_api 20" 5 pools
+core_sql "SELECT pg_terminate_backend(pid) $holder" >/dev/null
+wait "$lock" || true
 until_is "o core volta depois do aperto" "200 200 200 200" 15 ready
+
+step "Conexões que pedem muito e não leem"
+docker run -d --rm --name "$project-hoarder" --network "${project}_publish" --user "$uid:$uid" --cap-drop ALL "$probe_image" perl -MIO::Socket::INET -e '
+  for my $port (18080, 18081, 18090) { for (1 .. 200) {
+    my $s = IO::Socket::INET->new(PeerAddr => "gate.publish", PeerPort => $port, Timeout => 3) or next;
+    print $s "GET $ARGV[0] HTTP/1.1\r\nHost: x\r\n\r\n" x 20; push @open, $s } }
+  $| = 1; print scalar(@open), "\n"; sleep 60' "$(curl -s "$app/" | grep -o '/assets/[^"]*\.js')" >/dev/null
+opened() { docker logs "$project-hoarder"; }
+until_is "600 conexões abertas" 600 20 opened
+sleep 2 # sem o limite, o gate morria no primeiro segundo
+same "o gate não passou da memória nem reiniciou" "0 true" "$(each gate '{{.RestartCount}} {{.State.Running}}')"
+docker rm -f "$project-hoarder" >/dev/null
+until_is "tudo atende depois" "200 200 200 200" 20 ready
 
 step "Conexões esgotadas, como em operacao.md"
 docker run -d --rm --name "$project-intruder" --network "${project}_core-db" --user "$uid:$uid" --cap-drop ALL "$probe_image" bash -c '
@@ -269,8 +326,10 @@ done
 
 step "Parar, apagar os containers e subir de novo"
 docker compose stop 2>/dev/null
+clean_log "depois do uso"
 for s in $services; do same "$s terminou sozinho" "0 false" "$(each "$s" '{{.State.ExitCode}} {{.State.OOMKilled}}')"; done
 docker compose down 2>/dev/null
 docker compose up -d --wait 2> "$work/up" || { cat "$work/up" >&2; fail "o segundo docker compose up"; }
 until_is "o core atende de novo" "200 200 200 200" 15 ready
 same "os administradores continuam lá" 2 "$(admins)"
+clean_log "da segunda subida"
