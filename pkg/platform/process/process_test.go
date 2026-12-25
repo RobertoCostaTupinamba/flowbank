@@ -103,11 +103,19 @@ func TestProviderPage(t *testing.T) {
 		"http://x/": false, "http://x/pay": false, "http://x?": false, "http://x?a=1": false, "http://x#a": false, "http://x#": false,
 		"http://user@x": false, "javascript:alert(1)": false, "ftp://x": false, "//x": false, "x:80": false, "x": false,
 		"http://": false, "http://:80": false, "http://x:": false, "http://x:0": false, "http://x:65536": false, "http://x:http": false, " http://x": false,
+		"http://a]b:9000": false, "http://a[b": false, "http://[127.0.0.1]": false, "http://[x]:80": false, "http://::1": false,
 	} {
 		t.Setenv("PROVIDER_PAGE_URL", value)
 		got, err := ProviderPage()
 		if ok && (err != nil || got != value) || !ok && (err == nil || got != "" || !strings.Contains(err.Error(), "PROVIDER_PAGE_URL")) {
 			t.Errorf("%q gives %q, %v; accepted: %v", value, got, err, ok)
+		}
+	}
+	// Um link de pagamento copiado inteiro leva o token, e o erro vai para o log.
+	for _, value := range []string{"http://x/pay/hunter2", "http://x?token=hunter2", "http://ana:hunter2@x", "http://x/%zz/hunter2"} {
+		t.Setenv("PROVIDER_PAGE_URL", value)
+		if _, err := ProviderPage(); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%q: got %v; want an error without the value", value, err)
 		}
 	}
 	t.Setenv("PROVIDER_PAGE_URL", "")
