@@ -273,6 +273,8 @@ func (c *contract) crossedTransfers(t *testing.T) {
 	a, b := c.wallet(t, ana, 10_000), c.wallet(t, bia, 10_000)
 	c.mustTransfer(t, params(ana, a, b, 1)) // pula aqui, e não nas goroutines, se faltar implementar
 	before := c.deadlocks(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute) // só para não ficar preso: sem ele, valeria o do go test
+	defer cancel()
 
 	var senders sync.WaitGroup
 	for range crossedConns {
@@ -282,14 +284,14 @@ func (c *contract) crossedTransfers(t *testing.T) {
 				if i%2 == 1 {
 					p = params(bia, b, a, 2)
 				}
-				if err := pgx.BeginFunc(t.Context(), c.pools[api], func(tx pgx.Tx) error {
-					if _, err := tx.Exec(t.Context(), "SET LOCAL statement_timeout = 0; SET LOCAL idle_in_transaction_session_timeout = 0"); err != nil {
+				if err := pgx.BeginFunc(ctx, c.pools[api], func(tx pgx.Tx) error {
+					if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = 0; SET LOCAL idle_in_transaction_session_timeout = 0"); err != nil {
 						return err
 					}
-					if _, err := c.Lock(t.Context(), tx, p.SourceID, p.DestinationID); err != nil {
+					if _, err := c.Lock(ctx, tx, p.SourceID, p.DestinationID); err != nil {
 						return err
 					}
-					_, err := c.Transfer(t.Context(), tx, p)
+					_, err := c.Transfer(ctx, tx, p)
 					return err
 				}); err != nil {
 					t.Errorf("transfer: %v", err)
