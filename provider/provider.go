@@ -40,6 +40,9 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if _, err := process.WebhookDestination(); err != nil { // conferido já; quem o usa ainda não existe
+		return err
+	}
 	tlsConfig, err := tlsconf.Server("provider", api.Worker, api.Audit)
 	if err != nil {
 		return err

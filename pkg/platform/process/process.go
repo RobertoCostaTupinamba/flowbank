@@ -98,3 +98,16 @@ func validPort(port string, lowest uint64) bool {
 	n, err := strconv.ParseUint(port, 10, 16)
 	return err == nil && n >= lowest
 }
+
+// WebhookDestination lê o destino que entra na assinatura dos webhooks, o mesmo no provider e no core-worker. O ponto
+// separa os campos assinados, e por isso não pode aparecer nele.
+func WebhookDestination() (string, error) {
+	value, set := os.LookupEnv("WEBHOOK_DESTINATION")
+	if !set {
+		return "flowbank-local", nil
+	}
+	if value == "" || strings.Contains(value, ".") {
+		return "", fmt.Errorf("WEBHOOK_DESTINATION=%q: use um nome sem ponto, igual no provider e no core-worker", value)
+	}
+	return value, nil
+}

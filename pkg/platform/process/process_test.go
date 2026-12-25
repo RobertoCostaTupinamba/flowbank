@@ -3,6 +3,7 @@ package process
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -42,6 +43,23 @@ func TestAddresses(t *testing.T) {
 				t.Errorf("got %q, %v; want an error with the variable and its value", got, err)
 			}
 		})
+	}
+}
+
+func TestWebhookDestination(t *testing.T) {
+	t.Setenv("WEBHOOK_DESTINATION", "") // devolve o valor original no fim
+	for value, ok := range map[string]bool{"flowbank-test": true, "": false, "flowbank.local": false} {
+		t.Setenv("WEBHOOK_DESTINATION", value)
+		got, err := WebhookDestination()
+		if ok && (err != nil || got != value) || !ok && (err == nil || !strings.Contains(err.Error(), "WEBHOOK_DESTINATION")) {
+			t.Errorf("%q gives %q, %v", value, got, err)
+		}
+	}
+	if err := os.Unsetenv("WEBHOOK_DESTINATION"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := WebhookDestination(); err != nil || got != "flowbank-local" {
+		t.Errorf("without the variable: %q, %v; want the default", got, err)
 	}
 }
 

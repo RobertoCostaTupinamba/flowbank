@@ -460,6 +460,8 @@ func TestProcesses(t *testing.T) {
 		for _, tc := range []struct{ command, setting string }{
 			{"core api", "HTTP_ADDR=18080"}, {"core api", "CORE_DB_HOST=a:b"}, {"core api", "WEB_DIR=/does/not/exist"},
 			{"core admin", "HTTP_ADDR=:x"}, {"core admin", "WEB_DIR=" + t.TempDir()}, // sem index.html
+			{"core worker", "WEBHOOK_DESTINATION="}, {"core worker", "WEBHOOK_DESTINATION=a.b"},
+			{"provider serve", "WEBHOOK_DESTINATION="}, {"provider serve", "WEBHOOK_DESTINATION=a.b"},
 			{"core worker", "INTERNAL_ADDR=:x"}, {"core worker", "NATS_URL=http://nats"}, {"core worker", "CORE_DB_HOST=/x"},
 			{"core migrate", "CORE_DB_HOST=/x"}, {"nats-setup", "NATS_URL=tls://"},
 			{"provider serve", "HTTP_ADDR=x"}, {"provider serve", "INTERNAL_ADDR=x"}, {"provider serve", "DATA_FILE=/does/not/exist/x.db"},

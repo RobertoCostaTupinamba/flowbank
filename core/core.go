@@ -153,6 +153,9 @@ func work(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if _, err := process.WebhookDestination(); err != nil { // conferido já; quem o usa ainda não existe
+		return err
+	}
 	tlsConfig, err := tlsconf.Server("core-worker")
 	if err != nil {
 		return err
