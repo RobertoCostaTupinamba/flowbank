@@ -1,10 +1,10 @@
 import { focusRing, ProblemAlert } from '@flowbank/shared/components'
-import { setSessionUser } from '@flowbank/shared/session'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../../api'
 import { codeOf } from './problems'
+import { rememberUser } from './rememberUser'
 
 const unauthenticated = (error: unknown) => {
   if (codeOf(error) !== 'unauthenticated') throw error
@@ -31,7 +31,7 @@ export function LogoutButton() {
       setBusy(false)
       return
     }
-    setSessionUser(null)
+    rememberUser(null)
     await navigate('/entrar')
     queryClient.clear()
   }
@@ -47,7 +47,7 @@ export function LogoutButton() {
         Sair
       </button>
       {problem !== null && (
-        <div className="order-last w-full">
+        <div className="fixed inset-x-4 top-20 z-10 mx-auto max-w-md">
           <ProblemAlert problem={problem} />
         </div>
       )}

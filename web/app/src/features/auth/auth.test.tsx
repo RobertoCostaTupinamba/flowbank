@@ -189,3 +189,15 @@ describe('sair', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Visão geral')
   })
 })
+
+it('localStorage que recusa não derruba o início nem prende na saída', async () => {
+  const refuse = () => {
+    throw new DOMException('cheio', 'QuotaExceededError')
+  }
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse)
+  vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(refuse)
+  const { user } = open('/')
+  await h1('Visão geral')
+  await user.click(screen.getByRole('button', { name: 'Sair' }))
+  await h1('Entrar')
+})

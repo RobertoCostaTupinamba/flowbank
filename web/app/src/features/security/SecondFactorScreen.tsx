@@ -33,7 +33,8 @@ export function SecondFactorScreen() {
   const confirm = useMutation({
     mutationFn: async () => (await api.POST('/me/second-factor/confirm', { body: { code } })).data!,
     gcTime: 0,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['me'] }),
+    // Sem esperar o GET /me: os códigos aparecem assim que chegam.
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['me'] }),
     onSettled: () => setCode(''),
   })
 

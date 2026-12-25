@@ -1,10 +1,10 @@
 import { Button, ProblemAlert, Skeleton } from '@flowbank/shared/components'
-import { setSessionUser } from '@flowbank/shared/session'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate } from 'react-router'
 import { meQuery } from '../../queries'
 import { codeOf } from './problems'
+import { rememberUser } from './rememberUser'
 
 // Envolve todas as rotas com sessão: confere quem é (e de novo ao voltar o foco) e leva ao login em 401.
 export function SessionGate({ children }: { children: ReactNode }) {
@@ -37,7 +37,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return
     }
     shownUser.current = userId
-    setSessionUser(userId)
+    rememberUser(userId)
   }, [userId, queryClient])
 
   if (expired || codeOf(me.error) === 'unauthenticated') return <Navigate to="/entrar" replace />
