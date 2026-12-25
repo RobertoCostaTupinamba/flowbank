@@ -213,6 +213,41 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li>Sair vale na hora. A pessoa pode encerrar as outras sessões.</li>
 <li>Entrar e sair, falhas e trocas de credencial geram evento para a auditoria.</li>
 </ul>
+<h3 id="login-que-cruza-com-uma-troca-de-credencial">Login que cruza com uma troca de credencial</h3>
+<p>Conferir a senha demora e acontece fora de transação. Nesse intervalo, a senha pode ser trocada, as sessões encerradas ou o administrador removido. Sem as regras abaixo, um login começado com a senha antiga terminaria com uma sessão válida, que a troca já não alcançaria.</p>
+<ol>
+<li><strong>Ler junto.</strong> O hash da senha e o <code>browser_epoch</code> vêm da mesma consulta. No <code>core-admin</code>: <code>SELECT c.id, c.password_hash, u.browser_epoch FROM admin_credentials($1) c JOIN users u ON u.id = c.id</code>.</li>
+<li><strong>Gravar só se nada mudou.</strong> A sessão nasce de um <code>INSERT INTO sessions ... SELECT ... FROM users WHERE id = $1 AND browser_epoch = $2 AND disabled_at IS NULL FOR SHARE</code>. Zero linhas: o login é recusado. <code>disabled_at</code> é necessário porque remover um administrador não soma ao contador.</li>
+<li><strong>Usar o mesmo valor</strong> no cookie de <a href="#navegador-conhecido">navegador conhecido</a>. Reler o contador depois daria um cookie válido a quem entrou com a senha antiga.</li>
+<li><strong>Quem já tem sessão</strong> passa pela mesma dúvida: ela pode ter sido encerrada depois de o pedido chegar. Ao enviar o código do login, confirmar a identidade, trocar a senha, encerrar as outras sessões e ligar, trocar ou desligar o segundo fator, a transação trava <code>users</code> e depois procura a linha da própria sessão. Se ela sumiu, desfaz tudo: nenhum código é gasto e nada muda. O contador que vai no cookie é o lido sob essa trava.</li>
+</ol>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Onde a pessoa estava</th>
+<th>Resposta</th>
+<th>Por quê</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Entrando com e-mail e senha</td>
+<td>401 <code>invalid_credentials</code>, igual a senha errada; a tentativa continua contada e gera <code>login_failed</code></td>
+<td>Uma resposta própria diria a quem tem a senha antiga que ela estava certa. Quem só teve as sessões encerradas tenta de novo e entra</td>
+</tr>
+<tr>
+<td>Enviando o código, ou já dentro</td>
+<td>401 <code>unauthenticated</code>; a tentativa de código é descontada</td>
+<td>A sessão não existe mais. A tela volta para o login</td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>Ordem das travas.</strong> Toda transação que mexe em credencial trava nesta ordem: <code>users</code>, <code>sessions</code>, <code>recovery_codes</code>, <code>second_factors</code>. Todas começam por <code>users</code>:</p>
+<ul>
+<li>Quem vai mudar <code>users</code> começa pelo <code>UPDATE</code>. Quem só precisa que ela não mude usa <code>FOR SHARE</code>. Nunca <code>FOR SHARE</code> e depois <code>UPDATE</code>: duas assim travam uma à outra.</li>
+<li>Sair, renovar o prazo da sessão e limpar as vencidas tocam só <code>sessions</code> e não pegam outra trava depois.</li>
+<li>Os contadores de tentativas ficam em transação própria, fora desta.</li>
+<li><code>remove_admin</code> apaga <code>second_factors</code> antes de <code>recovery_codes</code>. Não há risco, porque já segura <code>users</code> com exclusividade.</li>
+</ul>
 <h2 id="limite-de-tentativas">Limite de tentativas</h2>
 <div class="table"><table>
 <thead>
@@ -256,7 +291,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </div>
 <ul>
 <li>Os contadores ficam no <strong>banco</strong>, comuns a todas as réplicas, e sobrevivem a uma reinicialização.</li>
-<li>A tentativa é contada <strong>antes</strong> de conferir a senha e descontada se der certo. Contada depois, 50 palpites simultâneos passariam todos. Conferido: com limite 5, só 5 chegam a ser verificados.</li>
+<li>A tentativa é contada <strong>antes</strong> de conferir a senha e <a href="#como-uma-tentativa-é-contada">descontada</a> se der certo. Contada depois, 50 palpites simultâneos passariam todos. Conferido: com limite 5, só 5 chegam a ser verificados.</li>
 <li><strong>Conta só quem já tem uma das 4 vagas de cálculo da senha.</strong> Contando quem ainda está na fila, 100 pessoas com a senha certa, entrando juntas de navegadores novos, geravam 59 recusas falsas; assim, nenhuma.</li>
 <li><strong>Os dois contadores de login somam na mesma transação</strong>, sempre o de IP + e-mail primeiro. Se um deles passar do limite, nada é somado e a senha não é conferida: uma tentativa recusada não prejudica outra pessoa.</li>
 <li>Atingido o limite, até a senha certa recebe 429, com <code>Retry-After</code>. Se passasse, quem adivinha saberia que acertou.</li>
@@ -264,6 +299,13 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li><strong>O que ainda passa:</strong> uma senha comum pode ser tentada em 30 contas por minuto a partir de cada endereço. Sem o contador por IP, seriam cerca de 200 por segundo.</li>
 <li>Não há bloqueio permanente de conta, para que um atacante não tranque a vítima de vez.</li>
 </ul>
+<h3 id="como-uma-tentativa-é-contada">Como uma tentativa é contada</h3>
+<ol>
+<li><strong>Antes da fila:</strong> uma leitura, sem somar, dos mesmos contadores. Quem já está no limite, em uma janela que ainda não venceu, recebe 429 na hora e não ocupa a fila. É só um atalho: passar por ele não garante nada.</li>
+<li><strong>Com a vaga:</strong> a tentativa é somada. É esta contagem que decide, porque muitos podem ter passado juntos pela leitura. Ela devolve o <code>window_started_at</code> de cada contador.</li>
+<li><strong>Se der certo:</strong> desconta 1 de cada contador somado, só <code>WHERE window_started_at</code> for o mesmo que a contagem devolveu. Se a janela virou enquanto a senha era conferida, não há o que descontar: tirar da janela nova daria palpites a mais.</li>
+</ol>
+<p>O desconto do segundo fator segue a mesma regra. Nenhuma conexão com o banco fica presa durante a fila ou o cálculo da senha.</p>
 <h3 id="navegador-conhecido">Navegador conhecido</h3>
 <p>Um cookie que diz &quot;esta conta já entrou neste navegador&quot;. Serve <strong>só</strong> para não contar no limite de login por IP. Não abre sessão, não dispensa a senha nem o segundo fator, e o limite por IP + e-mail continua valendo.</p>
 <div class="table"><table>
@@ -298,8 +340,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Sempre que uma sessão fica completa: depois da senha e, para quem tem segundo fator, também do código. No cadastro, idem. Cada login renova os 30 dias</td>
 </tr>
 <tr>
+<td>Como se confere</td>
+<td>Separa em exatamente cinco partes, refaz os bytes assinados com o texto recebido, sem converter nada, e compara com <code>hmac.Equal</code>. Só depois disso interpreta id, contador e emissão</td>
+</tr>
+<tr>
 <td>Quando é aceito</td>
-<td>A assinatura confere, o id é o da conta do e-mail digitado, o contador é o atual e a emissão tem menos de 30 dias. Fora disso, o login segue como se não houvesse cookie, sem erro diferente</td>
+<td>A assinatura confere, o id é o da conta do e-mail digitado, o contador é o atual e a emissão não está no futuro e tem menos de 30 dias. Fora disso, o login segue como se não houvesse cookie, sem erro diferente</td>
 </tr>
 <tr>
 <td>Quando deixa de valer</td>

@@ -130,6 +130,18 @@ O [navegador conhecido](seguranca.md#navegador-conhecido) e os dois contadores, 
 | 100 pessoas com a senha certa entrando juntas, de navegadores novos | 100 entram. Contando quem ainda está na fila do cálculo, 59 seriam recusadas |
 | Administrador | O mesmo comportamento, com chave e contadores próprios |
 
+## Login que cruza com uma troca de credencial
+
+As [regras de gravação da sessão](seguranca.md#login-que-cruza-com-uma-troca-de-credencial), só em SQL, com `core_api` e `core_admin`. O esquema não mudou.
+
+| Cenário | Sem a regra | Com a regra |
+|---|---|---|
+| Contador que mudou depois de lido | Sessão gravada | Nenhuma sessão gravada |
+| Sessão gravada logo antes da troca | Não se aplica | A troca espera e a apaga |
+| Administrador removido entre a leitura da senha e a gravação | Sessão incompleta gravada, porque a remoção não soma ao contador | Nenhuma, com `disabled_at IS NULL`, também quando a remoção ainda não terminou |
+| Duas sessões encerram as outras ao mesmo tempo | As duas são aceitas e nenhuma sobra | Uma é aceita e fica; a outra, já encerrada, é recusada |
+| Duas transações que somam ao contador | Com `FOR SHARE` antes do `UPDATE`: deadlock | Com o `UPDATE` primeiro: nenhum |
+
 ## Os testes falham quando a regra é quebrada?
 
 Quebrei o algoritmo de propósito.
@@ -189,6 +201,7 @@ Quebrei o algoritmo de propósito.
 - **Nada em Go** além do código gerado. As regras do `risk` são só texto; o arquivo de esquema executa.
 - TLS, TLS mútuo e a troca de cada segredo. O NATS foi testado com NKey, sem TLS.
 - O login no Go e no navegador: a fila de cálculo da senha, a leitura do cookie e o encerramento de sessões junto com a troca do contador foram provados em roteiro, com um atraso no lugar do Argon2id.
+- A leitura antes da fila, o desconto só na mesma janela e a ordem completa das travas de credencial. São regras para o Go, com testes pedidos em [B1](etapas.md#etapa-1-conta-e-dinheiro).
 - O teto de 24 horas depois de ligar o segundo fator, a ordem das recusas e as três tentativas são do código, não do banco. Foram provados só no roteiro; os testes de cada [etapa](etapas.md) devem repeti-los no Go.
 - `make verify` com os seus códigos de saída, a separação do pacote do avaliador e o ensaio de restaurar a versão de referência. Só existem quando houver código.
 - O processo do provedor, inclusive a consulta quando o webhook não chega.

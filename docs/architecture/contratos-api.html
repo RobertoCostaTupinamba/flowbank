@@ -207,12 +207,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <tr>
 <td>401</td>
 <td><code>unauthenticated</code></td>
-<td>Sem sessão, vencida, encerrada ou ainda sem o segundo fator</td>
+<td>Sem sessão, vencida, ainda sem o segundo fator, ou encerrada, mesmo que <a href="seguranca.html#login-que-cruza-com-uma-troca-de-credencial">enquanto o pedido era atendido</a></td>
 </tr>
 <tr>
 <td>401</td>
 <td><code>invalid_credentials</code></td>
-<td>E-mail ou senha errados, sem dizer qual</td>
+<td>E-mail ou senha errados, sem dizer qual. Também quando a senha é trocada, as sessões são encerradas ou o administrador é removido <a href="seguranca.html#login-que-cruza-com-uma-troca-de-credencial">durante o login</a></td>
 </tr>
 <tr>
 <td>401</td>
