@@ -136,7 +136,9 @@ func (w *world) validation(t *testing.T) {
 	ana, bia := w.customer(t, never), w.customer(t, never)
 	from, to := w.wallet(t, ana, 1000), w.wallet(t, bia, 0)
 	key := uuid.New()
-	amount := func(raw string) string { return strings.Replace(order(from, to, 77, ""), "77", raw, 1) }
+	amount := func(raw string) string {
+		return strings.Replace(order(from, to, 1, ""), `"amount_cents":1`, `"amount_cents":`+raw, 1)
+	}
 	for _, tc := range []struct {
 		body   string
 		fields []string
@@ -346,18 +348,4 @@ func (w *world) limitLowered(t *testing.T) {
 		}
 		w.wantRecorded(t, key, 1)
 	}
-}
-
-// tally conta as respostas por situação e código.
-func tally(results []response) map[string]int {
-	count := map[string]int{}
-	for _, r := range results {
-		name := fmt.Sprint(r.status)
-		if _, rest, found := bytes.Cut(r.body, []byte(`"code":"`)); found {
-			code, _, _ := bytes.Cut(rest, []byte(`"`))
-			name += " " + string(code)
-		}
-		count[name]++
-	}
-	return count
 }

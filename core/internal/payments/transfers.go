@@ -98,9 +98,10 @@ func transferParams(ctx context.Context, s session.Session, req appapi.CreateTra
 	if in.SourceWalletId == uuid.Nil {
 		refuse("source_wallet_id", "Escolha a carteira de origem.")
 	}
-	if in.DestinationWalletId == uuid.Nil {
+	switch in.DestinationWalletId {
+	case uuid.Nil:
 		refuse("destination_wallet_id", "Informe a carteira de destino.")
-	} else if in.DestinationWalletId == in.SourceWalletId {
+	case in.SourceWalletId:
 		refuse("destination_wallet_id", "Escolha uma carteira diferente da de origem.")
 	}
 	if in.AmountCents < 1 || in.AmountCents > maxAmount {
