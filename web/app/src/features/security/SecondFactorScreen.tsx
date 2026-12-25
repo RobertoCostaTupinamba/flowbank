@@ -105,7 +105,7 @@ export function SecondFactorScreen() {
           )}
           <p>Aponte o aplicativo autenticador para o desenho ou digite a chave.</p>
           <QrCode value={start.data.otpauth_uri} label="QR code do segundo fator" />
-          <p className="break-all text-center font-mono text-lg">{start.data.secret.match(/.{1,4}/g)?.join(' ')}</p>
+          <p className="text-center font-mono text-lg">{start.data.secret.match(/.{1,4}/g)?.join(' ')}</p>
           <p className="text-sm text-muted">Vale até {formatDateTime(start.data.expires_at)}.</p>
           {codeOf(confirm.error) === 'invalid_code' && (
             <Card className="flex flex-col items-start gap-2">

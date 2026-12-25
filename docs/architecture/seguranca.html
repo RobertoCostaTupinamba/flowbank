@@ -55,6 +55,15 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tbody></table>
 </div>
 <p>A mesma pessoa pode ter uma conta de cada tipo, com e-mails diferentes, e o sistema não tem como saber. É um limite aceito.</p>
+<h3 id="sessão-parada">Sessão parada</h3>
+<p>O servidor conta os 30 minutos do cliente a partir do último pedido, e a consulta automática da tela também é um pedido. Por isso ela <a href="contratos-api.html">para</a> depois de 5 minutos sem interação:</p>
+<ul>
+<li><strong>A tela não fica com o saldo à vista.</strong> Passados 31 minutos do último pedido de qualquer aba, ela confere a sessão, já vencida, e vai para &quot;Entrar&quot;. Conferir antes renovaria o prazo. Com uma aba só, isso dá cerca de 36 minutos depois da última interação. As abas sabem umas das outras pela hora desse pedido, que fica em <code>localStorage</code>.</li>
+<li><strong>Voltar o foco conta como interação</strong>, porque é a pessoa que volta, e a tela só reaparece depois de conferir a sessão. <strong>Voltar a rede não conta</strong>, porque acontece sem ninguém.</li>
+<li><strong>Ao voltar de uma suspensão com a sessão vencida</strong>, a tela esconde o conteúdo em até 1 segundo, ou no primeiro toque, antes de perguntar ao servidor.</li>
+<li><strong>Um pedido de dinheiro em curso</strong> segue a <a href="regras-financeiras.html#regra-para-o-frontend">regra para o frontend</a> até o fim, e a pendência continua guardada para a próxima entrada.</li>
+</ul>
+<p>Isso protege quem esqueceu a tela aberta. Contra quem controla o navegador, o que vale é o prazo total de 12 horas.</p>
 <h2 id="administradores">Administradores</h2>
 <p><strong>Como nasce o primeiro.</strong> <code>docker compose run --rm core-migrate admin create</code> pede e-mail, nome e senha no terminal, mostra o QR code do segundo fator e os códigos de recuperação e só grava depois de um código correto. Vale para o primeiro e para todos os outros. <strong>Não existe caminho pela web</strong> para criar ou promover administrador: nenhum papel da aplicação tem essa permissão no banco. Não há conta nem senha padrão. São necessários <strong>pelo menos dois</strong> para o sistema funcionar por completo.</p>
 <div class="table"><table>

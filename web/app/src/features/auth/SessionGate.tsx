@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { meQuery } from '../../queries'
+import { isResuming, watchIdle } from './idle'
 import { codeOf } from './problems'
 import { rememberedUser, rememberUser } from './rememberUser'
 import { currentUser, onSignal } from './session'
@@ -86,9 +87,19 @@ export function SessionGate({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       focusManager.subscribe((isFocused) => {
-        if (isFocused && personRef.current) void verify(true)
+        if (isFocused && personRef.current && !isResuming()) void verify(true)
       }),
     [verify],
+  )
+
+  useEffect(
+    () =>
+      watchIdle({
+        // A consulta que espera a rede sairia sozinha quando ela voltasse.
+        onIdle: () => void queryClient.cancelQueries({ fetchStatus: 'paused' }),
+        onExpired: () => void verify(),
+      }),
+    [verify, queryClient],
   )
 
   useEffect(
