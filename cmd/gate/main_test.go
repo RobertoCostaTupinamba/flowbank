@@ -6,7 +6,10 @@ import (
 	"crypto/rand"
 	"io"
 	"net"
+	"net/netip"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -244,4 +247,57 @@ func TestInvalidRoutes(t *testing.T) {
 	if err := run(ctx, []string{busy + "=core-api:18080"}, 1, 0); err == nil || !strings.Contains(err.Error(), "in use") {
 		t.Errorf("endereço em uso: %v", err)
 	}
+}
+
+// Com as três portas cheias, os buffers ficam em 16 dos 64 MB do container: o kernel e o programa gastam quase o
+// dobro disso em volta deles. O Linux dobra os de socket.
+func TestBuffersFitTheMemoryLimit(t *testing.T) {
+	if all := 3 * perRoute * (4*2*buffer + 2*buffer); all > 16<<20 {
+		t.Errorf("%d MB em buffers", all>>20)
+	}
+
+	to, conns := behind(t)
+	g := start(t, to, 1, wait)
+	client := g.dial(t)
+	server := next(t, conns)
+	send(t, client, "x")
+	wantRead(t, server, "x")
+
+	options, most := []int{syscall.SO_RCVBUF, syscall.SO_SNDBUF}, 2*buffer
+	if runtime.GOOS != "linux" { // o macOS aumenta sozinho o de recepção e arredonda o de envio, que sem o limite passa de 128 KB
+		options, most = options[1:], 64<<10
+	}
+	sockets := 0
+	for fd := range 1024 { // os do gate são deste processo: um fala com o cliente, o outro com o destino
+		local, _ := syscall.Getsockname(fd)
+		peer, _ := syscall.Getpeername(fd)
+		if port(peer) == 0 || (port(local) != addrPort(t, g.address) && port(peer) != addrPort(t, to)) {
+			continue
+		}
+		sockets++
+		for _, option := range options {
+			if size, err := syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, option); err != nil || size > most {
+				t.Errorf("socket de %d para %d, opção %d: %d bytes, %v; o máximo é %d", port(local), port(peer), option, size, err, most)
+			}
+		}
+	}
+	if sockets != 2 {
+		t.Fatalf("%d sockets do gate, esperados 2", sockets)
+	}
+}
+
+func port(address syscall.Sockaddr) int {
+	if v4, ok := address.(*syscall.SockaddrInet4); ok {
+		return v4.Port
+	}
+	return 0
+}
+
+func addrPort(t *testing.T, address string) int {
+	t.Helper()
+	parsed, err := netip.ParseAddrPort(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return int(parsed.Port())
 }
