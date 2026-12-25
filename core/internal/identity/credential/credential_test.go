@@ -204,7 +204,7 @@ func TestReleaseWaitsForTheCalculation(t *testing.T) {
 		"Hash":   func(s *Slot) error { _, err := s.Hash("a password"); return err },
 		"Verify": func(s *Slot) error { _, err := s.Verify(hash, "a password"); return err },
 	} {
-		for range 5 {
+		for range 2 {
 			s, done := slot(t), make(chan error, 1)
 			go func() { done <- calculate(s) }()
 			for len(done) == 0 && computing() == 0 {

@@ -341,10 +341,11 @@ func TestDB(t *testing.T) {
 			var committing atomic.Bool
 			c := config
 			c.Host = relay(t, server.Addr(), 0, func() (deliver bool) {
-				if committing.Load() && tc.cancel {
+				lose := committing.CompareAndSwap(true, false) // só esta: uma nova tentativa teria caminho livre
+				if lose && tc.cancel {
 					cancel()
 				}
-				return !committing.Load()
+				return !lose
 			})
 			p, before, calls := open(t, c), marks(t), 0
 			err := InTx(ctx, p, func(tx pgx.Tx) error {
