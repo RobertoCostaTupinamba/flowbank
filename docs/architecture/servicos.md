@@ -53,9 +53,9 @@ Um **serviço** tem dados próprios e pode ser publicado sozinho. Um **processo*
 
 ### Quem pode travar uma página
 
-O `gate` atende 64 conexões por porta, com memória limitada em cada uma, para que ninguém o derrube por falta de memória. A próxima espera vaga. Quem para de ler é solto em 15 s, quem não envia nada, em 20 s, e uma conexão ociosa depois de um pedido, em pouco mais de 1 minuto.
+O `gate` atende 64 conexões por porta, com memória limitada em cada uma, para dificultar que o derrubem por falta de memória. A próxima espera vaga. Quem para de ler é solto em 15 s, quem não envia nada, em cerca de 20 s, e uma conexão ociosa depois de um pedido, em cerca de 75 s. O [medido](evidencias.md#saída-de-rede) está nas evidências.
 
-**Risco aceito:** quem abre conexões sem parar ocupa as 64 e trava aquela página para os outros, enquanto quiser. As outras duas portas continuam, nada é lido nem alterado, e as operações em andamento terminam ou se desfazem inteiras. Só alcança a porta quem já está neste computador. Um limite por pessoa não resolveria: [atrás do Docker todos podem ter o mesmo endereço](seguranca.md#limite-de-tentativas). **Fora do uso local, isso deixa de ser aceitável**, e a entrada precisaria de um intermediário com limite por origem.
+**Risco aceito:** quem abre conexões sem parar ocupa as 64 e trava aquela página para os outros, ou deixa cada pedido levando uns 15 s, enquanto quiser. As outras duas portas continuam, nada é lido nem alterado, e as operações em andamento terminam ou se desfazem inteiras. Só alcança a porta quem já está neste computador. Um limite por pessoa não resolveria: [atrás do Docker todos podem ter o mesmo endereço](seguranca.md#limite-de-tentativas). **Fora do uso local, isso deixa de ser aceitável**, e a entrada precisaria de um intermediário com limite por origem.
 
 ## O que cada um alcança se for invadido
 

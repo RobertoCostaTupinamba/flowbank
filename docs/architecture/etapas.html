@@ -368,6 +368,58 @@ func Cut[T any](rows []T, size int, id func(T) uuid.UUID) (items []T, next *stri
 </tbody></table>
 </div>
 <p>Os testes podem ser escritos desde a etapa 1, a partir dos contratos. Para as regras 3, 5, 10 e 11, o QA <strong>quebra a regra de propósito</strong> e confirma que o teste falha.</p>
+<h3 id="carga-e-ataque-em-máquina-separada">Carga e ataque em máquina separada</h3>
+<p>Em 25/12/2026, uma carga pesada contra o <code>gate</code> coincidiu com o <a href="evidencias.html#travamento-do-docker-em-25122026">travamento do Docker</a>, com os containers do dono dentro. A causa é provável, não provada, então a regra não depende dela: <strong>a <a href="#meta-de-carga">meta de carga</a>, os testes de esgotamento e a avaliação de segurança rodam em outra máquina virtual, nunca no Docker dos containers do dono.</strong></p>
+<div class="table"><table>
+<thead>
+<tr>
+<th></th>
+<th>No Docker do dia a dia: <code>make check</code>, <code>make smoke</code></th>
+<th>Na máquina separada</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Conexões</td>
+<td>Até 70 por porta: passa das 64 do <code>gate</code>, e basta</td>
+<td>Até 600 somando tudo; a meta de carga, 60</td>
+</tr>
+<tr>
+<td>Volume</td>
+<td>Até 100 MB por prova</td>
+<td>Até 1 GB por prova</td>
+</tr>
+<tr>
+<td>Duração</td>
+<td>Até 1 minuto de carga</td>
+<td>Até 5 minutos</td>
+</tr>
+<tr>
+<td>Ao mesmo tempo</td>
+<td>Uma prova de carga por vez</td>
+<td>Uma prova de carga por vez</td>
+</tr>
+</tbody></table>
+</div>
+<p>Os números são uma margem de prudência, não um limite medido: as 600 conexões do primeiro <code>make smoke</code>, com 20 pedidos cada, passaram todas as vezes sem travar.</p>
+<p>Nos dois lugares:</p>
+<ol>
+<li><strong>Nada sem fim.</strong> O número de conexões, de pedidos e o prazo ficam fixos no programa, que para sozinho mesmo que ninguém o interrompa.</li>
+<li><strong>Fechar antes de sair.</strong> O programa fecha as próprias conexões e termina. Nada de <code>docker rm -f</code>, <code>docker kill</code> ou <code>kill -9</code> em quem tem conexões abertas. As <a href="#pontos-de-parada">provas de queda</a>, que matam um processo de propósito, usam poucas conexões e nunca rodam junto com carga.</li>
+<li><strong>Parar no primeiro sinal.</strong> Se <code>docker ps</code> demorar mais de 5 s ou der erro, encerrar a carga, anotar a hora e avisar. Não repetir para confirmar.</li>
+<li><strong>Acima desses números, o efeito é descrito, não provocado.</strong></li>
+</ol>
+<p><strong>A máquina.</strong> Colima, gratuito e de código aberto, em um perfil só para isto, com 8 processadores e 8 GB. <strong>Instalá-lo depende do dono.</strong> Sem ele, essas provas só rodam se o próprio dono parar antes os containers dele.</p>
+<pre><code class="language-bash">colima start flowbank --cpus 8 --memory 8 --disk 40 \
+  --activate=false --ssh-config=false --mount &lt;pasta da cópia do projeto&gt;
+DOCKER_CONTEXT=colima-flowbank docker compose up -d
+</code></pre>
+<ul>
+<li><code>--activate=false</code> mantém o Docker Desktop como padrão nos outros terminais. Antes de cada prova, <code>docker ps</code> tem de mostrar só containers do FlowBank.</li>
+<li><code>--mount</code> é obrigatório: sem ele, a pasta pessoal inteira fica gravável para a máquina virtual.</li>
+<li>Usar outras portas no <code>.env</code>, porque o computador é o mesmo. A ferramenta de carga roda em um container na rede <code>publish</code>, para não medir o repasse de portas do Colima.</li>
+<li>Os resultados dizem quantos processadores e quanta memória a máquina tinha.</li>
+<li><strong>Ainda não testado:</strong> nada disto foi instalado. O primeiro passo é rodar <code>make smoke</code> ali, com as redes isoladas.</li>
+</ul>
 <h3 id="meta-de-carga">Meta de carga</h3>
 <p>Aprovada pelo dono em 24/12/2026. Mede se o desenho se sustenta nesta máquina, não capacidade de produção.</p>
 <div class="table"><table>
@@ -387,7 +439,7 @@ func Cut[T any](rows []T, size int, id func(T) uuid.UUID) (items []T, next *stri
 </tr>
 <tr>
 <td>Conexões abertas pela ferramenta de carga</td>
-<td>No máximo 60: o <a href="servicos.html#quem-pode-travar-uma-página"><code>gate</code></a> atende 64 por porta</td>
+<td>No máximo 60, em <a href="#carga-e-ataque-em-máquina-separada">máquina separada</a>: o <a href="servicos.html#quem-pode-travar-uma-página"><code>gate</code></a> atende 64 por porta</td>
 </tr>
 <tr>
 <td>Atraso dos eventos durante os dois</td>
@@ -455,8 +507,8 @@ func Cut[T any](rows []T, size int, id func(T) uuid.UUID) (items []T, next *stri
 </tbody></table>
 </div>
 <p>Os limites aceitos vão junto para que ele não gaste tempo redescobrindo, mas possa contestá-los. O avaliador não pode ter participado do desenvolvimento.</p>
-<p><strong>Regras da avaliação:</strong> só em 127.0.0.1 e nas redes do projeto <code>flowbank</code>; em cópia própria, com segredos próprios; dados fictícios; <strong>sem tocar em containers, volumes ou portas de fora do projeto</strong>; sem ferramenta que envie dados para fora; sem esgotar memória ou disco da máquina. Cada achado traz passos, efeito, gravidade e a regra ou ameaça atingida. O avaliador não corrige.</p>
-<p><strong>Limites de rede, por escrito.</strong> As redes seguram um container invadido, não o avaliador, que controla o Docker. Para ele, vale a regra:</p>
+<p><strong>Regras da avaliação:</strong> em <a href="#carga-e-ataque-em-máquina-separada">máquina separada</a>, com os limites de conexões, volume e duração de lá; só em 127.0.0.1 e nas redes do projeto <code>flowbank</code>; em cópia própria, com segredos próprios; dados fictícios; <strong>sem tocar em containers, volumes ou portas de fora do projeto</strong>; sem ferramenta que envie dados para fora; sem esgotar memória ou disco da máquina. Cada achado traz passos, efeito, gravidade e a regra ou ameaça atingida. O avaliador não corrige.</p>
+<p><strong>Limites de rede, por escrito.</strong> As redes seguram um container invadido, não o avaliador, que controla o Docker da máquina separada. Dela ainda se pode alcançar o computador e os bancos do dono. Para ele, vale a regra:</p>
 <ol>
 <li><strong>Nunca conectar a algo de fora do projeto</strong>, nem só para provar que a porta abre: <code>host.docker.internal</code>, o endereço do gateway, o IP da máquina, a rede local e a internet. As portas 4222, 5432, 5672, 6379, 8222, 15672 e 27017 do computador são de outros projetos do dono.</li>
 <li><strong>Para provar saída de rede</strong>, usar um alvo próprio: um container do avaliador, em outro projeto do Compose, com porta alta e livre. Conectar basta.</li>

@@ -617,7 +617,7 @@ pedido e valor`&quot;| worker
 <td>Travar uma página ocupando as 64 conexões da porta</td>
 <td><strong>Risco aceito</strong> em uso local, <a href="servicos.html#quem-pode-travar-uma-página">explicado aqui</a>. O <code>gate</code> limita a memória e solta quem para</td>
 <td><code>gate</code></td>
-<td>600 conexões que não leem: o <code>gate</code> não cai e volta a atender. Com uma porta cheia, as outras respondem</td>
+<td>70 conexões por porta que não leem, fechadas pelo próprio programa: o <code>gate</code> não cai e volta a atender. Mais que isso, só na <a href="etapas.html#carga-e-ataque-em-máquina-separada">máquina separada</a>. Com uma porta cheia, as outras respondem</td>
 <td>2.4.1</td>
 </tr>
 <tr>

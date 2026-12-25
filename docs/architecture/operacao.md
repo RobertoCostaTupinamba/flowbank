@@ -185,19 +185,19 @@ O log do `postgres-core` diz qual é o caso:
 | Mensagem | Causa | O que fazer |
 |---|---|---|
 | `too many connections for role "…"` | Só esse papel chegou ao limite: conexão que vaza, cópia a mais ou invasão | Reiniciar o processo dele e procurar a causa. Os outros não são afetados |
-| `sorry, too many clients already` | Alguém ocupa o banco sem entrar. [Risco aceito](servicos.md#quem-pode-atrasar-a-fila-de-eventos) | Seguir os passos abaixo |
+| `sorry, too many clients already` ou `could not fork new process for connection` | Alguém ocupa o banco sem entrar. [Risco aceito](servicos.md#quem-pode-atrasar-a-fila-de-eventos) | Seguir os passos abaixo |
 
-Nem o superusuário consegue entrar, então a origem se vê pelos processos do container:
+Nem o superusuário consegue entrar, então a origem se vê de fora, pelos processos do container. Estes comandos não usam `exec`, que pode falhar com `fork: Resource temporarily unavailable`: com centenas de conexões, o container chega ao limite de 256 processos.
 
 ```bash
-docker compose exec postgres-core bash -c "cat /proc/[0-9]*/cmdline | tr '\0' '\n' |
-  grep -oP '[0-9.]+(?=\([0-9]+\) authentication)' | sort | uniq -c"
-docker compose exec postgres-core getent hosts <endereço>
+docker compose top postgres-core | grep -oE '[0-9.]+\([0-9]+\) authentication' | cut -d'(' -f1 | sort | uniq -c
+docker network inspect flowbank_core-db \
+  --format '{{range .Containers}}{{.IPv4Address}} {{.Name}}{{println}}{{end}}'
 ```
 
 1. O primeiro comando conta, por endereço, as conexões paradas no pedido de senha. O normal é nenhuma ou poucas.
-2. O segundo diz de que container é o endereço.
-3. Guardar o log dele e pará-lo: `docker compose logs <serviço> > suspeito.log` e `docker compose stop <serviço>`. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.
+2. O segundo diz de que container é cada endereço. `flowbank-core-api-1` é o serviço `core-api`.
+3. Guardar o log dele e pará-lo: `docker compose logs <serviço> > suspeito.log` e `docker compose stop <serviço>`. Se ele não for do projeto, `docker logs <nome>` e `docker stop <nome>`. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.
 4. Tratar como invasão: não religar antes de achar a causa, [trocar os segredos](#trocar-um-segredo) dele e rodar `make verify`.
 
 ### Migração interrompida

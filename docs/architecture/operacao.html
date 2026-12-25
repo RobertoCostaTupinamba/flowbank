@@ -499,21 +499,21 @@ SELECT id, seq, type, data-&gt;&gt;&#39;process&#39; AS processo, octet_length(d
 <td>Reiniciar o processo dele e procurar a causa. Os outros não são afetados</td>
 </tr>
 <tr>
-<td><code>sorry, too many clients already</code></td>
+<td><code>sorry, too many clients already</code> ou <code>could not fork new process for connection</code></td>
 <td>Alguém ocupa o banco sem entrar. <a href="servicos.html#quem-pode-atrasar-a-fila-de-eventos">Risco aceito</a></td>
 <td>Seguir os passos abaixo</td>
 </tr>
 </tbody></table>
 </div>
-<p>Nem o superusuário consegue entrar, então a origem se vê pelos processos do container:</p>
-<pre><code class="language-bash">docker compose exec postgres-core bash -c &quot;cat /proc/[0-9]*/cmdline | tr &#39;\0&#39; &#39;\n&#39; |
-  grep -oP &#39;[0-9.]+(?=\([0-9]+\) authentication)&#39; | sort | uniq -c&quot;
-docker compose exec postgres-core getent hosts &lt;endereço&gt;
+<p>Nem o superusuário consegue entrar, então a origem se vê de fora, pelos processos do container. Estes comandos não usam <code>exec</code>, que pode falhar com <code>fork: Resource temporarily unavailable</code>: com centenas de conexões, o container chega ao limite de 256 processos.</p>
+<pre><code class="language-bash">docker compose top postgres-core | grep -oE &#39;[0-9.]+\([0-9]+\) authentication&#39; | cut -d&#39;(&#39; -f1 | sort | uniq -c
+docker network inspect flowbank_core-db \
+  --format &#39;{{range .Containers}}{{.IPv4Address}} {{.Name}}{{println}}{{end}}&#39;
 </code></pre>
 <ol>
 <li>O primeiro comando conta, por endereço, as conexões paradas no pedido de senha. O normal é nenhuma ou poucas.</li>
-<li>O segundo diz de que container é o endereço.</li>
-<li>Guardar o log dele e pará-lo: <code>docker compose logs &lt;serviço&gt; &gt; suspeito.log</code> e <code>docker compose stop &lt;serviço&gt;</code>. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.</li>
+<li>O segundo diz de que container é cada endereço. <code>flowbank-core-api-1</code> é o serviço <code>core-api</code>.</li>
+<li>Guardar o log dele e pará-lo: <code>docker compose logs &lt;serviço&gt; &gt; suspeito.log</code> e <code>docker compose stop &lt;serviço&gt;</code>. Se ele não for do projeto, <code>docker logs &lt;nome&gt;</code> e <code>docker stop &lt;nome&gt;</code>. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.</li>
 <li>Tratar como invasão: não religar antes de achar a causa, <a href="#trocar-um-segredo">trocar os segredos</a> dele e rodar <code>make verify</code>.</li>
 </ol>
 <h3 id="migração-interrompida">Migração interrompida</h3>

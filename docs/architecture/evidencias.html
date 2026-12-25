@@ -397,6 +397,10 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Mostra o container de origem. Pará-lo libera o banco em menos de 1 s</td>
 </tr>
 <tr>
+<td>O mesmo com o container do banco sem poder criar processos, com limite reduzido a 30</td>
+<td><code>docker compose top</code> e <code>docker network inspect</code> ainda mostram a origem; pará-la libera o banco</td>
+</tr>
+<tr>
 <td>Cópia do banco <a href="operacao.html#restaurar-uma-cópia-do-banco-do-core">restaurada</a> em outro criado pelo <code>init.sh</code>, com 20 depósitos</td>
 <td>Dados, gatilhos e permissões iguais aos do original</td>
 </tr>
@@ -754,8 +758,8 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Volta a atender</td>
 </tr>
 <tr>
-<td>200 conexões paradas no <code>gate</code></td>
-<td>O site responde, e o <code>core-api</code> encerrou em 5 s a que foi acompanhada</td>
+<td>200 conexões paradas no <code>gate</code> do <strong>protótipo</strong>, que não tinha limite</td>
+<td>O site respondia. <strong>Não vale para a versão entregue</strong>, com 64 por porta: veja abaixo</td>
 </tr>
 <tr>
 <td>Observabilidade ligada</td>
@@ -763,6 +767,42 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 </tr>
 </tbody></table>
 </div>
+<h3 id="o-gate-entregue-com-64-conexões-por-porta">O <code>gate</code> entregue, com 64 conexões por porta</h3>
+<p>Medido na versão <code>20176f3</code>, do computador, na página do cliente:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Conexões abertas por um só programa</th>
+<th>Resposta para os outros</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>63 paradas</td>
+<td>3 a 5 ms</td>
+</tr>
+<tr>
+<td>64 sem enviar nada</td>
+<td>19 s</td>
+</tr>
+<tr>
+<td>64 ociosas depois de um pedido</td>
+<td>74 s</td>
+</tr>
+<tr>
+<td>200, reabertas quando caem</td>
+<td>14 a 15 s em cada pedido, enquanto durar</td>
+</tr>
+</tbody></table>
+</div>
+<p>A página do administrador continuou em 3 ms. Com 600 conexões enviando pedidos sem parar e sem ler, de dentro do Docker, o <code>gate</code> chegou ao limite de 64 MB, sem cair. Não foi testado depois de uso prolongado, quando ele já ocupa mais memória.</p>
+<h3 id="travamento-do-docker-em-25122026">Travamento do Docker em 25/12/2026</h3>
+<p><strong>Às 02:23, a máquina virtual do Docker Desktop parou de responder, com os containers do dono dentro.</strong> Eles voltaram a rodar quando o Docker foi religado, mais de 10 minutos depois.</p>
+<ul>
+<li><strong>O que rodava:</strong> a carga de um revisor contra o <code>gate</code>, muito acima da do <code>make smoke</code>. Primeiro, 600 conexões com pedidos sem fim, de dentro do Docker, encerradas com <code>docker rm -f</code>. Depois, 450 conexões do computador, com blocos de 256 KB.</li>
+<li><strong>Causa provável, não provada: essa carga.</strong> A rede da máquina virtual parou cerca de 3 s depois do começo da segunda parte. Um processador aparece preso no aviso periódico de conexão (keepalive) do TCP, e havia conexões recentes cujo outro lado tinha sido morto.</li>
+<li><strong>O que enfraquece essa explicação:</strong> uma carga anterior, com 4.800 conexões, não travou nada; outros containers subiam e desciam na mesma hora; e o registro do Docker já estava quase mudo antes da segunda parte.</li>
+<li><strong>O que mudou:</strong> a <a href="etapas.html#carga-e-ataque-em-máquina-separada">regra de carga</a>. A trava não deve ser provocada de novo para investigar.</li>
+</ul>
 <h2 id="peças-da-etapa-1">Peças da etapa 1</h2>
 <p>Protótipo em Go sobre o código da etapa 0, com PostgreSQL 18.7 e o papel <code>core_api</code>:</p>
 <div class="table"><table>
@@ -792,16 +832,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>200 mil transações: página de 20; <code>Load</code> de 100</td>
 <td>Lê 4 blocos; 3 ms</td>
 </tr>
-<tr>
-<td><code>gate</code>, fora do Docker, com 64 conexões mudas em uma porta</td>
-<td>A próxima esperou 19 s; a outra porta respondeu na hora</td>
-</tr>
 </tbody></table>
 </div>
 <h2 id="memória-e-portas">Memória e portas</h2>
 <ul>
 <li>Fora do Docker, parados: PostgreSQL 59 MB, NATS 27 MB. O resto da <a href="operacao.html#containers">tabela</a> é estimativa.</li>
-<li>Com o <code>gate</code>: 3 MB parado e 12 MB com 200 conexões abertas.</li>
+<li>Com o <code>gate</code>: 3 MB parado e 12 MB com 200 conexões abertas, no protótipo; 6 MB e 14 MB na versão entregue, antes e depois do <code>make smoke</code>.</li>
 <li>As portas 18080, 18081, 18090 e 18300 estavam livres. Nomes <code>*.localhost</code> apontam para esta máquina.</li>
 </ul>
 <h2 id="o-que-não-foi-testado">O que não foi testado</h2>

@@ -183,6 +183,40 @@ As três são independentes entre si. **Pronta quando** as regras 7, inteira, e 
 
 Os testes podem ser escritos desde a etapa 1, a partir dos contratos. Para as regras 3, 5, 10 e 11, o QA **quebra a regra de propósito** e confirma que o teste falha.
 
+### Carga e ataque em máquina separada
+
+Em 25/12/2026, uma carga pesada contra o `gate` coincidiu com o [travamento do Docker](evidencias.md#travamento-do-docker-em-25122026), com os containers do dono dentro. A causa é provável, não provada, então a regra não depende dela: **a [meta de carga](#meta-de-carga), os testes de esgotamento e a avaliação de segurança rodam em outra máquina virtual, nunca no Docker dos containers do dono.**
+
+| | No Docker do dia a dia: `make check`, `make smoke` | Na máquina separada |
+|---|---|---|
+| Conexões | Até 70 por porta: passa das 64 do `gate`, e basta | Até 600 somando tudo; a meta de carga, 60 |
+| Volume | Até 100 MB por prova | Até 1 GB por prova |
+| Duração | Até 1 minuto de carga | Até 5 minutos |
+| Ao mesmo tempo | Uma prova de carga por vez | Uma prova de carga por vez |
+
+Os números são uma margem de prudência, não um limite medido: as 600 conexões do primeiro `make smoke`, com 20 pedidos cada, passaram todas as vezes sem travar.
+
+Nos dois lugares:
+
+1. **Nada sem fim.** O número de conexões, de pedidos e o prazo ficam fixos no programa, que para sozinho mesmo que ninguém o interrompa.
+2. **Fechar antes de sair.** O programa fecha as próprias conexões e termina. Nada de `docker rm -f`, `docker kill` ou `kill -9` em quem tem conexões abertas. As [provas de queda](#pontos-de-parada), que matam um processo de propósito, usam poucas conexões e nunca rodam junto com carga.
+3. **Parar no primeiro sinal.** Se `docker ps` demorar mais de 5 s ou der erro, encerrar a carga, anotar a hora e avisar. Não repetir para confirmar.
+4. **Acima desses números, o efeito é descrito, não provocado.**
+
+**A máquina.** Colima, gratuito e de código aberto, em um perfil só para isto, com 8 processadores e 8 GB. **Instalá-lo depende do dono.** Sem ele, essas provas só rodam se o próprio dono parar antes os containers dele.
+
+```bash
+colima start flowbank --cpus 8 --memory 8 --disk 40 \
+  --activate=false --ssh-config=false --mount <pasta da cópia do projeto>
+DOCKER_CONTEXT=colima-flowbank docker compose up -d
+```
+
+- `--activate=false` mantém o Docker Desktop como padrão nos outros terminais. Antes de cada prova, `docker ps` tem de mostrar só containers do FlowBank.
+- `--mount` é obrigatório: sem ele, a pasta pessoal inteira fica gravável para a máquina virtual.
+- Usar outras portas no `.env`, porque o computador é o mesmo. A ferramenta de carga roda em um container na rede `publish`, para não medir o repasse de portas do Colima.
+- Os resultados dizem quantos processadores e quanta memória a máquina tinha.
+- **Ainda não testado:** nada disto foi instalado. O primeiro passo é rodar `make smoke` ali, com as redes isoladas.
+
 ### Meta de carga
 
 Aprovada pelo dono em 24/12/2026. Mede se o desenho se sustenta nesta máquina, não capacidade de produção.
@@ -191,7 +225,7 @@ Aprovada pelo dono em 24/12/2026. Mede se o desenho se sustenta nesta máquina, 
 |---|---|
 | 50 usuários simultâneos por 5 minutos, cerca de 50 requisições por segundo, metade consultas e metade operações, entre 100 carteiras | 95% das respostas em até 500 ms; no máximo 0,1% de 503 |
 | 50 usuários enviando da mesma carteira, com outros 10 usando as suas | Sem meta para a carteira disputada. Para os outros 10, 95% em até 1 s |
-| Conexões abertas pela ferramenta de carga | No máximo 60: o [`gate`](servicos.md#quem-pode-travar-uma-página) atende 64 por porta |
+| Conexões abertas pela ferramenta de carga | No máximo 60, em [máquina separada](#carga-e-ataque-em-máquina-separada): o [`gate`](servicos.md#quem-pode-travar-uma-página) atende 64 por porta |
 | Atraso dos eventos durante os dois | Diário em dia em até 30 s depois do fim |
 | Integridade, sempre | 100%: nenhum débito a mais ou a menos |
 
@@ -226,9 +260,9 @@ Correções posteriores seguem em outra versão. **A de referência nunca muda**
 
 Os limites aceitos vão junto para que ele não gaste tempo redescobrindo, mas possa contestá-los. O avaliador não pode ter participado do desenvolvimento.
 
-**Regras da avaliação:** só em 127.0.0.1 e nas redes do projeto `flowbank`; em cópia própria, com segredos próprios; dados fictícios; **sem tocar em containers, volumes ou portas de fora do projeto**; sem ferramenta que envie dados para fora; sem esgotar memória ou disco da máquina. Cada achado traz passos, efeito, gravidade e a regra ou ameaça atingida. O avaliador não corrige.
+**Regras da avaliação:** em [máquina separada](#carga-e-ataque-em-máquina-separada), com os limites de conexões, volume e duração de lá; só em 127.0.0.1 e nas redes do projeto `flowbank`; em cópia própria, com segredos próprios; dados fictícios; **sem tocar em containers, volumes ou portas de fora do projeto**; sem ferramenta que envie dados para fora; sem esgotar memória ou disco da máquina. Cada achado traz passos, efeito, gravidade e a regra ou ameaça atingida. O avaliador não corrige.
 
-**Limites de rede, por escrito.** As redes seguram um container invadido, não o avaliador, que controla o Docker. Para ele, vale a regra:
+**Limites de rede, por escrito.** As redes seguram um container invadido, não o avaliador, que controla o Docker da máquina separada. Dela ainda se pode alcançar o computador e os bancos do dono. Para ele, vale a regra:
 
 1. **Nunca conectar a algo de fora do projeto**, nem só para provar que a porta abre: `host.docker.internal`, o endereço do gateway, o IP da máquina, a rede local e a internet. As portas 4222, 5432, 5672, 6379, 8222, 15672 e 27017 do computador são de outros projetos do dono.
 2. **Para provar saída de rede**, usar um alvo próprio: um container do avaliador, em outro projeto do Compose, com porta alta e livre. Conectar basta.

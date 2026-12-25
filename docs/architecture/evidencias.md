@@ -122,6 +122,7 @@ Com o esquema novo:
 | Duas cópias do `core-admin` com tudo ocupado | Limite 20: `/readyz` responde 503 nas duas. Limite 22: 200 |
 | 100 conexões paradas no pedido de senha, sem credencial | Ninguém entra por 59 s, nem o superusuário. **Risco aceito** |
 | [Procedimento](operacao.md#conexões-esgotadas) nesse caso | Mostra o container de origem. Pará-lo libera o banco em menos de 1 s |
+| O mesmo com o container do banco sem poder criar processos, com limite reduzido a 30 | `docker compose top` e `docker network inspect` ainda mostram a origem; pará-la libera o banco |
 | Cópia do banco [restaurada](operacao.md#restaurar-uma-cópia-do-banco-do-core) em outro criado pelo `init.sh`, com 20 depósitos | Dados, gatilhos e permissões iguais aos do original |
 | A mesma cópia em um banco sem o `init.sh` | Todos os papéis voltam a usar todas as travas, sem limite de conexões, e os avisos são os mesmos 44 |
 | Migração com a conexão derrubada pelo servidor, no core e na auditoria | Nada é criado, e a versão fica `dirty` |
@@ -246,8 +247,30 @@ Depois, o Compose da etapa 0 com as quatro redes isoladas e o `gate`:
 | `make smoke`, com as expectativas de rede trocadas | Todas as conferências do projeto passam |
 | Parar `core-api` e `gate` com um pedido em andamento | A resposta chega, e os dois saem com 0 |
 | `core-api` apagado e criado de novo, sem mexer no `gate` | Volta a atender |
-| 200 conexões paradas no `gate` | O site responde, e o `core-api` encerrou em 5 s a que foi acompanhada |
+| 200 conexões paradas no `gate` do **protótipo**, que não tinha limite | O site respondia. **Não vale para a versão entregue**, com 64 por porta: veja abaixo |
 | Observabilidade ligada | O painel abre, e o `risk` a alcança e continua sem internet |
+
+### O `gate` entregue, com 64 conexões por porta
+
+Medido na versão `20176f3`, do computador, na página do cliente:
+
+| Conexões abertas por um só programa | Resposta para os outros |
+|---|---|
+| 63 paradas | 3 a 5 ms |
+| 64 sem enviar nada | 19 s |
+| 64 ociosas depois de um pedido | 74 s |
+| 200, reabertas quando caem | 14 a 15 s em cada pedido, enquanto durar |
+
+A página do administrador continuou em 3 ms. Com 600 conexões enviando pedidos sem parar e sem ler, de dentro do Docker, o `gate` chegou ao limite de 64 MB, sem cair. Não foi testado depois de uso prolongado, quando ele já ocupa mais memória.
+
+### Travamento do Docker em 25/12/2026
+
+**Às 02:23, a máquina virtual do Docker Desktop parou de responder, com os containers do dono dentro.** Eles voltaram a rodar quando o Docker foi religado, mais de 10 minutos depois.
+
+- **O que rodava:** a carga de um revisor contra o `gate`, muito acima da do `make smoke`. Primeiro, 600 conexões com pedidos sem fim, de dentro do Docker, encerradas com `docker rm -f`. Depois, 450 conexões do computador, com blocos de 256 KB.
+- **Causa provável, não provada: essa carga.** A rede da máquina virtual parou cerca de 3 s depois do começo da segunda parte. Um processador aparece preso no aviso periódico de conexão (keepalive) do TCP, e havia conexões recentes cujo outro lado tinha sido morto.
+- **O que enfraquece essa explicação:** uma carga anterior, com 4.800 conexões, não travou nada; outros containers subiam e desciam na mesma hora; e o registro do Docker já estava quase mudo antes da segunda parte.
+- **O que mudou:** a [regra de carga](etapas.md#carga-e-ataque-em-máquina-separada). A trava não deve ser provocada de novo para investigar.
 
 ## Peças da etapa 1
 
@@ -260,12 +283,11 @@ Protótipo em Go sobre o código da etapa 0, com PostgreSQL 18.7 e o papel `core
 | `Load` dentro da transação que grava, antes do `COMMIT` | Devolve a transação nova |
 | Páginas do histórico, com uma transferência nova no meio, e do extrato | Nada se repete nem falta |
 | 200 mil transações: página de 20; `Load` de 100 | Lê 4 blocos; 3 ms |
-| `gate`, fora do Docker, com 64 conexões mudas em uma porta | A próxima esperou 19 s; a outra porta respondeu na hora |
 
 ## Memória e portas
 
 - Fora do Docker, parados: PostgreSQL 59 MB, NATS 27 MB. O resto da [tabela](operacao.md#containers) é estimativa.
-- Com o `gate`: 3 MB parado e 12 MB com 200 conexões abertas.
+- Com o `gate`: 3 MB parado e 12 MB com 200 conexões abertas, no protótipo; 6 MB e 14 MB na versão entregue, antes e depois do `make smoke`.
 - As portas 18080, 18081, 18090 e 18300 estavam livres. Nomes `*.localhost` apontam para esta máquina.
 
 ## O que não foi testado
