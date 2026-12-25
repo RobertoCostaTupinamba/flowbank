@@ -1,0 +1,202 @@
+package testkit_test
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"flowbank/pkg/testkit"
+)
+
+// O programa ignora os sinais que pode ignorar, e deixa um filho: nada disso pode sobreviver ao teste.
+const program = `package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+func main() {
+	signal.Ignore(syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	fmt.Printf("args=%v copy=%s group=%d.\n", os.Args[1:], os.Getenv("COPY"), syscall.Getpgrp())
+	if os.Getenv("MODE") == "exit" {
+		fmt.Fprintln(os.Stderr, "giving up")
+		os.Exit(3)
+	}
+	if err := exec.Command("sleep", "600").Start(); err != nil {
+		panic(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	fmt.Println("ready")
+	time.Sleep(10 * time.Minute)
+}
+`
+
+func compile(t *testing.T) (binary string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(program), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	binary = filepath.Join(dir, "program")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, filepath.Join(dir, "main.go")).CombinedOutput(); err != nil { //nolint:gosec // argumentos do próprio teste
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return binary
+}
+
+func ready(p *testkit.Process) func() bool {
+	return func() bool { return strings.Contains(p.Output(), "ready\n") }
+}
+
+var groupLine = regexp.MustCompile(`group=(\d+)\.`)
+
+// wantGone confere que não sobrou ninguém do grupo escrito em output: nem o programa, nem o filho, nem o vigia.
+func wantGone(t *testing.T, output string) {
+	t.Helper()
+	m := groupLine.FindStringSubmatch(output)
+	if m == nil {
+		t.Fatalf("no group in %q", output)
+	}
+	group, err := strconv.Atoi(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if group == syscall.Getpgrp() {
+		t.Fatal("the process is in the group of the test")
+	}
+	eventually(t, "group gone", func() bool { return errors.Is(syscall.Kill(-group, 0), syscall.ESRCH) })
+}
+
+func TestTwoCopiesKillAndRestart(t *testing.T) {
+	binary := compile(t)
+	var outputs []string
+	t.Run("processes", func(t *testing.T) {
+		one := testkit.Start(t, binary, []string{"worker", "-x"}, []string{"COPY=one"})
+		two := testkit.Start(t, binary, nil, []string{"COPY=two"})
+		one.WaitReady(t, ready(one))
+		two.WaitReady(t, ready(two))
+		if out := one.Output(); !strings.Contains(out, "args=[worker -x] copy=one") {
+			t.Errorf("one wrote %q", out)
+		}
+		if out := two.Output(); !strings.Contains(out, "args=[] copy=two") {
+			t.Errorf("two wrote %q", out)
+		}
+		outputs = append(outputs, one.Output(), two.Output())
+
+		one.Kill(t)
+		if s := one.WaitExit(t).Sys().(syscall.WaitStatus); s.Signal() != syscall.SIGKILL { //nolint:errcheck // o tipo é fixo no Unix
+			t.Errorf("one ended with %v, want SIGKILL", s)
+		}
+		one.Restart(t) // a saída anterior não pode passar por pronta
+		if strings.Contains(one.Output(), "ready") {
+			t.Error("the output still has the previous run")
+		}
+		one.WaitReady(t, ready(one))
+		if out := one.Output(); !strings.Contains(out, "args=[worker -x] copy=one") {
+			t.Errorf("one wrote %q after a restart", out)
+		}
+
+		two.Restart(t, "MODE=exit") // vivo: Restart mata antes
+		if s := two.WaitExit(t); s.ExitCode() != 3 {
+			t.Errorf("two ended with %v, want 3", s)
+		}
+		two.Restart(t, "MODE=")
+		two.WaitReady(t, ready(two))
+	})
+	for _, out := range outputs {
+		wantGone(t, out)
+	}
+}
+
+// TestChild só roda dentro de TestNothingIsLeftBehind, em outro processo, porque termina mal de propósito.
+func TestChild(t *testing.T) {
+	ending := os.Getenv("TESTKIT_ENDING")
+	if ending == "" {
+		t.Skip("roda em outro processo, por TestNothingIsLeftBehind")
+	}
+	p := testkit.Start(t, os.Getenv("TESTKIT_PROGRAM"), nil, nil)
+	if ending == "died" {
+		p.Restart(t, "MODE=exit")
+	}
+	p.WaitReady(t, ready(p))
+	fmt.Print(p.Output()) // direto, porque nem todo fim passa pelo log do teste
+	switch ending {
+	case "failure":
+		t.Error("broken on purpose")
+	case "fatal":
+		t.Fatal("broken on purpose")
+	case "panic":
+		panic("broken on purpose")
+	case "goroutine":
+		go panic("broken on purpose")
+		time.Sleep(time.Minute)
+	case "exit":
+		os.Exit(7)
+	case "killed":
+		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
+	case "timeout":
+		time.Sleep(time.Minute)
+	case "dead":
+		_ = syscall.Kill(-mustGroup(t, p.Output()), syscall.SIGKILL)
+		p.WaitExit(t)
+		p.Kill(t)
+	}
+}
+
+func mustGroup(t *testing.T, output string) int {
+	t.Helper()
+	group, err := strconv.Atoi(groupLine.FindStringSubmatch(output)[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return group
+}
+
+func TestNothingIsLeftBehind(t *testing.T) {
+	binary := compile(t)
+	for _, tc := range []struct {
+		ending string
+		ok     bool
+		logged string // o que o teste mostra; vazio: nada do programa
+	}{
+		{"success", true, ""},
+		{"failure", false, "ready"},
+		{"fatal", false, "ready"},
+		{"panic", false, "ready"},
+		{"died", false, "giving up"},
+		{"dead", false, "já tinha terminado"},
+		{"goroutine", false, ""},
+		{"exit", false, ""},
+		{"killed", false, ""},
+		{"timeout", false, ""},
+	} {
+		t.Run(tc.ending, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestChild$", "-test.v", "-test.timeout=5s") //nolint:gosec // o próprio teste
+			cmd.Env = append(os.Environ(), "TESTKIT_ENDING="+tc.ending, "TESTKIT_PROGRAM="+binary)
+			cmd.WaitDelay = 10 * time.Second // um processo esquecido seguraria a saída
+			out, err := cmd.CombinedOutput()
+			if errors.Is(err, exec.ErrWaitDelay) || (err == nil) != tc.ok {
+				t.Errorf("ended with %v", err)
+			}
+			_, log, _ := strings.Cut(string(out), "saída de program")
+			if tc.logged == "" && log != "" || !strings.Contains(string(out), tc.logged) || tc.logged == "ready" && !strings.Contains(log, "ready") {
+				t.Errorf("the output is\n%s", out)
+			}
+			wantGone(t, string(out))
+		})
+	}
+}
