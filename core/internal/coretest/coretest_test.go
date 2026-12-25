@@ -90,6 +90,14 @@ func TestPeople(t *testing.T) {
 		t.Error("the administrator cannot sign in")
 	}
 	wantSecondFactor(t, admin, caio, time.Now().Add(-48*time.Hour))
+
+	// Ninguém liga o segundo fator antes de existir, e o id leva a data da conta.
+	var wrong int
+	must(t, pg.Owner.QueryRow(t.Context(), `SELECT count(*) FROM users JOIN second_factors ON user_id = id
+		WHERE created_at >= confirmed_at OR abs(extract(epoch FROM uuid_extract_timestamp(id) - created_at)) > 1`).Scan(&wrong))
+	if wrong != 0 {
+		t.Errorf("%d people older than their account", wrong)
+	}
 }
 
 func TestFund(t *testing.T) {

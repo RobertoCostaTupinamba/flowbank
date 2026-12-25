@@ -26,7 +26,8 @@ func Wallet(t *testing.T, pg *testkit.PG, owner uuid.UUID) (id uuid.UUID) {
 }
 
 // Fund põe cents na carteira com depósitos creditados, tantos quantos forem precisos, e as contas continuam fechando.
-// Cada um conta no teto de um dia remoto: o de hoje fica inteiro para o teste. Bloqueie a carteira depois, não antes.
+// Cada um conta no teto de um dia remoto: o de hoje fica inteiro para o teste. Por isso o business_day deles é anterior a
+// 2001, embora created_at seja de agora: uma soma por dia do limite, como a do painel, não os vê. Bloqueie a carteira depois, não antes.
 func Fund(t *testing.T, pg *testkit.PG, wallet uuid.UUID, cents int64) {
 	t.Helper()
 	if cents <= 0 {
@@ -77,9 +78,13 @@ func deposit(t *testing.T, tx pgx.Tx, wallet uuid.UUID, cents int64) error {
 	return err
 }
 
-// At executa fn com o relógio dos registros em when, e o relógio anda enquanto fn roda. Tudo que fn gravar, por
+// At executa fn com o relógio dos registros em when, e o relógio anda enquanto fn roda. Toda linha que fn criar, por
 // qualquer papel e pelo código do produto, nasce com id, datas e dia do limite daquele momento: core_owner muda o
-// valor padrão das colunas e o devolve no fim. Os prazos continuam conferidos contra a hora real.
+// valor padrão das colunas e o devolve no fim. Só os valores padrão mudam. O resto do banco segue na hora real:
+//
+//   - os prazos são conferidos contra ela: aprovar aqui um estorno pedido há mais de 7 dias dá FB003;
+//   - lock_daily_transfers mostra o uso de hoje, embora a transferência some no dia de when;
+//   - o que um UPDATE grava, como updated_at e decided_at, leva a hora real.
 //
 // Vale para o banco inteiro: não use com outro teste gravando nele nem com uma transação aberta. O extrato segue a
 // ordem de gravação, então grave o passado antes do presente, do mais antigo para o mais novo.
@@ -108,15 +113,15 @@ func At(t *testing.T, pg *testkit.PG, when time.Time, fn func()) {
 	if err != nil {
 		t.Fatalf("At: %v", err)
 	}
-	set := func(statements []string) {
+	set := func(statements []string, onFailure string) {
 		// Com uma transação aberta em alguma tabela, é melhor dizer do que esperar para sempre.
 		sql := "SET LOCAL lock_timeout = '5s'; " + strings.Join(statements, "; ")
 		if _, err := pg.Owner.Exec(t.Context(), sql); err != nil {
-			t.Fatalf("At: %v", err)
+			t.Fatalf("At: %s: %v", onFailure, err)
 		}
 	}
-	set(past)
-	defer set(present)
+	set(past, "o relógio não mudou")
+	defer set(present, "O BANCO CONTINUA NO PASSADO, e os próximos testes com ele não valem")
 	fn()
 }
 

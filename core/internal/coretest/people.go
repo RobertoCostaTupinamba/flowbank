@@ -3,6 +3,7 @@ package coretest
 
 import (
 	"crypto/rand"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +32,8 @@ type Option func(*options)
 
 type options struct{ secondFactor *time.Time }
 
-// WithSecondFactor liga o segundo fator na data dada: antes de 24 horas, o teto de R$ 1.000,00 por dia ainda vale.
+// WithSecondFactor liga o segundo fator na data dada, em uma conta criada pelo menos uma hora antes. O teto de
+// R$ 1.000,00 por dia vale até 24 horas depois dela.
 func WithSecondFactor(confirmedAt time.Time) Option {
 	return func(o *options) { o.secondFactor = &confirmedAt }
 }
@@ -69,6 +71,12 @@ func create(t *testing.T, pg *testkit.PG, role string, o options) *Person {
 		err := tx.QueryRow(t.Context(), "INSERT INTO users (role, email, display_name, password_hash) VALUES ($1, $2, $3, $4) RETURNING id",
 			role, p.Email, p.Name, hash).Scan(&p.ID)
 		if err != nil || o.secondFactor == nil {
+			return err
+		}
+		// Uma conta criada agora não pode ter ligado o segundo fator ontem. O id acompanha, como no produto.
+		err = tx.QueryRow(t.Context(), `UPDATE users SET created_at = $2, id = uuidv7($2 - clock_timestamp())
+			WHERE id = $1 AND created_at > $2 RETURNING id`, p.ID, o.secondFactor.Add(-time.Hour)).Scan(&p.ID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		p.TOTPSecret = random(20)
