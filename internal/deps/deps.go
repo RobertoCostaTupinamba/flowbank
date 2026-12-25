@@ -2,7 +2,4 @@
 // precise alterá-lo. Apague a linha quando o código do produto importar o pacote.
 package deps
 
-import (
-	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
-	_ "go.opentelemetry.io/otel/metric"
-)
+import _ "go.opentelemetry.io/otel/metric"
