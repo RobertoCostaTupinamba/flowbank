@@ -15,10 +15,10 @@ linters:
   exclusions:
     generated: strict
     rules:
-      # Teste lê arquivos do próprio repositório por caminho montado.
+      # Teste lê e grava por caminho montado, no próprio repositório ou em pasta temporária.
       - path: (_test\.go|^internal/pgtest/)
         linters: [gosec]
-        text: "G304"
+        text: "G304|G703"
 
 formatters:
   enable:
