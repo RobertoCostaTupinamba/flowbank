@@ -261,7 +261,9 @@ Medido na versão `20176f3`, do computador, na página do cliente:
 | 64 ociosas depois de um pedido | 74 s |
 | 200, reabertas quando caem | 14 a 15 s em cada pedido, enquanto durar |
 
-A página do administrador continuou em 3 ms. Com 600 conexões enviando pedidos sem parar e sem ler, de dentro do Docker, o `gate` chegou ao limite de 64 MB, sem cair. Não foi testado depois de uso prolongado, quando ele já ocupa mais memória.
+A página do administrador continuou em 3 ms. Com 600 conexões enviando pedidos sem parar e sem ler, de dentro do Docker, o `gate` chegou ao limite de 64 MB, sem cair.
+
+Por isso, a versão `7eaa48a` usa 8 KB por buffer, e não 32. Com 210 conexões, 70 por porta, que enviam até 256 KB e não leem, ele ocupou 42 MB, também na segunda vez seguida; com 16 KB, 54 MB. Envio sem fim, uso prolongado e reabertura em massa não foram testados nela, pela regra de carga.
 
 ### Travamento do Docker em 25/12/2026
 
@@ -290,7 +292,7 @@ Protótipo em Go sobre o código da etapa 0, com PostgreSQL 18.7 e o papel `core
 ## Memória e portas
 
 - Fora do Docker, parados: PostgreSQL 59 MB, NATS 27 MB. O resto da [tabela](operacao.md#containers) é estimativa.
-- Com o `gate`: 3 MB parado e 12 MB com 200 conexões abertas, no protótipo; 6 MB e 14 MB na versão entregue, antes e depois do `make smoke`.
+- Com o `gate`: 3 MB parado e 12 MB com 200 conexões abertas, no protótipo; 7 MB e 18 MB na versão `7eaa48a`, antes e depois do `make smoke`. Os dez containers: 154 MB e 265 MB.
 - As portas 18080, 18081, 18090 e 18300 estavam livres. Nomes `*.localhost` apontam para esta máquina.
 
 ## O que não foi testado

@@ -18,7 +18,7 @@
 | `observability`, opcional | `grafana/otel-lgtm:0.44.0` | `GRAFANA_PORT`, 18300 | 1 GB · 1,5 GB |
 | `core-migrate`, `audit-migrate`, `nats-setup` | `flowbank` | | Rodam uma vez e saem |
 
-**A memória esperada é uma estimativa.** Na etapa 0, os dez containers ocuparam 126 MB parados e 208 MB depois do `make smoke`, ainda sem login, cujo cálculo de senha ocupa mais. Com tudo ligado, o pior caso é 3,6 GB dos cerca de 8 GB do Docker, que é dividido com outros containers do dono. O Compose aplica os limites, para que o FlowBank nunca tome a memória deles.
+**A memória esperada é uma estimativa.** Na etapa 0, os dez containers ocuparam 154 MB parados e 265 MB depois do `make smoke`, ainda sem login, cujo cálculo de senha ocupa mais. Com tudo ligado, o pior caso é 3,6 GB dos cerca de 8 GB do Docker, que é dividido com outros containers do dono. O Compose aplica os limites, para que o FlowBank nunca tome a memória deles.
 
 **Convivência com o que já roda na máquina.** O projeto do Compose se chama `flowbank`, com redes e volumes próprios. Nenhum banco ou broker publica porta, então as portas padrão de PostgreSQL, NATS, RabbitMQ, Redis e MongoDB não são disputadas. As quatro portas publicadas ficam na faixa 18000 e são configuráveis no `.env`. O FlowBank não usa, não para e não consulta containers de fora do projeto, e só o `gate` e a observabilidade [conseguiriam alcançá-los](servicos.md#saída-de-rede).
 
@@ -197,7 +197,7 @@ docker network inspect flowbank_core-db \
 
 1. O primeiro comando conta, por endereço, as conexões paradas no pedido de senha. O normal é nenhuma ou poucas.
 2. O segundo diz de que container é cada endereço. `flowbank-core-api-1` é o serviço `core-api`.
-3. Guardar o log dele e pará-lo: `docker compose logs <serviço> > suspeito.log` e `docker compose stop <serviço>`. Se ele não for do projeto, `docker logs <nome>` e `docker stop <nome>`. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.
+3. Guardar o log dele e pará-lo, com o nome que o segundo comando mostrou: `docker logs <nome> > suspeito.log 2>&1` e `docker stop <nome>`. O `2>&1` guarda também a saída de erro. `docker compose logs` não serve aqui: omite a última linha quando ela não termina. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.
 4. Tratar como invasão: não religar antes de achar a causa, [trocar os segredos](#trocar-um-segredo) dele e rodar `make verify`.
 
 ### Migração interrompida
