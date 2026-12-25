@@ -36,3 +36,14 @@ describe('rotas do administrador', () => {
     expect(screen.getByRole('main')).toBeTruthy()
   })
 })
+
+it.each(['/', '/entrar', '/nao-existe'])('o título da aba de %s termina em "· Administração FlowBank"', async (path) => {
+  document.head.innerHTML = ''
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('heading', { level: 1 })
+  expect(document.title).toMatch(/· Administração FlowBank$/)
+})

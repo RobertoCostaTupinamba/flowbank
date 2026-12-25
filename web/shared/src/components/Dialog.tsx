@@ -43,9 +43,9 @@ export function Dialog({
         onClose()
         resync()
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-lg p-6 backdrop:bg-slate-900/50"
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl p-6 text-ink backdrop:bg-ink/50"
     >
-      <h2 id={titleId} className="mb-4 text-lg font-semibold">
+      <h2 id={titleId} className="mb-4 text-xl font-bold">
         {title}
       </h2>
       {children}

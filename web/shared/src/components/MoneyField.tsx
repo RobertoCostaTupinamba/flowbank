@@ -21,7 +21,9 @@ export function MoneyField({ label, value, onChange, error, onBlur, 'aria-descri
         {label}
       </label>
       <div className="flex items-center gap-2">
-        <span aria-hidden="true">R$</span>
+        <span aria-hidden="true" className="text-2xl font-bold">
+          R$
+        </span>
         <input
           {...props}
           id={id}
@@ -31,7 +33,7 @@ export function MoneyField({ label, value, onChange, error, onBlur, 'aria-descri
           value={value}
           aria-invalid={message !== undefined}
           aria-describedby={[describedBy, message && `${id}-error`].filter(Boolean).join(' ') || undefined}
-          className={`min-h-11 w-full min-w-0 rounded-md border border-slate-400 bg-white px-3 aria-invalid:border-red-700 ${focusRing}`}
+          className={`min-h-14 w-full min-w-0 border-b-2 border-brand bg-white text-3xl font-bold aria-invalid:border-red-700 ${focusRing}`}
           onChange={(event) => onChange(event.target.value, parseCents(event.target.value))}
           onBlur={(event) => {
             setLeft(true)

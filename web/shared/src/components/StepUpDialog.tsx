@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ApiProblem } from '../problem'
-import { Button, focusRing } from './Button'
+import { Button } from './Button'
 import { Dialog } from './Dialog'
+import { fieldClass } from './TextField'
 
 const UNKNOWN = 'Não sabemos se o código foi confirmado. Espere o próximo código do aplicativo e tente de novo.'
 
@@ -82,7 +83,7 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
           value={code}
           readOnly={sending}
           onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-          className={`min-h-11 rounded-md border border-slate-400 px-3 tracking-widest ${focusRing}`}
+          className={`${fieldClass} text-center text-2xl tracking-widest`}
         />
         {message && (
           <p role="alert" className="text-sm text-red-700">

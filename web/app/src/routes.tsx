@@ -7,6 +7,7 @@ import { DepositsScreen } from './features/deposits/DepositsScreen'
 import { LogoutButton } from './features/auth/LogoutButton'
 import { SessionGate } from './features/auth/SessionGate'
 import { NotificationsBadge } from './features/notifications/NotificationsBadge'
+import { PendingNotice } from './pending/PendingNotice'
 import { LimitScreen } from './features/limits/LimitScreen'
 import { LoginCodeScreen } from './features/auth/LoginCodeScreen'
 import { LoginScreen } from './features/auth/LoginScreen'
@@ -30,8 +31,6 @@ const links = [
   { to: '/transferir', label: 'Transferir' },
   { to: '/depositos', label: 'Depósitos' },
   { to: '/transacoes', label: 'Histórico' },
-  { to: '/estornos', label: 'Estornos' },
-  { to: '/limite', label: 'Limite' },
   { to: '/avisos', label: 'Avisos' },
   { to: '/seguranca', label: 'Segurança' },
 ]
@@ -53,6 +52,7 @@ export const routes: RouteObject[] = [
         <Layout
           name="FlowBank"
           links={links}
+          notice={<PendingNotice />}
           actions={
             <>
               <NotificationsBadge />

@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
 import { focusRing } from './Button'
+import { TitleSuffix } from './TitleSuffix'
 
 // Fora do componente: a navegação entre os dois layouts monta outro Layout.
 let shownPath: string | undefined
@@ -9,13 +10,20 @@ export function Layout({
   name,
   links = [],
   actions,
+  notice,
+  titleSuffix = 'FlowBank',
 }: {
   name: string
   links?: { to: string; label: string }[]
   actions?: ReactNode
+  notice?: ReactNode
+  titleSuffix?: string
 }) {
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
+  // Menu recolhido na tela estreita; a partir de `sm` os links ficam sempre à mostra.
+  const [open, setOpen] = useState(false)
+  const menuId = useId()
   // Na troca de tela (não no carregamento), leva o foco ao conteúdo.
   useEffect(() => {
     // Se a tela nova já pôs o foco em um campo (autoFocus), ele fica lá.
@@ -24,38 +32,59 @@ export function Layout({
     shownPath = pathname
   }, [pathname])
   return (
-    <div className="min-h-screen">
-      <a href="#conteudo" className={`sr-only focus:not-sr-only focus:absolute focus:bg-white focus:p-2 ${focusRing}`}>
-        Ir para o conteúdo
-      </a>
-      <header className="border-b border-slate-300 bg-white">
-        <div className="mx-auto max-w-4xl px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-semibold">{name}</p>
-            {actions && <div className="flex items-center gap-2">{actions}</div>}
+    <TitleSuffix value={titleSuffix}>
+      <div className="min-h-screen">
+        <a
+          href="#conteudo"
+          className={`sr-only focus:not-sr-only focus:absolute focus:rounded-md focus:bg-white focus:p-2 focus:text-brand ${focusRing}`}
+        >
+          Ir para o conteúdo
+        </a>
+        {/* [--focus:white]: o anel de foco de tudo aqui dentro, inclusive das ações, fica branco sobre o roxo. */}
+        <header className="bg-brand text-white [--focus:white]">
+          <div className="mx-auto max-w-3xl px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-lg font-bold">{name}</p>
+              <div className="flex items-center gap-2">
+                {actions}
+                {links.length > 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-controls={menuId}
+                    onClick={() => setOpen(!open)}
+                    className={`min-h-11 rounded-full bg-brand-dark px-4 font-semibold sm:hidden ${focusRing}`}
+                  >
+                    Menu
+                  </button>
+                )}
+              </div>
+            </div>
+            {links.length > 0 && (
+              <nav aria-label="Principal">
+                <ul id={menuId} className={`mt-3 flex-col gap-1 sm:flex sm:flex-row sm:flex-wrap ${open ? 'flex' : 'hidden'}`}>
+                  {links.map((link) => (
+                    <li key={link.to}>
+                      <NavLink
+                        to={link.to}
+                        end={link.to === '/'}
+                        onClick={() => setOpen(false)}
+                        className={`flex min-h-11 items-center rounded-full px-3 font-medium hover:bg-brand-dark aria-[current=page]:bg-white aria-[current=page]:font-bold aria-[current=page]:text-brand-dark ${focusRing}`}
+                      >
+                        {link.label}
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
           </div>
-          {links.length > 0 && (
-            <nav aria-label="Principal">
-              <ul className="mt-2 flex flex-wrap gap-x-1">
-                {links.map((link) => (
-                  <li key={link.to}>
-                    <NavLink
-                      to={link.to}
-                      end={link.to === '/'}
-                      className={`flex min-h-11 items-center rounded-md px-2 text-slate-700 hover:underline aria-[current=page]:font-semibold aria-[current=page]:text-blue-800 aria-[current=page]:underline ${focusRing}`}
-                    >
-                      {link.label}
-                    </NavLink>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          )}
-        </div>
-      </header>
-      <main ref={main} id="conteudo" tabIndex={-1} className="mx-auto max-w-4xl px-4 py-6 outline-none">
-        <Outlet />
-      </main>
-    </div>
+        </header>
+        <main ref={main} id="conteudo" tabIndex={-1} className="mx-auto max-w-3xl px-5 py-8 outline-none">
+          {notice}
+          <Outlet />
+        </main>
+      </div>
+    </TitleSuffix>
   )
 }
