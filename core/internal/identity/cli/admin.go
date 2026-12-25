@@ -7,12 +7,9 @@ package cli
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
-	"encoding/base32"
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -294,17 +291,14 @@ func (t terminal) askAdmin(ctx context.Context, pool *pgxpool.Pool) (email strin
 
 // enroll mostra um segundo fator novo e os códigos de recuperação, e só volta sem erro depois de um código correto.
 func (t terminal) enroll(email string, key []byte) (f factor, err error) {
-	f.key, f.secret = key, make([]byte, 20)
-	_, _ = rand.Read(f.secret) // nunca falha desde o Go 1.24
+	secret, typed, uri := credential.NewTOTP(email)
+	f.key, f.secret = key, secret
 	codes, hashes, err := credential.NewRecoveryCodes()
 	if err != nil {
 		return f, err
 	}
 	f.hashes = hashes
-	typed := base32.StdEncoding.EncodeToString(f.secret)
-	uri := url.URL{Scheme: "otpauth", Host: "totp", Path: "/FlowBank:" + email,
-		RawQuery: url.Values{"issuer": {"FlowBank"}, "secret": {typed}}.Encode()}
-	picture, err := drawQR(uri.String())
+	picture, err := drawQR(uri)
 	if err != nil {
 		return f, err
 	}

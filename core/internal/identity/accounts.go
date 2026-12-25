@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,15 +36,21 @@ type accounts struct {
 	pool       *pgxpool.Pool
 	audience   string
 	browserKey []byte
+	mfaKey     []byte // cifra os segredos do segundo fator
 }
 
 func newAccounts(pool *pgxpool.Pool, audience string) (accounts, error) {
-	name := "browser_key_" + audience
-	key, err := secrets.Read(name)
-	if err == nil && len(key) != 32 {
-		err = fmt.Errorf("segredo %q: %d bytes em vez de 32", name, len(key))
+	a := accounts{pool: pool, audience: audience}
+	for name, key := range map[string]*[]byte{"browser_key_" + audience: &a.browserKey, "mfa_key": &a.mfaKey} {
+		var err error
+		if *key, err = secrets.Read(name); err != nil {
+			return a, err
+		}
+		if len(*key) != 32 {
+			return a, fmt.Errorf("segredo %q: %d bytes em vez de 32", name, len(*key))
+		}
 	}
-	return accounts{pool, audience, key}, err
+	return a, nil
 }
 
 // account é o que se lê antes de conferir uma senha, tudo na mesma consulta. epoch é o users.browser_epoch: o que
@@ -143,7 +150,7 @@ func (a accounts) refuse(ctx context.Context, actor *uuid.UUID, who uuid.UUID) e
 	if who == uuid.Nil {
 		subject = nil
 	}
-	if err := db.InTx(ctx, a.pool, func(tx pgx.Tx) error { return record(ctx, tx, "login_failed", actor, subject) }); err != nil {
+	if err := db.InTx(ctx, a.pool, func(tx pgx.Tx) error { return record(ctx, tx, "login_failed", noDetails, actor, subject) }); err != nil {
 		return err
 	}
 	return errInvalidCredentials
@@ -160,11 +167,12 @@ func (t *attempt) discount(ctx context.Context) {
 
 // entry é a sessão que open, em enter, criou ou cujo token trocou.
 type entry struct {
-	userID uuid.UUID
-	epoch  int32  // o users.browser_epoch lido com a senha, ou sob a trava de users
-	stage  string // "password" ou "full"
-	token  string
-	event  string // o que registrar se a sessão ficou completa
+	userID  uuid.UUID
+	epoch   int32  // o users.browser_epoch lido com a senha, ou sob a trava de users
+	stage   string // "password" ou "full"
+	token   string
+	event   string // o que registrar se a sessão ficou completa
+	details string // do evento, em JSON; vazio é noDetails
 }
 
 // enter termina um login, e tudo mais que entregue uma sessão completa. Em uma transação, executa open e registra o
@@ -178,7 +186,7 @@ func (a accounts) enter(ctx context.Context, open func(tx pgx.Tx) (entry, error)
 		if e, err = open(tx); err != nil || e.stage != "full" {
 			return err
 		}
-		return record(ctx, tx, e.event, &e.userID, &e.userID)
+		return record(ctx, tx, e.event, cmp.Or(e.details, noDetails), &e.userID, &e.userID)
 	})
 	if err != nil {
 		return err
@@ -222,7 +230,7 @@ func (a accounts) login(ctx context.Context, typed, password string, browser *st
 	}
 	err = a.enter(ctx, func(tx pgx.Tx) (entry, error) {
 		token, err := session.Create(ctx, tx, acc.id, acc.epoch, a.audience, stage, false)
-		return entry{acc.id, acc.epoch, stage, token, "login_succeeded"}, err
+		return entry{userID: acc.id, epoch: acc.epoch, stage: stage, token: token, event: "login_succeeded"}, err
 	})
 	if errors.Is(err, session.ErrStale) { // a credencial mudou durante a conferência
 		return "", a.refuse(ctx, nil, acc.id)
@@ -241,7 +249,7 @@ func (a accounts) logout(ctx context.Context) error {
 		if err := session.Revoke(ctx, tx, s); err != nil {
 			return err
 		}
-		return record(ctx, tx, "logout", &s.UserID, &s.UserID)
+		return record(ctx, tx, "logout", noDetails, &s.UserID, &s.UserID)
 	}); err != nil {
 		return err
 	}
@@ -290,7 +298,7 @@ func (a accounts) changePassword(ctx context.Context, current, next string) erro
 		}
 		required := a.audience == "admin"
 		if !required {
-			if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM second_factors WHERE user_id = $1 AND confirmed_at IS NOT NULL)", s.UserID).Scan(&required); err != nil {
+			if required, err = hasSecondFactor(ctx, tx, s.UserID); err != nil {
 				return e, err
 			}
 		}
@@ -314,8 +322,11 @@ func revokeOthers(ctx context.Context, tx pgx.Tx, s session.Session) (epoch int3
 	return epoch, err
 }
 
-// record deixa o evento de segurança, sem details. actor é quem fez, nil quando não se sabe; subject, a conta atingida.
-func record(ctx context.Context, tx pgx.Tx, action string, actor, subject *uuid.UUID) error {
-	_, err := tx.Exec(ctx, "SELECT record_security_event($1, $2, $3, '{}', $4)", action, actor, subject, telemetry.TraceID(ctx))
+const noDetails = "{}"
+
+// record deixa o evento de segurança. actor é quem fez, nil quando não se sabe; subject, a conta atingida. O formato de
+// details está em api/events.schema.json.
+func record(ctx context.Context, tx pgx.Tx, action, details string, actor, subject *uuid.UUID) error {
+	_, err := tx.Exec(ctx, "SELECT record_security_event($1, $2, $3, $4, $5)", action, actor, subject, details, telemetry.TraceID(ctx))
 	return err
 }
