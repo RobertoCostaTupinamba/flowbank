@@ -52,6 +52,12 @@ func TestCoreMigration(t *testing.T) {
 		if err != nil || len(plain) != 5 {
 			t.Fatalf("plain roles: %v, %v; want 5", plain, err)
 		}
+		var memberships int
+		err = db.Connect(t, "core_owner").QueryRow(t.Context(), `SELECT count(*) FROM pg_auth_members
+			WHERE pg_get_userbyid(member) LIKE 'core\_%'`).Scan(&memberships)
+		if err != nil || memberships != 0 {
+			t.Fatalf("%d inherited roles, %v; want 0", memberships, err)
+		}
 	})
 
 	t.Run("core_owner owns the database", func(t *testing.T) {

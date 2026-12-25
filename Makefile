@@ -20,6 +20,7 @@ vuln: ## consulta a base pública de vulnerabilidades do Go
 	$(GOVULNCHECK) ./...
 
 leaks: ## histórico versionado e o que ainda não foi para um commit
+	@git rev-parse --git-dir >/dev/null # fora do git, o gitleaks não examina nada e sai com 0
 	$(GITLEAKS) git --no-banner --redact .
 	$(GITLEAKS) git --no-banner --redact --pre-commit .
 	$(GITLEAKS) git --no-banner --redact --pre-commit --staged .
@@ -28,6 +29,7 @@ leaks: ## histórico versionado e o que ainda não foi para um commit
 contracts:
 	go test -count=1 ./api
 	@files="$$(sed -n 's/.* -o \([^ ]*\) .*/api\/\1/p' api/generate.go)"; \
+	test -n "$$files" || { echo "nenhum arquivo gerado encontrado em api/generate.go" >&2; exit 1; }; \
 	before="$$(cat $$files | shasum -a 256)"; \
 	go generate ./api || exit 1; \
 	test "$$before" = "$$(cat $$files | shasum -a 256)" || { echo "código gerado estava desatualizado; confira e grave o que make generate produziu" >&2; exit 1; }

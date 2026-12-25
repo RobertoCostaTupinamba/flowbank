@@ -6,7 +6,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -32,13 +31,7 @@ func TestContractsAreExactCopies(t *testing.T) {
 	}
 }
 
-var sqlComment = regexp.MustCompile(`--[^\n]*`)
-
-func TestSchemasAreCopies(t *testing.T) {
-	// Espaços viram um só, em vez de sumir: assim 'a b' e 'ab' continuam diferentes.
-	normalize := func(b []byte) string {
-		return strings.Join(strings.Fields(sqlComment.ReplaceAllString(string(b), "")), " ")
-	}
+func TestSchemasAreExactCopies(t *testing.T) {
 	for path, original := range map[string]string{
 		"core/migrations/0001_init.up.sql":   "core.sql",
 		"core/migrations/reconciliation.sql": "reconciliation.sql",
@@ -47,7 +40,7 @@ func TestSchemasAreCopies(t *testing.T) {
 		"risk/schema/schema.sql":             "risk.sql",
 	} {
 		t.Run(path, func(t *testing.T) {
-			if normalize(read(t, "../"+path)) != normalize(read(t, spec+"data/"+original)) {
+			if !bytes.Equal(read(t, "../"+path), read(t, spec+"data/"+original)) {
 				t.Errorf("%s differs from the approved %s", path, original)
 			}
 		})

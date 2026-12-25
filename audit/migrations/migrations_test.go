@@ -47,6 +47,12 @@ func TestAuditMigration(t *testing.T) {
 	if err != nil || plain != 2 {
 		t.Fatalf("%d plain roles, %v; want 2", plain, err)
 	}
+	var memberships int
+	err = owner.QueryRow(t.Context(), `SELECT count(*) FROM pg_auth_members
+		WHERE pg_get_userbyid(member) LIKE 'audit\_%'`).Scan(&memberships)
+	if err != nil || memberships != 0 {
+		t.Fatalf("%d inherited roles, %v; want 0", memberships, err)
+	}
 	var databaseOwner string
 	err = owner.QueryRow(t.Context(),
 		`SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()`).Scan(&databaseOwner)
