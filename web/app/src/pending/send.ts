@@ -14,7 +14,7 @@ export class NotSaved extends Error {
 const RETRY_MS = [1000, 2000, 4000]
 
 export const isUnknown = (problem: ApiProblem) => problem.code === 'no_response' || problem.status >= 500
-const isFinal = (problem: ApiProblem) =>
+export const isFinal = (problem: ApiProblem) =>
   [400, 404, 409, 422].includes(problem.status) || (problem.status === 403 && problem.code !== 'step_up_required')
 
 // Outra pessoa entrou: o cookie já não é o de quem criou a pendência. Mesma chave de shared/session.

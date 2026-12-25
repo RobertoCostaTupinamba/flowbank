@@ -1,16 +1,17 @@
-import { Card, EmptyState, MoneyField, ProblemAlert, Question, Skeleton, TextField, focusRing } from '@flowbank/shared/components'
+import { Card, EmptyState, MoneyField, ProblemAlert, Question, Skeleton, TextField } from '@flowbank/shared/components'
 import { formatCents, parseCents } from '@flowbank/shared/money'
 import { ApiProblem } from '@flowbank/shared/problem'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { api } from '../../api'
 import { Operation } from '../../pending/Operation'
-import { claim, listPending, savePending, type Pending } from '../../pending/store'
+import { listPending } from '../../pending/store'
+import { useStart } from '../../pending/useStart'
 import { meQuery, walletsQuery } from '../../queries'
 import type { components } from '../../schema'
+import { Choices } from './Choices'
 
 type Wallet = components['schemas']['Wallet']
-type Option = { id: string; label: string; detail?: string; disabled?: boolean }
 type Destination = { id: string; name: string }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -47,7 +48,7 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
   const [amount, setAmount] = useState('')
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string>()
-  const [operation, setOperation] = useState<Pending>()
+  const { operation, error: notSaved, start } = useStart(userId)
   // Só por envio do formulário: cada consulta gasta uma tentativa da pessoa no servidor.
   const lookup = useMutation({
     mutationFn: async (wallet_id: string) =>
@@ -119,19 +120,6 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
       p.body.destination_wallet_id === body.destination_wallet_id &&
       p.body.amount_cents === body.amount_cents,
   )
-
-  // A chave nasce aqui, uma vez, e é guardada antes de qualquer envio.
-  function confirm() {
-    const pending: Pending = { key: crypto.randomUUID(), route: '/transfers', body, sentAt: 0 }
-    const release = claim(pending.key)
-    try {
-      savePending(userId, pending)
-    } catch {
-      release()
-      return setError('Não foi possível guardar o pedido neste navegador. Nada foi enviado.')
-    }
-    setOperation(pending)
-  }
 
   if (step === 'source')
     return (
@@ -228,7 +216,7 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
       title="Confirme a transferência"
       submitLabel={duplicated ? 'Transferir outra vez' : 'Transferir'}
       onBack={() => go('description')}
-      onSubmit={confirm}
+      onSubmit={() => start({ route: '/transfers', body })}
     >
       <Card key="review" className="flex flex-col gap-1">
         <p className="text-3xl font-bold">{formatCents(body.amount_cents)}</p>
@@ -239,56 +227,11 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
       {duplicated && (
         <p className="font-medium">Já há um envio igual sem resposta. Confirmar cria outra transferência.</p>
       )}
-      {error && (
+      {notSaved && (
         <p role="alert" className="text-red-700">
-          {error}
+          {notSaved}
         </p>
       )}
     </Question>
-  )
-}
-
-function Choices({
-  legend,
-  options,
-  value,
-  onChange,
-  error,
-}: {
-  legend: string
-  options: Option[]
-  value: string
-  onChange: (id: string) => void
-  error?: string
-}) {
-  const name = useId()
-  return (
-    <fieldset className="flex flex-col gap-2" aria-describedby={error ? `${name}-error` : undefined}>
-      <legend className="sr-only">{legend}</legend>
-      {options.map((option) => (
-        <label
-          key={option.id}
-          className="flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border border-muted px-4 py-2 has-checked:border-brand has-checked:bg-brand-soft has-disabled:cursor-not-allowed has-disabled:text-muted"
-        >
-          <input
-            type="radio"
-            name={name}
-            checked={value === option.id}
-            disabled={option.disabled}
-            onChange={() => onChange(option.id)}
-            className={`size-5 accent-brand ${focusRing}`}
-          />
-          <span className="min-w-0 break-words">
-            <span className="block font-medium">{option.label}</span>
-            {option.detail && <span className="block text-sm text-muted">{option.detail}</span>}
-          </span>
-        </label>
-      ))}
-      {error && (
-        <p id={`${name}-error`} role="alert" className="text-sm text-red-700">
-          {error}
-        </p>
-      )}
-    </fieldset>
   )
 }

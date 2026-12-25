@@ -269,6 +269,15 @@ describe('transferir', () => {
     expect(heading('Para quem você quer transferir?')).toBeTruthy()
   })
 
+  it('resposta fora da tabela não é recusa: mantém a chave e não libera outra', async () => {
+    serve(problem(413, 'x', 'Grande demais.'))
+    await toReview()
+    await confirm()
+    expect(heading('Não sabemos se a operação foi concluída')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Nova transferência' })).toBeNull()
+    expect(listPending(me.id)).toHaveLength(1)
+  })
+
   it('second_factor_too_new diz quando o teto acaba', async () => {
     serve(problem(403, 'second_factor_too_new', 'Segundo fator recente.'))
     server.use(

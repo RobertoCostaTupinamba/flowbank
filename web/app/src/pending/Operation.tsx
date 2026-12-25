@@ -10,7 +10,7 @@ import { api } from '../api'
 import { meQuery } from '../queries'
 import type { components } from '../schema'
 import { rejectionText } from './labels'
-import { isUnknown, lastSentAt, lookup, NotSaved, send, sending, type Result } from './send'
+import { isFinal, lastSentAt, lookup, NotSaved, send, sending, type Result } from './send'
 import { claim, removePending, type Pending } from './store'
 
 // Lista vazia só é conclusiva 15 s depois do último envio.
@@ -68,8 +68,8 @@ export function Operation({
       const problem = error instanceof ApiProblem ? error : undefined
       if (problem?.code === 'unauthenticated') setState({ step: 'unauthenticated' })
       else if (problem?.code === 'step_up_required') setState({ step: 'stepUp' })
-      else if (!problem || isUnknown(problem) || problem.status === 429) setState({ step: 'unknown', problem })
-      else finish({ step: 'failed', problem })
+      else if (problem && isFinal(problem)) finish({ step: 'failed', problem })
+      else setState({ step: 'unknown', problem })
     }
   }, [finish, pending, userId])
 
