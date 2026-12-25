@@ -4,10 +4,12 @@ package bus
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -40,8 +42,9 @@ func Connect(ctx context.Context, service string) (*nats.Conn, jetstream.JetStre
 		return nil, nil, err
 	}
 	address := cmp.Or(os.Getenv("NATS_URL"), defaultURL)
-	if u, err := url.Parse(address); err != nil || u.Scheme != "tls" || u.Hostname() == "" || u.User != nil {
-		return nil, nil, fmt.Errorf("NATS_URL=%s: use tls://nome:porta, sem usuário nem senha", process.Quote(address))
+	if u, err := url.Parse(address); err != nil || u.Scheme != "tls" || u.Hostname() == "" || strings.ContainsAny(address, "@,") {
+		// Sem o valor: o nats.go lê uma lista, e uma senha pode estar em qualquer parte dela.
+		return nil, nil, errors.New("NATS_URL: use um endereço só, tls://nome:porta, sem usuário nem senha")
 	}
 	name := "nkey_" + service
 	seed, err := secrets.Read(name)

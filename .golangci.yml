@@ -23,6 +23,7 @@ linters:
             - "!**/core/internal/coretest/*.go"
             - "!**/core/internal/ledger/ledgertest/*.go"
             - "!**/core/internal/session/sessiontest/*.go"
+            - "!**/internal/containertest/*.go"
             - "!**/internal/pgtest/*.go"
             - "!**/internal/natstest/*.go"
           deny:
@@ -30,6 +31,7 @@ linters:
             - {pkg: flowbank/core/internal/coretest, desc: só testes o usam}
             - {pkg: flowbank/core/internal/ledger/ledgertest, desc: "só testes o usam; o Fake move dinheiro sem conferir nada"}
             - {pkg: flowbank/core/internal/session/sessiontest, desc: só testes o usam}
+            - {pkg: flowbank/internal/containertest, desc: só testes o usam}
             - {pkg: flowbank/internal/pgtest, desc: só testes o usam}
             - {pkg: flowbank/internal/natstest, desc: só testes o usam}
         gate: # lê o que passa entre o navegador e as páginas, então nada de terceiros entra nele

@@ -137,14 +137,14 @@ func drain(ctx context.Context, servers []*http.Server) {
 // TimeLimit responde em problem+json quando next não consegue: 503 ao que passar de 10 s, inclusive a um corpo que não
 // chega, e 500 a um pânico, que vai para o log sem o valor dele.
 func TimeLimit(next http.Handler) http.Handler {
-	limited := http.TimeoutHandler(logPanic(next), requestTimeout,
+	limited := http.TimeoutHandler(LogPanic(next), requestTimeout,
 		`{"title":"Serviço indisponível no momento.","status":503,"code":"temporarily_unavailable"}`)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Antes de responder, o net/http ainda espera o resto do corpo. Vencer junto com o limite cancelaria a requisição
 		// e tiraria o texto do 503.
 		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestTimeout + time.Second))
 		defer func() {
-			if recover() != nil { // logPanic já registrou; o TimeoutHandler descartou o que next escreveu
+			if recover() != nil { // LogPanic já registrou; o TimeoutHandler descartou o que next escreveu
 				w.Header().Set("Content-Type", problemType)
 				w.WriteHeader(http.StatusInternalServerError)
 				_, _ = io.WriteString(w, `{"title":"Algo deu errado.","status":500,"code":"internal_error"}`)
@@ -166,10 +166,12 @@ func (w typed) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
-func logPanic(next http.Handler) http.Handler {
+// LogPanic registra o tipo e o lugar de um pânico de next, que o http.TimeoutHandler perde, e o repassa. O valor não vai
+// para o log: pode ter dado de alguém.
+func LogPanic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
-			if p := recover(); p != nil { // o valor pode ter dado de alguém
+			if p := recover(); p != nil {
 				slog.ErrorContext(r.Context(), "pânico no tratador", "type", fmt.Sprintf("%T", p), "place", panicPlace())
 				panic(p)
 			}

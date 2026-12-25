@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
 	"net/http"
 	"path"
-	"runtime/debug"
 	"strings"
 	"time"
 
@@ -21,6 +19,7 @@ import (
 
 	"flowbank/core/internal/session"
 	"flowbank/pkg/platform/db"
+	"flowbank/pkg/platform/process"
 )
 
 const (
@@ -35,7 +34,7 @@ const (
 func Handler(audience string, api http.Handler, static fs.FS, pool *pgxpool.Pool) http.Handler {
 	crossOrigin := http.NewCrossOriginProtection()
 	crossOrigin.SetDenyHandler(http.HandlerFunc(errCrossOrigin.write))
-	limited := http.TimeoutHandler(logPanic(authenticate(audience, pool, readBody(otelhttp.RouteMiddleware(api)))), requestTimeout, "")
+	limited := http.TimeoutHandler(process.LogPanic(authenticate(audience, pool, readBody(otelhttp.RouteMiddleware(api)))), requestTimeout, "")
 
 	mux := http.NewServeMux()
 	// Quem chama está fora do sistema: o trace_id é sempre nosso.
@@ -76,7 +75,7 @@ func finish(next http.Handler) http.Handler {
 		trace.SpanFromContext(r.Context()).SetAttributes(semconv.URLQuery("")) // a busca do administrador leva e-mail
 		w.Header().Set("Cache-Control", "no-store")
 		defer func() {
-			if recover() != nil { // logPanic já registrou; o TimeoutHandler descartou o que o tratador escreveu
+			if recover() != nil { // LogPanic já registrou; o TimeoutHandler descartou o que o tratador escreveu
 				errInternal.write(w, r)
 			}
 		}()
@@ -112,19 +111,6 @@ func (w *response) Write(b []byte) (int, error) {
 		return len(b), nil
 	}
 	return w.ResponseWriter.Write(b)
-}
-
-// logPanic registra a causa e a pilha, que o TimeoutHandler perde ao repassar o pânico.
-func logPanic(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if p := recover(); p != nil {
-				slog.ErrorContext(r.Context(), "pânico no tratador", "error", logText(fmt.Errorf("%v", p)), "stack", string(debug.Stack()))
-				panic(p)
-			}
-		}()
-		next.ServeHTTP(w, r)
-	})
 }
 
 // authenticate exige sessão completa em tudo, menos nas rotas listadas aqui.

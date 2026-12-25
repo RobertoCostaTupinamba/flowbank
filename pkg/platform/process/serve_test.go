@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -193,6 +194,18 @@ func TestAddressInUse(t *testing.T) {
 	}
 }
 
+type syncBuffer struct {
+	sync.Mutex
+	content bytes.Buffer // sem embutir: o ReadFrom dele escaparia da trava
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.Lock()
+	defer b.Unlock()
+	return b.content.Write(p)
+}
+func (b *syncBuffer) String() string { b.Lock(); defer b.Unlock(); return b.content.String() }
+
 func TestServerLimits(t *testing.T) {
 	t.Parallel()
 	addr := freeAddr(t)
@@ -240,7 +253,7 @@ func TestServerLimits(t *testing.T) {
 		}
 	})
 	t.Run("a panic gives a 500 and stays private", func(t *testing.T) {
-		var log bytes.Buffer
+		var log syncBuffer // TestStopGivesUpOnAStuckRequest roda junto e também escreve
 		before := slog.Default()
 		slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 		status, header, body, _ := exchange(t, "GET /panic HTTP/1.1\r\nHost: x\r\n\r\n", 5*time.Second)

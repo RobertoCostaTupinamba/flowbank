@@ -350,7 +350,7 @@ func TestPanic(t *testing.T) {
 		http.SetCookie(w, session.Cookie("app", "x"))
 		w.WriteHeader(200)
 		_, _ = io.WriteString(w, "half an answer")
-		panic("boom")
+		panic(errors.New("boom"))
 	}))
 	if len(res.Header["Set-Cookie"]) != 0 {
 		t.Error("an error set a cookie")
@@ -359,8 +359,8 @@ func TestPanic(t *testing.T) {
 	if strings.Contains(fmt.Sprint(p), "boom") {
 		t.Errorf("the answer tells the cause: %+v", p)
 	}
-	if !strings.Contains(log.String(), "boom") || !strings.Contains(log.String(), "web_test.go") {
-		t.Errorf("the log has no cause or no stack: %s", log)
+	if text := log.String(); strings.Contains(text, "boom") || !strings.Contains(text, "*errors.errorString") || !strings.Contains(text, "web_test.go:") || strings.Contains(text, "goroutine") {
+		t.Errorf("the log has %s, want the type and the place, without the value", text)
 	}
 }
 
