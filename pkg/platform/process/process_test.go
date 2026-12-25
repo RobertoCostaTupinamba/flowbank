@@ -46,6 +46,26 @@ func TestAddresses(t *testing.T) {
 	}
 }
 
+// Quem põe um endereço completo na variável põe junto a senha.
+func TestErrorsDoNotRepeatAPassword(t *testing.T) {
+	const value = "postgres://core_api:hunter2@db/flowbank."
+	for name, read := range map[string]func() (string, error){
+		"listen": func() (string, error) { return ListenAddr("SOME_ADDR", "x:1") },
+		"listen, with a port": func() (string, error) {
+			t.Setenv("SOME_ADDR", "core_api.hunter2@db:80")
+			return ListenAddr("SOME_ADDR", "x:1")
+		},
+		"host":        func() (string, error) { return HostAddr("SOME_ADDR", "x:1") },
+		"destination": WebhookDestination,
+	} {
+		t.Setenv("SOME_ADDR", value)
+		t.Setenv("WEBHOOK_DESTINATION", value)
+		if got, err := read(); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: got %q, %v; want an error without the password", name, got, err)
+		}
+	}
+}
+
 func TestWebhookDestination(t *testing.T) {
 	t.Setenv("WEBHOOK_DESTINATION", "") // devolve o valor original no fim
 	for value, ok := range map[string]bool{"flowbank-test": true, "": false, "flowbank.local": false} {
@@ -65,28 +85,42 @@ func TestWebhookDestination(t *testing.T) {
 
 func TestExitCode(t *testing.T) {
 	failure := errors.New("some failure")
-	interrupted := func(ctx context.Context) error {
-		if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
-			t.Error(err)
+	interruptedBy := func(s syscall.Signal) func(context.Context) error {
+		return func(ctx context.Context) error {
+			if err := syscall.Kill(syscall.Getpid(), s); err != nil {
+				t.Error(err)
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(5 * time.Second):
+				t.Error("the signal did not reach the context")
+			}
+			return failure
 		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(5 * time.Second):
-			t.Error("the signal did not reach the context")
-		}
-		return failure
+	}
+	interrupted := interruptedBy(syscall.SIGTERM)
+	// Um laço quebra, e o sinal chega enquanto o resto ainda termina.
+	brokenThenInterrupted := func(ctx context.Context) error {
+		return Serve(ctx, nil, Loop{"broken", func(context.Context) error { return failure }},
+			Loop{"other", func(alive context.Context) error {
+				<-alive.Done()
+				_ = interrupted(ctx)
+				return nil
+			}})
 	}
 	for name, tc := range map[string]struct {
 		run  func(context.Context, string, func(context.Context) error) int
 		body func(context.Context) error
 		want int
 	}{
-		"task done":                {Run, func(context.Context) error { return nil }, 0},
-		"task failed":              {Run, func(context.Context) error { return failure }, 1},
-		"task interrupted":         {Run, interrupted, 1}, // quem espera por ela não pode seguir como se tivesse terminado
-		"daemon failed":            {Daemon, func(context.Context) error { return failure }, 1},
-		"daemon asked to stop":     {Daemon, interrupted, 0},
-		"daemon stopped by itself": {Daemon, func(context.Context) error { return nil }, 0},
+		"task done":                         {Run, func(context.Context) error { return nil }, 0},
+		"task failed":                       {Run, func(context.Context) error { return failure }, 1},
+		"task interrupted":                  {Run, interrupted, 1}, // quem espera por ela não pode seguir como se tivesse terminado
+		"daemon failed":                     {Daemon, func(context.Context) error { return failure }, 1},
+		"daemon asked to stop":              {Daemon, interrupted, 0},
+		"daemon, SIGINT":                    {Daemon, interruptedBy(syscall.SIGINT), 0},
+		"daemon broken, then asked to stop": {Daemon, brokenThenInterrupted, 1},
+		"daemon stopped by itself":          {Daemon, func(context.Context) error { return nil }, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := tc.run(t.Context(), "test", tc.body); got != tc.want {

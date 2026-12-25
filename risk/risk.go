@@ -10,7 +10,7 @@ import (
 	"os"
 	"slices"
 
-	"flowbank/pkg/platform/broker"
+	"flowbank/pkg/platform/bus"
 	"flowbank/pkg/platform/process"
 	"flowbank/pkg/platform/sqlite"
 	"flowbank/risk/schema"
@@ -32,7 +32,7 @@ func Run(ctx context.Context, args []string, _ io.Reader, _, errOut io.Writer) i
 
 // serve abre os dados e o broker e espera o fim. Ainda não lê nada.
 func serve(ctx context.Context) error {
-	nc, _, err := broker.Connect(ctx, "risk")
+	nc, _, err := bus.Connect(ctx, "risk")
 	if err != nil {
 		return err
 	}
@@ -42,7 +42,7 @@ func serve(ctx context.Context) error {
 		return fmt.Errorf("DATA_FILE: %w", err)
 	}
 	defer process.Close("SQLite", func() { _ = data.Close() })
-	if err := broker.Wait(ctx, nc); err != nil {
+	if err := bus.Wait(ctx, nc); err != nil {
 		return err
 	}
 	slog.InfoContext(ctx, "pronto")

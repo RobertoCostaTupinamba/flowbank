@@ -9,6 +9,8 @@ import (
 	"net/url"
 
 	_ "modernc.org/sqlite"
+
+	"flowbank/pkg/platform/process"
 )
 
 // O que toda conexão recebe ao abrir. As transações pedem a escrita já no BEGIN: só uma grava por vez, e as outras
@@ -25,10 +27,10 @@ const schemaVersion = 1
 func Open(ctx context.Context, path, schema string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+options)
 	if err != nil {
-		return nil, fmt.Errorf("abrir %s: %w", path, err)
+		return nil, fmt.Errorf("abrir %s: %w", process.Quote(path), err)
 	}
 	if err := apply(ctx, db, schema); err != nil {
-		return nil, fmt.Errorf("abrir %s: %w", path, errors.Join(err, db.Close()))
+		return nil, fmt.Errorf("abrir %s: %w", process.Quote(path), errors.Join(err, db.Close()))
 	}
 	return db, nil
 }

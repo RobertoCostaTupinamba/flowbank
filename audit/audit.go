@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"flowbank/audit/migrations"
-	"flowbank/pkg/platform/broker"
+	"flowbank/pkg/platform/bus"
 	"flowbank/pkg/platform/db"
 	"flowbank/pkg/platform/migrate"
 	"flowbank/pkg/platform/process"
@@ -51,7 +51,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	nc, _, err := broker.Connect(ctx, "audit")
+	nc, _, err := bus.Connect(ctx, "audit")
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	defer process.Close("PostgreSQL do core", core.Close)
-	if err := broker.Wait(ctx, nc); err != nil {
+	if err := bus.Wait(ctx, nc); err != nil {
 		return err
 	}
 	slog.InfoContext(ctx, "pronto")

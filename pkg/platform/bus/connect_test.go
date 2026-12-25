@@ -27,6 +27,23 @@ func eventually(t *testing.T, limit time.Duration, what string, ok func() bool) 
 	}
 }
 
+func TestConnectRefusesABadAddress(t *testing.T) {
+	for _, value := range []string{"nats", "nats://nats:4222", "tls://", ":", "tls://user:hunter2@nats:4222", "tls://hunter2@nats:4222", "nats://user:hunter2@nats:x"} {
+		t.Setenv("NATS_URL", value)
+		nc, _, err := Connect(t.Context(), "audit")
+		if err == nil {
+			nc.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "NATS_URL") || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: got %v, want an error that names the variable, without the password", value, err)
+		}
+	}
+	t.Setenv("RETRY_BASE", "user:hunter2@x")
+	if _, err := RetryDelays(); err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("RETRY_BASE: got %v", err)
+	}
+}
+
 func TestConnect(t *testing.T) {
 	server := natstest.Start(t, "../../../deploy/nats/nats.conf")
 	dir := t.TempDir()

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/nats-io/nkeys"
 
+	"flowbank/pkg/platform/process"
 	"flowbank/pkg/platform/secrets"
 	"flowbank/pkg/platform/tlsconf"
 )
@@ -22,6 +24,7 @@ const (
 	// apiPrefix é o caminho até a conta BUS, que guarda os fluxos; está em deploy/nats/nats.conf.
 	apiPrefix     = "BUS.API"
 	reconnectWait = time.Second
+	waitTimeout   = 30 * time.Second
 	pingInterval  = 10 * time.Second // o padrão, 2 min, deixaria uma conexão muda por 6 min
 
 	// maxFailures é quantas entregas podem falhar. A seguinte vai para as mensagens mortas.
@@ -30,11 +33,15 @@ const (
 
 // Connect entra em NATS_URL, ou em tls://nats:4222 sem ela, com a chave nkey_<service>. Não espera o broker: se
 // ele não responder na primeira tentativa, devolve a conexão assim mesmo, que segue tentando para sempre e
-// registra o motivo no log. Quem precisa dele para começar confere IsConnected. Enquanto está fora, publicar
-// falha na hora. Só dão erro o ctx encerrado e um segredo ausente ou inválido.
+// registra o motivo no log. Quem precisa dele para começar chama Wait. Enquanto está fora, publicar falha na
+// hora. Só dão erro o ctx encerrado, um NATS_URL que nunca funcionaria e um segredo ausente ou inválido.
 func Connect(ctx context.Context, service string) (*nats.Conn, jetstream.JetStream, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
+	}
+	address := cmp.Or(os.Getenv("NATS_URL"), defaultURL)
+	if u, err := url.Parse(address); err != nil || u.Scheme != "tls" || u.Hostname() == "" || u.User != nil {
+		return nil, nil, fmt.Errorf("NATS_URL=%s: use tls://nome:porta, sem usuário nem senha", process.Quote(address))
 	}
 	name := "nkey_" + service
 	seed, err := secrets.Read(name)
@@ -54,7 +61,7 @@ func Connect(ctx context.Context, service string) (*nats.Conn, jetstream.JetStre
 		return nil, nil, err
 	}
 	reason := "" // a cada segundo, o mesmo motivo encheria o log; o nats.go chama um tratador por vez
-	nc, err := nats.Connect(cmp.Or(os.Getenv("NATS_URL"), defaultURL),
+	nc, err := nats.Connect(address,
 		nats.Name(service),
 		nats.Nkey(public, key.Sign),
 		nats.Secure(tlsConfig),
@@ -92,11 +99,25 @@ func Connect(ctx context.Context, service string) (*nats.Conn, jetstream.JetStre
 	return nc, js, nil
 }
 
+// Wait espera a conexão por até 30 s: o broker e quem precisa dele começam juntos.
+func Wait(ctx context.Context, nc *nats.Conn) error {
+	ctx, cancel := context.WithTimeout(ctx, waitTimeout)
+	defer cancel()
+	for !nc.IsConnected() {
+		select {
+		case <-time.After(100 * time.Millisecond):
+		case <-ctx.Done():
+			return fmt.Errorf("o NATS não respondeu: %w", ctx.Err())
+		}
+	}
+	return nil
+}
+
 // RetryDelays são as esperas depois da 1ª à 7ª falha: RETRY_BASE, ou 2 s sem ela, e o dobro a cada vez.
 func RetryDelays() ([]time.Duration, error) {
 	base, err := time.ParseDuration(cmp.Or(os.Getenv("RETRY_BASE"), "2s"))
 	if err != nil || base < time.Millisecond {
-		return nil, fmt.Errorf("RETRY_BASE=%q: use uma duração de 1ms ou mais, como 2s", os.Getenv("RETRY_BASE"))
+		return nil, fmt.Errorf("RETRY_BASE=%s: use uma duração de 1ms ou mais, como 2s", process.Quote(os.Getenv("RETRY_BASE")))
 	}
 	delays := make([]time.Duration, maxFailures-1)
 	for i := range delays {

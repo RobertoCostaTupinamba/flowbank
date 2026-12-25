@@ -12,8 +12,6 @@ import (
 	"flowbank/pkg/platform/bus"
 )
 
-const brokerTimeout = 30 * time.Second
-
 // Sem prazo nem limite, e ninguém apaga mensagem: auditoria e risco releem o passado.
 var streams = []jetstream.StreamConfig{
 	{Name: "CORE", Subjects: []string{"core.>"}, DenyDelete: true, DenyPurge: true, Duplicates: 2 * time.Minute},
@@ -33,7 +31,7 @@ var readers = []struct {
 // Setup cria os fluxos e os leitores; repetir não muda nada, a não ser as esperas, se RETRY_BASE mudou. Um fluxo
 // que já exista com outra configuração dá erro. js é a conexão de nats-setup, a única que pode fazer isto.
 func Setup(ctx context.Context, js jetstream.JetStream) error {
-	if err := waitForBroker(ctx, js); err != nil {
+	if err := bus.Wait(ctx, js.Conn()); err != nil {
 		return err
 	}
 	for _, config := range streams {
@@ -59,7 +57,7 @@ func ResetReader(ctx context.Context, js jetstream.JetStream, reader string) err
 		if _, err := bus.RetryDelays(); err != nil { // antes de apagar: sem ela, o leitor não voltaria
 			return err
 		}
-		if err := waitForBroker(ctx, js); err != nil {
+		if err := bus.Wait(ctx, js.Conn()); err != nil {
 			return err
 		}
 		if err := js.DeleteConsumer(ctx, r.stream, r.name); err != nil && !errors.Is(err, jetstream.ErrConsumerNotFound) {
@@ -84,18 +82,6 @@ func createReader(ctx context.Context, js jetstream.JetStream, stream, name stri
 	})
 	if err != nil {
 		return fmt.Errorf("criar o leitor %s: %w", name, err)
-	}
-	return nil
-}
-
-// waitForBroker dá ao NATS 30 s para subir; os dois começam juntos.
-func waitForBroker(ctx context.Context, js jetstream.JetStream) error {
-	ctx, cancel := context.WithTimeout(ctx, brokerTimeout)
-	defer cancel()
-	for !js.Conn().IsConnected() {
-		if !sleep(ctx, 100*time.Millisecond) {
-			return fmt.Errorf("o NATS não respondeu: %w", ctx.Err())
-		}
 	}
 	return nil
 }
