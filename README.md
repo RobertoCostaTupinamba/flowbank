@@ -19,6 +19,19 @@ São dois administradores porque certos atos, como um estorno acima de R$ 1.000,
 
 Rode `make secrets` com o seu usuário, sem `sudo`. Os containers usam o mesmo usuário, e só ele lê os segredos.
 
+## Usar, com contas fictícias
+
+Tudo é inventado: use e-mails como `ana@exemplo.test`, que nenhuma mensagem é enviada. Para ver os dois lados, abra a segunda pessoa em outro perfil do navegador.
+
+1. **Crie as duas contas** em http://flowbank.localhost:18080, em **Criar conta**. A senha tem no mínimo 12 caracteres e não há como recuperá-la.
+2. **Crie uma carteira** para cada uma, em **Carteiras**.
+3. **Deposite:** **Depósitos**, **Novo depósito**, valor, **Pedir depósito**, **Acompanhar o depósito**, **Pagar na página do provedor**. A página abre em outra aba, no endereço do provedor. Escolha uma conta fictícia e **Pagar**: o depósito passa sozinho a **Creditado**. As contas A e B começam com R$ 100.000,00, e a C com R$ 50,00.
+4. **Transfira:** a segunda pessoa abre a carteira dela e copia o **Código para receber**. A primeira o cola em **Transferir**. O saldo e o **Extrato** mudam dos dois lados, e quem recebeu ganha um aviso.
+
+A página do provedor não tem uma lista: chega-se a cada cobrança pelo botão do depósito. Para repor uma conta fictícia, com o valor em centavos: `docker compose exec provider flowbank provider account fund c 10000`.
+
+**Segundo fator:** em **Segurança**, **Ligar o segundo fator**. Confirme a senha, leia o QR code com um aplicativo autenticador, digite o código e guarde os dez códigos de recuperação. Daí em diante, a entrada pede também um código. Sem o segundo fator, cada pessoa envia até R$ 1.000,00 por dia a outras. Acima disso, só com ele ligado **há 24 horas**, e a tela pede um código de novo quando o último tem mais de 5 minutos.
+
 ## Endereços
 
 Só respondem nesta máquina.
@@ -57,10 +70,10 @@ Uma porta já está em uso? Troque-a no `.env`. O [.env.example](.env.example) m
 
 ## O que ainda não funciona
 
-Esta é só a fundação. O sistema sobe, guarda os administradores e protege as rotas, mas:
+A conta e o dinheiro do cliente estão prontos. Ainda faltam:
 
-- as telas abrem vazias. Cadastro e login respondem "ainda não disponível" (501), e o resto pede uma sessão (401), que ainda não há como abrir;
-- a auditoria e o risco ficam ligados, mas ainda não leem os eventos;
-- a página de pagamento do provedor é só um aviso;
-- `make verify`, `make demo` e os comandos de conferência da documentação ainda não existem;
-- a observabilidade recebe os dados, mas não tem painéis nem alertas.
+- **o administrador:** a conta dele existe e o servidor já aceita a entrada, mas as telas dizem "Tela em construção";
+- **o estorno e a redução do próprio limite:** respondem "ainda não está disponível" (501);
+- **a auditoria e o risco:** ficam ligados, mas ainda não leem os eventos;
+- **`make verify`, `make demo` e os comandos de conferência da documentação:** ainda não existem;
+- **a observabilidade:** recebe os dados, mas não tem painéis nem alertas.

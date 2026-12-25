@@ -14,8 +14,10 @@ import (
 
 	"flowbank/core/internal/appapi"
 	"flowbank/core/internal/coretest"
+	"flowbank/core/internal/payments"
 	"flowbank/core/internal/session"
 	"flowbank/pkg/platform/db"
+	"flowbank/pkg/platform/telemetry"
 	"flowbank/pkg/testkit"
 )
 
@@ -27,6 +29,7 @@ func TestTransfer(t *testing.T) {
 	t.Run("not found", w.notFound)
 	t.Run("rejected", w.rejected)
 	t.Run("above the ceiling", w.aboveCeiling)
+	t.Run("trace of the request", w.traced)
 	t.Run("session that ends during the transfer", w.sessionEnds)
 	t.Run("limit lowered during the transfer", w.limitLowered)
 	coretest.WantReconciled(t, w.pg)
@@ -35,6 +38,24 @@ func TestTransfer(t *testing.T) {
 func transaction(t *testing.T, res response) appapi.Transaction {
 	t.Helper()
 	return decode[appapi.Transaction](t, res, http.StatusCreated)
+}
+
+// Regra 7: a linha leva ao trace do pedido. Direto no módulo, porque pelo HTTP o trace é sorteado do lado de lá.
+func (w *world) traced(t *testing.T) {
+	const trace = "4bf92f3577b34da6a3ce929d0e0e4736"
+	ana := w.customer(t, never)
+	from, to := w.wallet(t, ana, 1000), w.wallet(t, w.customer(t, never), 0)
+	h, err := payments.NewAppHandler(w.pool)
+	must(t, err)
+	ctx := telemetry.WithTraceID(session.NewContext(t.Context(), session.Session{UserID: ana.ID, Audience: "app", Stage: "full"}), trace)
+	key := uuid.New()
+	_, err = h.CreateTransfer(ctx, appapi.CreateTransferRequestObject{
+		Params: appapi.CreateTransferParams{IdempotencyKey: key},
+		Body:   &appapi.CreateTransferJSONRequestBody{SourceWalletId: from, DestinationWalletId: to, AmountCents: 10}})
+	must(t, err)
+	if got := scan[string](t, w.pg, "SELECT trace_id FROM transactions WHERE idempotency_key = $1", key); got != trace {
+		t.Errorf("trace_id %s, want the one of the request, %s", got, trace)
+	}
 }
 
 func (w *world) concluded(t *testing.T) {
@@ -118,6 +139,13 @@ func (w *world) sameKey(t *testing.T) {
 		t.Error("Bia got the transfer of Ana")
 	}
 	w.wantBalance(t, from, 1000)
+
+	// O id de um depósito é a chave do crédito dele, que é outro tipo de movimento: não ocupa a da transferência.
+	credited := scan[uuid.UUID](t, w.pg, "SELECT id FROM deposits WHERE wallet_id = $1", from)
+	transaction(t, w.transfer(t, ana, credited, from, to, 300))
+	w.wantRecorded(t, credited, 2)
+	w.wantBalance(t, from, 700)
+	transaction(t, w.transfer(t, bia, uuid.New(), to, from, 300))
 
 	// A rejeição também consome a chave, mesmo que agora houvesse saldo.
 	key = uuid.New()

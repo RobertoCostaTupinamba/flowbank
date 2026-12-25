@@ -96,7 +96,11 @@ func readNotice(body []byte) (notice, error) {
 	if json.Unmarshal(body, &content) != nil || content.Data.Reference == uuid.Nil || content.Data.AmountCents < 1 {
 		return notice{}, errors.New("o corpo do aviso é ilegível")
 	}
-	status := providerclient.ChargeStatus(strings.TrimPrefix(content.Type, "charge."))
+	name, known := strings.CutPrefix(content.Type, "charge.")
+	status := providerclient.ChargeStatus(name)
+	if !known || status == lost { // lost é conclusão do core: nenhum aviso pode dizê-la
+		status = ""
+	}
 	return notice{content.Data.Reference, status, content.Data.AmountCents}, nil
 }
 

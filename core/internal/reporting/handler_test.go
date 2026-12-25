@@ -77,6 +77,21 @@ func (s scene) reject(t *testing.T, from, to uuid.UUID) uuid.UUID {
 	return s.transfer(t, ledger.TransferParams{InitiatedBy: owner, SourceID: from, DestinationID: to, AmountCents: 1, RejectionCode: "insufficient_funds"})
 }
 
+// today devolve o dia de São Paulo, pelo relógio do banco. O painel conta a partir de hoje: no último minuto do dia, today
+// espera a virada, para que a cena montada com ele não seja lida no dia seguinte.
+func today(t *testing.T, pg *testkit.PG, zone *time.Location) (y int, m time.Month, d int) {
+	t.Helper()
+	var now time.Time
+	if err := pg.Owner.QueryRow(t.Context(), "SELECT clock_timestamp()").Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	soon := now.Add(time.Minute).In(zone)
+	if soon.Day() != now.In(zone).Day() {
+		time.Sleep(time.Minute)
+	}
+	return soon.Date()
+}
+
 func as(t *testing.T, p *coretest.Person) context.Context {
 	return session.NewContext(t.Context(), session.Session{UserID: p.ID, Audience: "app", Stage: "full"})
 }
@@ -327,12 +342,12 @@ func TestReporting(t *testing.T) {
 
 	// O painel conta pelo dia em que a transferência começou (business_day); o extrato, pelo dia em que foi gravada.
 	t.Run("start day and write day around the 30th day", func(t *testing.T) {
-		s := base.with(t)
 		zone, err := time.LoadLocation("America/Sao_Paulo")
 		if err != nil {
 			t.Fatal(err)
 		}
-		y, m, d := time.Now().In(zone).Date()
+		y, m, d := today(t, base.pg, zone) // antes de with, que já credita hoje
+		s := base.with(t)
 		date := func(daysAgo int) time.Time { return time.Date(y, m, d-daysAgo, 0, 0, 0, 0, time.UTC) }
 		// Começa no dia anterior e é gravada um segundo depois da meia-noite de writtenAgo.
 		cross := func(writtenAgo int, cents int64) (id uuid.UUID) {
@@ -371,12 +386,12 @@ func TestReporting(t *testing.T) {
 	})
 
 	t.Run("dashboard", func(t *testing.T) {
-		s := base.with(t)
 		zone, err := time.LoadLocation("America/Sao_Paulo")
 		if err != nil {
 			t.Fatal(err)
 		}
-		y, m, d := time.Now().In(zone).Date()
+		y, m, d := today(t, base.pg, zone) // antes de with, que já credita hoje
+		s := base.with(t)
 		at := func(daysAgo, hour, minute int, cents int64) {
 			coretest.At(t, s.pg, time.Date(y, m, d-daysAgo, hour, minute, 0, 0, zone), func() { s.send(t, s.a1, s.b, cents) })
 		}

@@ -1,6 +1,6 @@
 # Arquitetura do FlowBank
 
-**Situação: aprovada pelo dono em 24/12/2026, com todos os padrões.** Nada foi implementado ainda.
+**Situação: aprovada pelo dono em 24/12/2026, com todos os padrões.** A [etapa 0](etapas.md) está pronta, e a etapa 1, conta e dinheiro, está em construção.
 
 O FlowBank simula transferências de dinheiro entre pessoas, com administradores, provedor de pagamentos, auditoria e detecção de suspeitas. Serve também para praticar sistemas distribuídos e para ser atacado, depois de pronto, por um avaliador independente.
 
@@ -61,7 +61,7 @@ Os motivos e as demais escolhas estão em [suposições](suposicoes-riscos-pergu
 | [Tecnologias](tecnologias.md) | Versões, alternativas descartadas e fontes |
 | [Etapas](etapas.md) | Ordem, trabalho em paralelo, versão de referência e o que o avaliador recebe |
 | [Suposições, riscos e perguntas](suposicoes-riscos-perguntas.md) | O que o dono respondeu e o que pode mudar sem alterar a estrutura |
-| [Decisões (ADRs)](adr/README.md) | As 21 decisões, com as substituídas marcadas |
+| [Decisões (ADRs)](adr/README.md) | As 22 decisões, com as substituídas marcadas |
 | [Evidências](evidencias.md) | O que foi testado e o que não foi |
 
 ## Diagramas

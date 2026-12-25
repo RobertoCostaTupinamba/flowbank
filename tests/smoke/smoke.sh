@@ -296,6 +296,8 @@ clean_log() { # um por um, com docker logs: docker compose logs omite a última 
     cat "$work/log" >> "$work/logs"
   done
   same "nenhum dos $count segredos no log $1" 0 "$(hide < "$work/logs")"
+  same "nem senha, e-mail, cookie ou endereço de pagamento dos clientes" "6 0" \
+    "$(grep -c . "$work/private") $(LC_ALL=C grep -acFf "$work/private" "$work/logs" || true)"
 }
 
 used() { docker stats --no-stream --format '{{.MemUsage}}' "$(id "$1")" | awk '{ n = $1 + 0; if ($1 ~ /GiB/) n *= 1024; if ($1 ~ /KiB/) n /= 1024; printf "%d", n + 0.5 }'; }
@@ -326,6 +328,42 @@ create_admin segundo@exemplo.test
 same "administradores" 2 "$(admins)"
 waiting() { core_sql "SELECT count(*) || ' ' || count(*) FILTER (WHERE published_at IS NULL) FROM outbox_events"; }
 until_is "os dois eventos saíram para o NATS" "2 0" 30 waiting
+
+step "Dois clientes, pelas portas publicadas"
+password="uma senha só do smoke"
+call() { # pessoa, resposta esperada, método, rota e corpo: mostra o corpo da resposta
+  local got
+  got=$(curl -s --max-time 10 -b "$work/$1" -c "$work/$1" -X "$3" -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+    ${5:+-d "$5"} -o "$work/answer" -w '%{http_code}' "$app/v1$4") || true
+  [[ $got == "$2" ]] || fail "$1: $3 $4: esperado $2, veio $got: $(cat "$work/answer")"
+  cat "$work/answer"
+}
+value() { grep -o "\"$1\":[^,}]*" | head -1 | cut -d: -f2- | tr -d '"'; }
+for who in ana bia; do
+  call $who 201 POST /users "{\"email\":\"$who@exemplo.test\",\"display_name\":\"$who\",\"password\":\"$password\"}" > /dev/null
+done
+wallet_ana=$(call ana 201 POST /wallets '{"name":"Dia a dia"}' | value id)
+wallet_bia=$(call bia 201 POST /wallets '{"name":"Dia a dia"}' | value id)
+deposit=$(call ana 202 POST /deposits "{\"wallet_id\":\"$wallet_ana\",\"amount_cents\":10000}" | value id)
+deposit_is() { call ana 200 GET "/deposits/$deposit" | value status; }
+until_is "o provedor criou a cobrança" awaiting_payment 20 deposit_is
+payment=$(call ana 200 GET "/deposits/$deposit" | value payment_url)
+own="http://provider.localhost:$(port 18090)/"
+same "a página de pagamento é a do provedor" "$own" "${payment%"${payment#"$own"}"}"
+payment=${payment#"$own"} # daqui em diante pelo 127.0.0.1, porque nem todo computador resolve provider.localhost no curl
+account=$(curl -s --max-time 5 "$provider/$payment" | sed -n 's/.*<option value="\([^"]*\)">.*/\1/p' | head -1)
+same "a página do provedor diz que foi pago" 1 "$(curl -sL --max-time 10 -d action=pay --data-urlencode "account=$account" "$provider/$payment" | grep -c '<p class="status">Pago</p>')"
+until_is "o depósito foi creditado" credited 20 deposit_is
+call ana 201 POST /transfers "{\"source_wallet_id\":\"$wallet_ana\",\"destination_wallet_id\":\"$wallet_bia\",\"amount_cents\":2500}" > /dev/null
+statement() { call "$1" 200 GET "/wallets/$2/statement" | grep -oE '"(amount|balance_after)_cents":-?[0-9]+' | cut -d: -f2 | xargs; }
+statements() { echo "$(statement ana "$wallet_ana") | $(statement bia "$wallet_bia")"; }
+money="-2500 7500 10000 10000 | 2500 2500" # valor e saldo depois dele, do mais novo para o mais antigo
+same "extrato e saldo dos dois" "$money" "$(statements)"
+notified() { call bia 200 GET /notifications | value kind; }
+until_is "quem recebeu foi avisado" transfer_received 20 notified
+none_waiting() { core_sql "SELECT count(*) FROM outbox_events WHERE published_at IS NULL"; }
+until_is "todos os eventos saíram para o NATS" 0 30 none_waiting
+{ printf '%s\n' "$password" ana@exemplo.test bia@exemplo.test "${payment##*/}"; awk '$6 == "flowbank_app" { print $7 }' "$work/ana" "$work/bia"; } > "$work/private"
 
 step "Conjuntos de conexões"
 # Com a tabela de sessões travada, cada pedido segura uma conexão até o prazo, e o conjunto enche. O ping é do /readyz, que tem uma
@@ -411,4 +449,5 @@ docker compose down 2>/dev/null
 docker compose up -d --wait 2> "$work/up" || { cat "$work/up" >&2; fail "o segundo docker compose up"; }
 until_is "o core atende de novo" "200 200 200 200" 15 ready
 same "os administradores continuam lá" 2 "$(admins)"
+same "a sessão, o extrato e o saldo dos clientes também" "$money" "$(statements)"
 clean_log "da segunda subida"

@@ -28,14 +28,14 @@ const seed = `
 	                          idempotency_key, request_hash, trace_id, business_day, created_at)
 	SELECT uuidv7(-age), 'transfer', CASE WHEN hidden THEN 'rejected' ELSE 'completed' END, CASE WHEN hidden THEN 'insufficient_funds' END,
 	       ('00000000-0000-0000-0002-' || lpad(source::text, 12, '0'))::uuid,
-	       ('00000000-0000-0000-0002-' || lpad(destination::text, 12, '0'))::uuid, 1,
+	       -- 54 cairiam na própria origem: vão para a carteira seguinte, e as 100 mil ficam.
+	       ('00000000-0000-0000-0002-' || lpad((CASE WHEN destination = source THEN (destination + 1) % 500 ELSE destination END)::text, 12, '0'))::uuid, 1,
 	       ('00000000-0000-0000-0001-' || lpad(greatest(source - 1, 0)::text, 12, '0'))::uuid, gen_random_uuid(), sha256(''), repeat('0', 32),
 	       ((now() - age) AT TIME ZONE 'America/Sao_Paulo')::date, now() - age
 	  FROM (SELECT (100000 - n) * interval '86.4 seconds' AS age, n % 11 = 7 AS hidden,
 	               CASE WHEN n % 11 = 0 THEN 499 ELSE n % 500 END AS source,
 	               CASE WHEN n % 11 IN (5, 7) THEN 499 ELSE (n + 1 + n / 500) % 500 END AS destination
-	          FROM generate_series(1, 100000) n) x
-	 WHERE source <> destination;
+	          FROM generate_series(1, 100000) n) x;
 	INSERT INTO ledger_entries (transaction_id, account_id, amount_cents, balance_after_cents)
 	SELECT t.id, side.account, side.cents, 0 FROM transactions t,
 	       LATERAL (VALUES (t.source_account_id, -t.amount_cents), (t.destination_account_id, t.amount_cents)) side (account, cents)
@@ -48,6 +48,10 @@ func TestQueriesDoNotReadWholeTables(t *testing.T) {
 	root := pg.Connect(t, "postgres")
 	if _, err := root.Exec(t.Context(), seed); err != nil {
 		t.Fatal(err)
+	}
+	var seeded int
+	if err := root.QueryRow(t.Context(), "SELECT count(*) FROM transactions WHERE source_account_id <> destination_account_id").Scan(&seeded); err != nil || seeded != 100_000 {
+		t.Fatalf("%d transactions between different wallets, %v; want 100000", seeded, err)
 	}
 	user := uuid.MustParse("00000000-0000-0000-0001-000000000000")
 	wallet := uuid.MustParse("00000000-0000-0000-0002-000000000000")

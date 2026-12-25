@@ -715,45 +715,85 @@ func (w *world) halfRequest(t *testing.T, addr string) net.Conn {
 
 var keyLine = regexp.MustCompile(`\b[A-Z2-7]{32}\b`)
 
+// say responde às perguntas do comando.
+func (r *running) say(t *testing.T, lines ...string) {
+	t.Helper()
+	if _, err := io.WriteString(r.in, strings.Join(lines, "\n")+"\n"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// device é um aplicativo autenticador com a chave que o comando mostrou.
+func (r *running) device(t *testing.T) *device {
+	t.Helper()
+	eventually(t, 20*time.Second, "key on the screen", func() bool { return keyLine.MatchString(r.out.text()) })
+	return newDevice(t, keyLine.FindString(r.out.text()))
+}
+
+// createAdmin cria o administrador pela CLI, como uma pessoa.
+func (w *world) createAdmin(t *testing.T, email, name, password string) (*running, *device) {
+	t.Helper()
+	r := w.start(t, w.secrets(t, "core migrate"), "core admin create")
+	r.say(t, email, name, password, password)
+	d := r.device(t)
+	r.say(t, d.code(t))
+	r.wantExit(t, 0, 20*time.Second)
+	return r, d
+}
+
+// device é o aplicativo autenticador de uma pessoa.
+type device struct {
+	secret []byte
+	last   int64 // o intervalo do último código, que não vale de novo
+}
+
+func newDevice(t *testing.T, secret string) *device {
+	t.Helper()
+	raw, err := base32.StdEncoding.DecodeString(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &device{secret: raw}
+}
+
+// code dá um código ainda não usado. São aceitos o do intervalo atual, o anterior e o seguinte: começar pelo anterior dá
+// três seguidos sem esperar. No fim do intervalo, espera o próximo, para o código não vencer no caminho.
+func (d *device) code(t *testing.T) string {
+	t.Helper()
+	eventually(t, 40*time.Second, "next code", func() bool {
+		now := time.Now().Unix()
+		next := max(d.last+1, now/30-1)
+		if next > now/30+1 || now%30 > 27 {
+			return false
+		}
+		d.last = next
+		return true
+	})
+	return totp.Code(d.secret, d.last)
+}
+
 func testAdmin(t *testing.T, w *world, owner *pgx.Conn) {
 	const email, password = "ana@example.com", "uma senha bem longa" //nolint:gosec // só existe no teste
 	secrets := w.secrets(t, "core migrate")
-	code := func(r *running) string {
-		eventually(t, 20*time.Second, "key on the screen", func() bool { return keyLine.MatchString(r.out.text()) })
-		secret, err := base32.StdEncoding.DecodeString(keyLine.FindString(r.out.text()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return totp.Code(secret, time.Now().Unix()/30)
-	}
-	say := func(r *running, lines ...string) {
-		t.Helper()
-		if _, err := io.WriteString(r.in, strings.Join(lines, "\n")+"\n"); err != nil {
-			t.Fatal(err)
-		}
-	}
 	active := func() int {
 		return count(t, owner, "SELECT count(*) FROM users WHERE email = $1 AND role = 'admin' AND disabled_at IS NULL", email)
 	}
 
-	r := w.start(t, secrets, "core admin create")
-	say(r, email, "Ana", password, password)
-	say(r, code(r))
-	r.wantExit(t, 0, 20*time.Second)
+	r, _ := w.createAdmin(t, email, "Ana", password)
 	if active() != 1 || strings.Contains(r.out.text()+r.errOut.text(), password) {
 		t.Errorf("%d administrators, want 1, and no password on the screen", active())
 	}
 
 	r = w.start(t, secrets, "core admin reset")
-	say(r, email)
-	say(r, code(r))
+	r.say(t, email)
+	r.say(t, r.device(t).code(t))
 	r.wantExit(t, 0, 20*time.Second)
 	if n := count(t, owner, "SELECT count(*) FROM outbox_events WHERE data->>'action' = 'admin_reset'"); n != 1 {
 		t.Errorf("%d admin_reset events, want 1", n)
 	}
 
 	r = w.start(t, secrets, "core admin reset")
-	say(r, "nobody@example.com")
+	r.say(t, "nobody@example.com")
 	r.wantExit(t, 1, 20*time.Second)
 	if text := r.errOut.text(); !strings.Contains(text, "não há administrador") || strings.Contains(text+r.out.text(), `"level"`) {
 		t.Errorf("the error belongs on the screen, not in the log: %q", text)
@@ -769,7 +809,7 @@ func testAdmin(t *testing.T, w *world, owner *pgx.Conn) {
 	}
 
 	r = w.start(t, secrets, "core admin remove")
-	say(r, email)
+	r.say(t, email)
 	r.wantExit(t, 0, 20*time.Second)
 	if active() != 0 {
 		t.Error("still active")

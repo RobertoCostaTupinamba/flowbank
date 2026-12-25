@@ -43,6 +43,7 @@ type fact struct {
 	TargetUserID      *uuid.UUID `json:"target_user_id"`
 	TargetWalletID    *uuid.UUID `json:"target_wallet_id"`
 	SubjectUserID     *uuid.UUID `json:"subject_user_id"`
+	Process           string     `json:"process"`
 }
 
 // Os atos aplicados que avisam alguém.
@@ -99,13 +100,16 @@ func (r reader) Handle(ctx context.Context, e messages.Event) error {
 			return r.notify(ctx, e, f.TargetUserID, kind, nil)
 		}
 	case "core.security.recorded.v1":
-		if kind := securityKinds[f.Action]; kind != "" {
+		// Pelo core_admin, a conta é a do próprio administrador, que não tem onde ler avisos.
+		if kind := securityKinds[f.Action]; kind != "" && f.Process != "core_admin" {
 			return r.notify(ctx, e, f.SubjectUserID, kind, nil)
 		}
 	}
 	return nil
 }
 
+// notify grava um aviso. Sem pessoa, falha, e o evento vira mensagem morta de propósito: o banco não gera um assim, então,
+// se aparecer, é defeito, e deve alarmar.
 func (r reader) notify(ctx context.Context, e messages.Event, user *uuid.UUID, kind string, transaction *uuid.UUID) error {
 	_, err := r.pool.Exec(ctx, `INSERT INTO notifications (user_id, event_id, kind, transaction_id) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (event_id, user_id) DO NOTHING`, user, e.ID, kind, transaction)
