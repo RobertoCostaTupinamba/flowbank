@@ -62,19 +62,9 @@ func CreateAdmin(ctx context.Context, in io.Reader, out io.Writer, pool *pgxpool
 	if n := utf8.RuneCountInString(name); n < 1 || n > 80 || !printable(name) {
 		return errors.New("o nome precisa ter de 1 a 80 caracteres, sem caracteres de controle")
 	}
-	password, err := t.askPassword("Senha: ")
+	password, err := t.askNewPassword(email)
 	if err != nil {
 		return err
-	}
-	if err := credential.CheckPassword(email, password); err != nil {
-		return fmt.Errorf("a senha %w", err)
-	}
-	again, err := t.askPassword("Senha, de novo: ")
-	if err != nil {
-		return err
-	}
-	if again != password {
-		return errors.New("as duas senhas não são iguais")
 	}
 	passwordHash, err := hash(ctx, password)
 	if err != nil {
@@ -261,6 +251,32 @@ func (t terminal) askPassword(question string) (string, error) {
 		return "", err
 	}
 	return string(password), t.say("\n")
+}
+
+// askNewPassword repete a pergunta até a senha servir e ser digitada duas vezes igual.
+func (t terminal) askNewPassword(email string) (string, error) {
+	for {
+		password, err := t.askPassword("Senha, com no mínimo 12 caracteres: ")
+		if err != nil {
+			return "", err
+		}
+		problem := ""
+		if err := credential.CheckPassword(email, password); err != nil {
+			problem = "A senha " + err.Error() + "."
+		} else {
+			again, err := t.askPassword("Senha, de novo: ")
+			if err != nil {
+				return "", err
+			}
+			if again == password {
+				return password, nil
+			}
+			problem = "As duas senhas não são iguais."
+		}
+		if err := t.say(problem + "\n"); err != nil {
+			return "", err
+		}
+	}
 }
 
 func (t terminal) askEmail() (string, error) {
