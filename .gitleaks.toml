@@ -1,0 +1,5 @@
+title = "FlowBank"
+
+# Regras padrão, sem exceções: um segredo de teste deve ser sorteado na hora.
+[extend]
+useDefault = true

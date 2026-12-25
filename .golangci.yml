@@ -1,0 +1,36 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - noctx
+    - rowserrcheck
+    - sqlclosecheck
+  settings:
+    errcheck:
+      check-type-assertions: true
+  exclusions:
+    generated: strict
+    rules:
+      # Teste lê arquivos do próprio repositório por caminho montado.
+      - path: (_test\.go|^internal/pgtest/)
+        linters: [gosec]
+        text: "G304"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - flowbank
+  exclusions:
+    generated: strict
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -1,0 +1,37 @@
+GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+GOVULNCHECK   := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
+GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@v8.30.1
+
+.PHONY: generate fmt lint test vuln leaks contracts check
+
+generate: ## refaz o código a partir dos contratos
+	go generate ./api
+
+fmt: ## formata o código
+	$(GOLANGCI_LINT) fmt
+
+lint: ## inclui a conferência de formatação
+	$(GOLANGCI_LINT) run
+
+test:
+	go test -race ./...
+
+vuln: ## consulta a base pública de vulnerabilidades do Go
+	$(GOVULNCHECK) ./...
+
+leaks: ## histórico versionado e o que ainda não foi para um commit
+	$(GITLEAKS) git --no-banner --redact .
+	$(GITLEAKS) git --no-banner --redact --pre-commit .
+	$(GITLEAKS) git --no-banner --redact --pre-commit --staged .
+
+# Cópias iguais às aprovadas e código gerado em dia, mesmo antes do commit.
+contracts:
+	go test -count=1 ./api
+	@files="$$(sed -n 's/.* -o \([^ ]*\) .*/api\/\1/p' api/generate.go)"; \
+	before="$$(cat $$files | shasum -a 256)"; \
+	go generate ./api || exit 1; \
+	test "$$before" = "$$(cat $$files | shasum -a 256)" || { echo "código gerado estava desatualizado; confira e grave o que make generate produziu" >&2; exit 1; }
+
+# fmt altera arquivos; aqui quem confere a formatação é o lint.
+check: contracts lint test vuln leaks
+	@echo "make check: tudo certo"
