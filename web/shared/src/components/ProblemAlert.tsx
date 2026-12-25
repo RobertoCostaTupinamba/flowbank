@@ -5,7 +5,7 @@ export function ProblemAlert({ problem }: { problem: unknown }) {
   if (!problem) return null
   const api = problem instanceof ApiProblem ? problem : null
   return (
-    <div role="alert" className="rounded-md border border-red-700 bg-red-50 p-4 text-red-900">
+    <div role="alert" className="rounded-2xl border border-red-700 bg-red-50 p-4 text-red-900">
       <p className="font-medium">{api ? api.message : 'Algo deu errado. Tente de novo.'}</p>
       {api && Object.keys(api.fields).length > 0 && (
         <ul className="mt-2 list-disc pl-5">

@@ -1,0 +1,9 @@
+/* As cores das duas aplicações. theme.test.ts confere o contraste de cada par usado. */
+@theme {
+  --color-brand: #6d1fb0;
+  --color-brand-dark: #4f1485;
+  --color-brand-soft: #f3ebfa;
+  --color-ink: #1f1a24;
+  --color-muted: #645d6b;
+  --color-money-in: #14713d;
+}

@@ -1,10 +1,14 @@
 import type { ComponentProps } from 'react'
 
-export const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700'
+// --focus troca a cor do anel sobre o topo roxo (Layout).
+export const focusRing =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus,var(--color-brand))'
 
-const variants = {
-  primary: 'bg-blue-800 text-white hover:bg-blue-900',
-  secondary: 'border border-slate-400 bg-white text-slate-900 hover:bg-slate-100',
+export const buttonBase = `inline-flex min-h-12 items-center justify-center rounded-full px-6 py-2 font-bold disabled:cursor-not-allowed disabled:bg-brand-soft disabled:text-muted ${focusRing}`
+
+export const variants = {
+  primary: 'bg-brand text-white hover:bg-brand-dark',
+  secondary: 'border-2 border-brand bg-white text-brand hover:bg-brand-soft',
 }
 
 export function Button({
@@ -13,11 +17,5 @@ export function Button({
   className = '',
   ...props
 }: ComponentProps<'button'> & { variant?: keyof typeof variants }) {
-  return (
-    <button
-      type={type}
-      className={`min-h-11 rounded-md px-4 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-50 ${focusRing} ${variants[variant]} ${className}`}
-      {...props}
-    />
-  )
+  return <button type={type} className={`${buttonBase} ${variants[variant]} ${className}`} {...props} />
 }

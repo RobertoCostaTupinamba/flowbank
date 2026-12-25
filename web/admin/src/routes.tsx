@@ -12,6 +12,8 @@ import { LoginScreen } from './features/auth/LoginScreen'
 import { ReversalsScreen } from './features/reversals/ReversalsScreen'
 import { SystemStatusScreen } from './features/system/SystemStatusScreen'
 
+const title = 'Administração FlowBank'
+
 const links = [
   { to: '/', label: 'Situação' },
   { to: '/clientes', label: 'Clientes' },
@@ -24,8 +26,8 @@ const links = [
 
 export const routes: RouteObject[] = [
   {
-    element: <Layout name="FlowBank Administração" />,
-    errorElement: <ErrorScreen />,
+    element: <Layout name="FlowBank Administração" titleSuffix={title} />,
+    errorElement: <ErrorScreen titleSuffix={title} />,
     children: [
       { path: '/entrar', element: <LoginScreen /> },
       { path: '/entrar/codigo', element: <LoginCodeScreen /> },
@@ -33,8 +35,8 @@ export const routes: RouteObject[] = [
     ],
   },
   {
-    element: <Layout name="FlowBank Administração" links={links} />,
-    errorElement: <ErrorScreen />,
+    element: <Layout name="FlowBank Administração" titleSuffix={title} links={links} />,
+    errorElement: <ErrorScreen titleSuffix={title} />,
     children: [
       { path: '/', element: <SystemStatusScreen /> },
       { path: '/conta', element: <AccountScreen /> },

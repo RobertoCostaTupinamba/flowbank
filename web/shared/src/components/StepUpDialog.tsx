@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ApiProblem } from '../problem'
-import { Button, focusRing } from './Button'
+import { Button } from './Button'
 import { Dialog } from './Dialog'
+import { fieldClass } from './TextField'
 
 const UNKNOWN = 'Não sabemos se o código foi confirmado. Espere o próximo código do aplicativo e tente de novo.'
 
@@ -23,6 +24,7 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
   const [code, setCode] = useState('')
   const [sending, setSending] = useState(false)
   const [message, setMessage] = useState('')
+  const [invalid, setInvalid] = useState(false)
   const [wait, setWait] = useState(0)
   const ready = code.length === 6 && !sending && wait === 0
 
@@ -36,6 +38,7 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
     if (inFlight.current) return
     setCode('')
     setMessage('')
+    setInvalid(false)
     onCancel()
   }
 
@@ -47,6 +50,7 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
     inFlight.current = true
     setSending(true)
     setMessage('')
+    setInvalid(false)
     let failure: { error: unknown } | undefined
     try {
       await onSubmit(code)
@@ -62,6 +66,8 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
     input.current?.focus()
     if (!problem || problem.code === 'no_response' || problem.status >= 500) return setMessage(UNKNOWN)
     setMessage(problem.message)
+    // Só o que acusa o valor digitado; falha de rede e limite de tentativas não.
+    setInvalid(problem.code === 'invalid_code' || problem.code === 'validation_failed')
     if (problem.status === 429) setWait(problem.retryAfter ?? 0)
   }
 
@@ -80,12 +86,14 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
           inputMode="numeric"
           autoComplete="one-time-code"
           value={code}
+          aria-invalid={invalid}
+          aria-describedby={message ? `${id}-error` : undefined}
           readOnly={sending}
           onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-          className={`min-h-11 rounded-md border border-slate-400 px-3 tracking-widest ${focusRing}`}
+          className={`${fieldClass} text-center text-2xl tracking-widest`}
         />
         {message && (
-          <p role="alert" className="text-sm text-red-700">
+          <p id={`${id}-error`} role="alert" className="text-sm text-red-700">
             {message}
           </p>
         )}
