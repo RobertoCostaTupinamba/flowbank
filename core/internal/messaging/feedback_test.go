@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,6 +45,18 @@ func raiseRaw(t *testing.T, c client, subject, raw string) {
 	}
 }
 
+// settled espera o leitor confirmar tudo o que há no fluxo. Só então nada volta mais, nem para o leitor seguinte.
+func settled(t *testing.T, c client) {
+	t.Helper()
+	eventually(t, 10*time.Second, "everything acknowledged", func() bool {
+		reader, err := c.js.Consumer(t.Context(), "FEEDBACK", feedbackReader)
+		return err == nil && reader.CachedInfo().NumPending == 0 && reader.CachedInfo().NumAckPending == 0
+	})
+}
+
+// A mesma mensagem pode chegar mais de uma vez, como diz bus.Handler, e aqui isso é fácil: com RETRY_BASE de 10 ms, basta
+// a máquina atrasar a confirmação por mais que isso. Por isso o teste confere quais mensagens foram tratadas e o que
+// ficou gravado, com tudo confirmado, e não quantas vezes cada função rodou.
 func TestFeedback(t *testing.T) {
 	t.Setenv("RETRY_BASE", "10ms")
 	e := startAll(t)
@@ -58,6 +71,7 @@ func TestFeedback(t *testing.T) {
 		eventually(t, 10*time.Second, "both kept", func() bool {
 			return e.count(t, dead, alert, alertRaw, "%"+alertType+"%") == 1 && e.count(t, dead, checkpoint, checkpointRaw, "%"+checkpointType+"%") == 1
 		})
+		settled(t, worker) // sem isto, uma delas poderia voltar na parte seguinte, que tem quem a trate
 	})
 
 	t.Run("each to its function, in a transaction", func(t *testing.T) {
@@ -65,7 +79,8 @@ func TestFeedback(t *testing.T) {
 		if err := e.owner.QueryRow(t.Context(), `INSERT INTO users (email, display_name, password_hash) VALUES ('ana@example.com', 'Ana', 'x') RETURNING id`).Scan(&person); err != nil {
 			t.Fatal(err)
 		}
-		var alerts, checkpoints atomic.Int32
+		var alerts atomic.Int32
+		var checkpoints sync.Map // os ids tratados
 		broken := uuid.New()
 		reason := "broken on purpose \xff\x00" // o que uma coluna text não aceita não pode impedir de guardar
 		f := &Feedback{
@@ -88,16 +103,21 @@ func TestFeedback(t *testing.T) {
 				}
 				return nil
 			},
-			OnCheckpoint: func(context.Context, pgx.Tx, messages.Event) error { checkpoints.Add(1); return nil },
+			OnCheckpoint: func(_ context.Context, _ pgx.Tx, ev messages.Event) error { checkpoints.Store(ev.ID, true); return nil },
 		}
 		defer background(t, func(ctx context.Context) error { return f.Run(ctx, worker.js) })()
 
 		alert, raw := raise(t, risk, alertType, messages.Event{Type: alertType, Data: data})
 		eventually(t, 10*time.Second, "alert stored", func() bool { return e.count(t, `SELECT count(*) FROM risk_alerts WHERE id = $1`, alert) == 1 })
+		settled(t, worker)
+		once := alerts.Load()
 		raiseRaw(t, risk, alertType, raw)
-		eventually(t, 10*time.Second, "repeated alert treated", func() bool { return alerts.Load() == 3 })
-		raise(t, audit, checkpointType, messages.Event{Type: checkpointType, Data: data})
-		eventually(t, 10*time.Second, "checkpoint treated", func() bool { return checkpoints.Load() == 1 })
+		eventually(t, 10*time.Second, "repeated alert treated", func() bool { return alerts.Load() > once })
+		checkpoint, _ := raise(t, audit, checkpointType, messages.Event{Type: checkpointType, Data: data})
+		settled(t, worker)
+		if n := e.count(t, `SELECT count(*) FROM risk_alerts`) + e.count(t, `SELECT count(*) FROM dead_messages WHERE event_id = $1`, alert); n != 1 {
+			t.Errorf("the repeated alert left %d rows, want 1", n)
+		}
 
 		_, raw = raise(t, risk, alertType, messages.Event{ID: broken, Type: alertType, Data: data})
 		eventually(t, 20*time.Second, "failed eight times", func() bool { return e.count(t, dead, broken, raw, "broken on purpose%") == 1 })
@@ -115,9 +135,14 @@ func TestFeedback(t *testing.T) {
 				t.Errorf("%s: %d rows, want %d", payload, got, want)
 			}
 		}
-		if got := checkpoints.Load(); got != 1 {
-			t.Errorf("OnCheckpoint ran %d times: the risk forged a checkpoint", got)
+		settled(t, worker)
+		if _, ok := checkpoints.LoadAndDelete(checkpoint); !ok {
+			t.Error("the checkpoint was not treated")
 		}
+		checkpoints.Range(func(id, _ any) bool {
+			t.Errorf("OnCheckpoint got %v: the risk forged a checkpoint", id)
+			return true
+		})
 	})
 
 	t.Run("the same dead message twice is one row", func(t *testing.T) {
