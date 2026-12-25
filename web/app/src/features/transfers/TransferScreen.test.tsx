@@ -316,8 +316,45 @@ describe('transferir', () => {
     expect(listPending(me.id)).toHaveLength(1)
   })
 
-  it('second_factor_too_new diz quando o teto acaba', async () => {
-    serve(problem(403, 'second_factor_too_new', 'Segundo fator recente.'))
+  it.each([
+    ['sem segundo fator, conta o teto dele', {}, ['ainda restam R$ 985,00', 'Sem o segundo fator, o teto é R$ 1.000,00 por dia.']],
+    ['com ele, conta o limite diário', { second_factor_enabled: true, second_factor_trusted_at: '2026-01-01T00:00:00Z' }, ['ainda restam R$ 4.985,00']],
+  ])('daily_limit_exceeded diz quando o limite se renova e quanto resta: %s', async (_name, over, texts) => {
+    serve(problem(422, 'daily_limit_exceeded', 'Esta transferência passa do seu limite diário.'))
+    server.use(http.get('*/v1/me', () => HttpResponse.json({ ...me, ...over })))
+    await toReview('6.000,00')
+    await confirm()
+    const shown = screen.getByRole('main').textContent!.replace(/\u00a0/g, ' ')
+    for (const text of ['O limite se renova à meia-noite, no horário de Brasília.', ...texts]) expect(shown).toContain(text)
+  })
+
+  it('outra recusa não fala do limite', async () => {
+    serve(problem(422, 'insufficient_funds', 'Saldo insuficiente.'))
+    await toReview()
+    await confirm()
+    expect(screen.queryByText(/meia-noite|ainda restam/)).toBeNull()
+  })
+
+  it('recusa por limite encontrada pela consulta diz o mesmo', async () => {
+    serve()
+    server.use(
+      http.post('*/v1/transfers', () => HttpResponse.error()),
+      http.get('*/v1/transactions', () =>
+        HttpResponse.json({ items: [{ ...transaction, status: 'rejected', rejection_code: 'daily_limit_exceeded' }], next_cursor: null }),
+      ),
+    )
+    await toReview()
+    await confirm()
+    await wait(8_000)
+    await click('Verificar')
+    await wait(10)
+    expect(heading('Transferência recusada')).toBeTruthy()
+    expect(screen.getByText(/se renova à meia-noite/)).toBeTruthy()
+    expect(screen.getByText(/ainda restam/)).toBeTruthy()
+  })
+
+  it('second_factor_too_new serve a quem ligou e a quem trocou, e diz quando o teto acaba', async () => {
+    serve(problem(403, 'second_factor_too_new', 'Seu segundo fator foi ligado há menos de 24 horas.'))
     server.use(
       http.get('*/v1/me', () =>
         HttpResponse.json({ ...me, second_factor_enabled: true, second_factor_trusted_at: '2026-12-26T15:30:00Z' }),
@@ -325,6 +362,9 @@ describe('transferir', () => {
     )
     await toReview('1.500,00')
     await confirm()
+    expect(screen.getByRole('alert').textContent!.replace(/\u00a0/g, ' ')).toBe(
+      'Seu segundo fator foi ligado ou trocado há menos de 24 horas. Até completar esse prazo, você pode enviar até R$ 1.000,00 por dia.',
+    )
     expect(screen.getByText(/O teto acaba em 26\/12\/2026/)).toBeTruthy()
   })
 
