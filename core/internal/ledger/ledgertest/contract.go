@@ -5,6 +5,7 @@ package ledgertest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"maps"
 	"slices"
@@ -39,18 +40,22 @@ func Contract(t *testing.T, l Ledger) {
 	for _, role := range []string{api, worker, admin} {
 		c.pools[role] = pg.Pool(t, db.Config{Role: role, MaxConns: crossedConns})
 	}
-	c.ana, c.bia, c.admin = coretest.Customer(t, pg), coretest.Customer(t, pg), coretest.Admin(t, pg)
+	c.ana, c.bia = coretest.Customer(t, pg), coretest.Customer(t, pg)
+	c.admins = [2]*coretest.Person{coretest.Admin(t, pg), coretest.Admin(t, pg)}
 
 	t.Run("transfer moves exact balances", c.transferMoves)
 	t.Run("rejected transfer moves nothing", c.rejectedMovesNothing)
 	t.Run("crossed transfers", c.crossedTransfers)
 	t.Run("overdraft is refused by the database", c.overdraft)
+	t.Run("the same key moves money once", c.sameKey)
+	t.Run("daily limit is refused by the database", c.dailyLimit)
 	t.Run("deposit is credited once", c.depositOnce)
 	t.Run("reversal mirrors the original", c.reversalMirrors)
 	t.Run("reversal without balance", c.reversalWithoutBalance)
 	t.Run("unknown request", c.unknownRequest)
 	t.Run("wrong role", c.wrongRole)
 	t.Run("lock returns what was asked", c.lockReturns)
+	t.Run("database errors arrive whole", c.errorsArriveWhole)
 	t.Run("lock waits and reads current values", c.lockIsCurrent)
 	t.Run("accounts are locked in id order", c.lockOrder)
 	t.Run("reconciliation", func(t *testing.T) { coretest.WantReconciled(t, pg) })
@@ -71,7 +76,8 @@ type contract struct {
 	pg    *testkit.PG
 	pools map[string]*pgxpool.Pool
 
-	ana, bia, admin *coretest.Person // as mesmas em todos os casos; as carteiras, não
+	ana, bia *coretest.Person // as mesmas em todos os casos; as carteiras, não
+	admins   [2]*coretest.Person
 }
 
 // in executa fn como os processos fazem: no papel dado, com db.InTx.
@@ -248,8 +254,10 @@ func (c *contract) rejectedMovesNothing(t *testing.T) {
 			c.freeze(t, source)
 		}
 		p := params(ana, source, destination, 900) // caberia no saldo: só o código impede
-		p.RejectionCode = code
-		c.wantRecord(t, c.mustTransfer(t, p), transferRecord(p))
+		p.RejectionCode, p.Description = code, new("almoço")
+		id := c.mustTransfer(t, p)
+		c.wantRecord(t, id, transferRecord(p))
+		c.wantHash(t, id, p.RequestHash) // a rejeição consome a chave: repetir o pedido compara este resumo
 		c.wantBalance(t, source, 1000)
 		c.wantBalance(t, destination, 50)
 	}
@@ -323,11 +331,55 @@ func (c *contract) overdraft(t *testing.T) {
 	wantConstraint(t, err, "wallet_not_negative")
 	c.wantBalance(t, source, 1000)
 	c.wantBalance(t, destination, 0)
-	var recorded int
-	must(t, c.pg.Owner.QueryRow(t.Context(), "SELECT count(*) FROM transactions WHERE idempotency_key = $1", p.IdempotencyKey).Scan(&recorded))
-	if recorded != 0 {
-		t.Error("the refused transfer was recorded")
+	c.wantRecorded(t, p.IdempotencyKey, 0)
+}
+
+func (c *contract) wantRecorded(t *testing.T, key uuid.UUID, want int) {
+	t.Helper()
+	var got int
+	must(t, c.pg.Owner.QueryRow(t.Context(), "SELECT count(*) FROM transactions WHERE idempotency_key = $1", key).Scan(&got))
+	if got != want {
+		t.Errorf("%d transactions with the key, want %d", got, want)
 	}
+}
+
+// Achar a repetição e devolver a resposta antiga é de quem chama. Aqui ela não pode passar por uma transferência nova.
+func (c *contract) sameKey(t *testing.T) {
+	source, destination := c.wallet(t, c.ana, 1000), c.wallet(t, c.bia, 0)
+	p := params(c.ana, source, destination, 100)
+	c.mustTransfer(t, p)
+	other := p
+	other.AmountCents = 200
+	for _, again := range []ledger.TransferParams{p, other} {
+		_, err := c.transfer(t, api, again)
+		wantConstraint(t, err, "idempotency")
+	}
+	c.wantRecorded(t, p.IdempotencyKey, 1)
+	c.wantBalance(t, source, 900)
+	c.wantBalance(t, destination, 100)
+}
+
+func wantCode(t *testing.T, what string, err error, code string) {
+	t.Helper()
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) || pg.Code != code {
+		t.Errorf("%s: got %v, want SQLSTATE %s", what, err, code)
+	}
+}
+
+// O limite pode baixar entre a decisão de quem chama e a gravação. Pelo código, db.InTx tenta de novo.
+func (c *contract) dailyLimit(t *testing.T) {
+	caio := coretest.Customer(t, c.pg)
+	_, err := c.pg.Owner.Exec(t.Context(), "UPDATE users SET daily_limit_cents = 500 WHERE id = $1", caio.ID)
+	must(t, err)
+	source, destination := c.wallet(t, caio, 1000), c.wallet(t, c.bia, 0)
+	p := params(caio, source, destination, 501)
+	_, err = c.transfer(t, api, p)
+	skipIfMissing(t, err)
+	wantCode(t, "Transfer", err, "FB001")
+	c.wantRecorded(t, p.IdempotencyKey, 0)
+	c.wantBalance(t, source, 1000)
+	c.wantBalance(t, destination, 0)
 }
 
 func (c *contract) requestDeposit(t *testing.T, owner *coretest.Person, wallet uuid.UUID, cents int64) (id uuid.UUID) {
@@ -366,10 +418,23 @@ func (c *contract) settle(t *testing.T, role, table, status string, request uuid
 func (c *contract) depositOnce(t *testing.T) {
 	ana := c.ana
 	for _, tc := range []struct {
+		from                string
 		statusFirst, frozen bool
-	}{{true, false}, {false, false}, {true, true}} { // o dinheiro já saiu da origem: o bloqueio não o impede de entrar
+	}{
+		{"requested", true, false}, // o aviso chegou antes de o core guardar a cobrança
+		{"requested", false, false},
+		{"awaiting_payment", true, false},
+		{"awaiting_payment", false, false},
+		{"expired", true, false}, // "pago" depois de "vencido" ou "recusado" credita: o dinheiro já saiu da origem
+		{"expired", false, false},
+		{"declined", true, false},
+		{"declined", false, false},
+		{"awaiting_payment", true, true}, // e o bloqueio não o impede de entrar
+	} {
 		wallet := c.wallet(t, ana, 40)
 		request := c.requestDeposit(t, ana, wallet, 2500)
+		_, err := c.pools[worker].Exec(t.Context(), "UPDATE deposits SET status = $2 WHERE id = $1", request, tc.from)
+		must(t, err)
 		if tc.frozen {
 			c.freeze(t, wallet)
 		}
@@ -379,6 +444,7 @@ func (c *contract) depositOnce(t *testing.T) {
 		}
 		c.wantRecord(t, id, record{Type: "deposit", Status: "completed", Source: settlement, Destination: wallet, AmountCents: 2500,
 			DepositID: uuid.NullUUID{UUID: request, Valid: true}, InitiatedBy: ana.ID, Key: request, TraceID: traceID})
+		c.wantHash(t, id, requestHash)
 		c.wantBalance(t, wallet, 2540)
 
 		c.wantCallFails(t, worker, request, c.CreditDeposit)
@@ -409,13 +475,18 @@ func (c *contract) unknownRequest(t *testing.T) {
 	c.wantCallFails(t, admin, uuid.New(), c.Reverse)
 }
 
-// requestReversal pede o estorno e o aprova, sem mudar a situação: isso é de quem chama Reverse.
+// requestHash é o resumo de todos os pedidos de depósito e de estorno criados aqui.
+var requestHash = sha256.Sum256(nil)
+
+// requestReversal pede o estorno e o aprova com dois administradores, que só são exigidos acima de R$ 1.000,00, sem mudar a situação: isso é de quem chama Reverse.
 func (c *contract) requestReversal(t *testing.T, by *coretest.Person, transaction uuid.UUID) (id uuid.UUID) {
 	t.Helper()
 	must(t, c.pools[api].QueryRow(t.Context(), `INSERT INTO reversal_requests (transaction_id, requested_by, reason, idempotency_key, request_hash, trace_id)
 		VALUES ($1, $2, 'engano', $3, sha256(''), repeat('f', 32)) RETURNING id`, transaction, by.ID, uuid.New()).Scan(&id))
-	_, err := c.pools[admin].Exec(t.Context(), "INSERT INTO reversal_approvals (request_id, admin_id) VALUES ($1, $2)", id, c.admin.ID)
-	must(t, err)
+	for _, by := range c.admins {
+		_, err := c.pools[admin].Exec(t.Context(), "INSERT INTO reversal_approvals (request_id, admin_id) VALUES ($1, $2)", id, by.ID)
+		must(t, err)
+	}
 	return id
 }
 
@@ -431,10 +502,16 @@ func (c *contract) whole(t *testing.T, transaction uuid.UUID) (row string) {
 func (c *contract) reversalMirrors(t *testing.T) {
 	ana, bia := c.ana, c.bia
 	for _, tc := range []struct {
+		cents               int64
 		statusFirst, frozen bool
-	}{{true, false}, {false, false}, {true, true}} { // o bloqueio não impede, de nenhum dos lados
-		a, b := c.wallet(t, ana, 5000), c.wallet(t, bia, 100)
-		original := c.mustTransfer(t, params(ana, a, b, 1500))
+	}{
+		{1500, true, false},
+		{1500, false, false},
+		{1500, true, true}, // o bloqueio não impede, de nenhum dos lados
+		{200_000, true, false},
+	} {
+		a, b := c.wallet(t, ana, tc.cents), c.wallet(t, bia, 100)
+		original := c.mustTransfer(t, params(ana, a, b, tc.cents))
 		request := c.requestReversal(t, ana, original)
 		before := c.whole(t, original)
 		if tc.frozen {
@@ -444,16 +521,17 @@ func (c *contract) reversalMirrors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%+v: %v", tc, err)
 		}
-		c.wantRecord(t, id, record{Type: "reversal", Status: "completed", Source: b, Destination: a, AmountCents: 1500,
+		c.wantRecord(t, id, record{Type: "reversal", Status: "completed", Source: b, Destination: a, AmountCents: tc.cents,
 			Reverses: uuid.NullUUID{UUID: original, Valid: true}, InitiatedBy: ana.ID, Key: request, TraceID: traceID})
-		c.wantBalance(t, a, 5000)
+		c.wantHash(t, id, requestHash)
+		c.wantBalance(t, a, tc.cents)
 		c.wantBalance(t, b, 100)
 		if after := c.whole(t, original); after != before {
 			t.Errorf("the original changed\nfrom %s\n  to %s", before, after)
 		}
 
 		c.wantCallFails(t, admin, request, c.Reverse)
-		c.wantBalance(t, a, 5000)
+		c.wantBalance(t, a, tc.cents)
 	}
 }
 
@@ -497,10 +575,7 @@ func (c *contract) wrongRole(t *testing.T) {
 		}},
 	} {
 		for _, role := range tc.roles {
-			var pg *pgconn.PgError
-			if err := c.in(t, role, tc.call); !errors.As(err, &pg) || pg.Code != "42501" {
-				t.Errorf("%s as %s: got %v, want SQLSTATE 42501", tc.name, role, err)
-			}
+			wantCode(t, tc.name+" as "+role, c.in(t, role, tc.call), "42501")
 		}
 	}
 	c.wantBalance(t, a, 4000)
@@ -513,13 +588,15 @@ func (c *contract) lockReturns(t *testing.T) {
 	c.freeze(t, high)
 	var provider int64
 	must(t, c.pg.Owner.QueryRow(t.Context(), "SELECT balance_cents FROM accounts WHERE id = $1", settlement).Scan(&provider))
+	var frozenAt time.Time
+	must(t, c.pg.Owner.QueryRow(t.Context(), "SELECT frozen_at FROM accounts WHERE id = $1", high).Scan(&frozenAt))
 
 	type account struct { // ledger.Account sem ponteiros, para comparar
 		id, user uuid.UUID
 		cents    int64
-		frozen   bool
+		frozen   int64 // em microssegundos; 0, livre
 	}
-	wantLow, wantHigh := account{low, ana.ID, 300, false}, account{high, bia.ID, 0, true}
+	wantLow, wantHigh := account{low, ana.ID, 300, 0}, account{high, bia.ID, 0, frozenAt.UnixMicro()}
 	for _, tc := range []struct {
 		ids  []uuid.UUID
 		want []account
@@ -537,7 +614,11 @@ func (c *contract) lockReturns(t *testing.T) {
 				if a.UserID != nil {
 					user = *a.UserID
 				}
-				got = append(got, account{a.ID, user, a.BalanceCents, a.FrozenAt != nil})
+				frozen := int64(0)
+				if a.FrozenAt != nil {
+					frozen = a.FrozenAt.UnixMicro()
+				}
+				got = append(got, account{a.ID, user, a.BalanceCents, frozen})
 			}
 			if err == nil && !slices.Equal(got, tc.want) {
 				t.Errorf("Lock(%v)\n got %+v\nwant %+v", tc.ids, got, tc.want)
@@ -583,6 +664,32 @@ func (c *contract) blocked(t *testing.T, tx pgx.Tx, call func() error) <-chan er
 	}
 	t.Fatal("the call neither waited for the lock nor returned")
 	return nil
+}
+
+// db.InTx decide entre tentar de novo e responder 503 pelo SQLSTATE: um erro embrulhado sem %w viraria 500. A espera
+// por uma trava é onde eles aparecem. Fora de db.InTx, que troca este por db.ErrUnavailable.
+func (c *contract) errorsArriveWhole(t *testing.T) {
+	a, b := c.wallet(t, c.ana, 1000), c.wallet(t, c.bia, 0)
+	deposit := c.requestDeposit(t, c.ana, a, 10)
+	reversal := c.requestReversal(t, c.ana, c.mustTransfer(t, params(c.ana, a, b, 10)))
+	holder := c.begin(t, c.pg.Owner)
+	_, err := holder.Exec(t.Context(), "SELECT FROM accounts WHERE id = $1 FOR UPDATE", a)
+	must(t, err)
+	for _, tc := range []struct {
+		name, role string
+		call       func(pgx.Tx) error
+	}{
+		{"Lock", api, func(tx pgx.Tx) error { _, err := c.Lock(t.Context(), tx, a, b); return err }},
+		{"CreditDeposit", worker, func(tx pgx.Tx) error { _, err := c.CreditDeposit(t.Context(), tx, deposit, traceID); return err }},
+		{"Reverse", admin, func(tx pgx.Tx) error { _, err := c.Reverse(t.Context(), tx, reversal, traceID); return err }},
+	} {
+		tx := c.begin(t, c.pools[tc.role])
+		_, err := tx.Exec(t.Context(), "SET LOCAL statement_timeout = '100ms'")
+		must(t, err)
+		err = tc.call(tx)
+		skipIfMissing(t, err)
+		wantCode(t, tc.name, err, "57014")
+	}
 }
 
 func (c *contract) lockIsCurrent(t *testing.T) {

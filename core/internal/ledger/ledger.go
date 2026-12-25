@@ -1,6 +1,10 @@
 // Package ledger é o único caminho do Go para mover dinheiro. As quatro funções exigem uma transação aberta por quem
 // chama e não fazem COMMIT. Parte das conferências do banco só acontece no COMMIT, e o erro delas aparece nele.
 //
+// Um erro do banco volta inteiro ou embrulhado com %w: db.InTx e quem chama decidem pelo SQLSTATE e pelo nome da
+// restrição. Faltar saldo é uma violação de wallet_not_negative, também em Reverse. Um pedido inexistente e a segunda
+// chamada para o mesmo pedido dão erro na própria chamada, mas qual erro não está definido: ninguém deve interpretá-lo.
+//
 // As assinaturas estão congeladas: depósitos e estornos dependem delas. O comportamento está em ledgertest.Contract.
 package ledger
 
@@ -50,13 +54,15 @@ func Transfer(ctx context.Context, tx pgx.Tx, p TransferParams) (transactionID u
 }
 
 // CreditDeposit credita um pedido de depósito e trava as contas de que precisa. Quem chama já travou o pedido e muda
-// a situação dele para 'credited' na mesma transação, antes ou depois.
+// a situação dele para 'credited' na mesma transação, antes ou depois. A chave da transação é o id do pedido, e o
+// request_hash é copiado dele.
 func CreditDeposit(ctx context.Context, tx pgx.Tx, depositID uuid.UUID, traceID string) (transactionID uuid.UUID, err error) {
 	return uuid.Nil, ErrNotImplemented
 }
 
 // Reverse devolve o dinheiro de um pedido de estorno e trava as contas de que precisa. Quem chama já travou o pedido e
-// muda a situação dele para 'approved' na mesma transação, antes ou depois.
+// muda a situação dele para 'approved' na mesma transação, antes ou depois. A chave da transação é o id do pedido, e o
+// request_hash é copiado dele, não da transferência original.
 func Reverse(ctx context.Context, tx pgx.Tx, reversalRequestID uuid.UUID, traceID string) (transactionID uuid.UUID, err error) {
 	return uuid.Nil, ErrNotImplemented
 }
