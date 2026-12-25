@@ -1,0 +1,147 @@
+package messaging
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/nats-io/nats.go/jetstream"
+
+	"flowbank/pkg/messages"
+)
+
+const (
+	alertType      = "risk.alert.raised.v1"
+	checkpointType = "audit.checkpoint.signed.v1"
+	dead           = `SELECT count(*) FROM dead_messages WHERE event_id = $1 AND consumer = 'core' AND payload = $2 AND last_error LIKE $3`
+)
+
+func raise(t *testing.T, c client, subject string, e messages.Event) (id uuid.UUID, raw string) {
+	t.Helper()
+	if e.ID == uuid.Nil {
+		e.ID = uuid.New()
+	}
+	e.OccurredAt = time.Now()
+	b, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raiseRaw(t, c, subject, string(b))
+	return e.ID, string(b)
+}
+
+func raiseRaw(t *testing.T, c client, subject, raw string) {
+	t.Helper()
+	if _, err := c.js.Publish(t.Context(), subject, []byte(raw), jetstream.WithMsgID(uuid.NewString())); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFeedback(t *testing.T) {
+	t.Setenv("RETRY_BASE", "10ms")
+	e := startAll(t)
+	pool := e.pool(t)
+	worker, audit, risk := dial(t, "core-worker"), dial(t, "audit"), dial(t, "risk")
+	data := json.RawMessage(`{"note":"ç"}`)
+
+	t.Run("nobody treats it yet", func(t *testing.T) {
+		defer background(t, func(ctx context.Context) error { return (&Feedback{Pool: pool}).Run(ctx, worker.js) })()
+		alert, alertRaw := raise(t, risk, alertType, messages.Event{Type: alertType, Data: data})
+		checkpoint, checkpointRaw := raise(t, audit, checkpointType, messages.Event{Type: checkpointType, Data: data})
+		eventually(t, 10*time.Second, "both kept", func() bool {
+			return e.count(t, dead, alert, alertRaw, "%"+alertType+"%") == 1 && e.count(t, dead, checkpoint, checkpointRaw, "%"+checkpointType+"%") == 1
+		})
+	})
+
+	t.Run("each to its function, in a transaction", func(t *testing.T) {
+		var person uuid.UUID
+		if err := e.owner.QueryRow(t.Context(), `INSERT INTO users (email, display_name, password_hash) VALUES ('ana@example.com', 'Ana', 'x') RETURNING id`).Scan(&person); err != nil {
+			t.Fatal(err)
+		}
+		var alerts, checkpoints atomic.Int32
+		broken := uuid.New()
+		f := &Feedback{
+			Pool: pool,
+			OnAlert: func(ctx context.Context, tx pgx.Tx, ev messages.Event) error {
+				if ev.ID == broken {
+					return errors.New("broken on purpose")
+				}
+				_, err := tx.Exec(ctx, `INSERT INTO risk_alerts (id, rule, subject_user_id, detected_at) VALUES ($1, 'pass_through', $2, now()) ON CONFLICT DO NOTHING`, ev.ID, person)
+				if err != nil {
+					return err
+				}
+				if n := alerts.Add(1); n == 1 {
+					// Outra conexão ainda não pode ver a linha, e este erro tem de desfazê-la.
+					var visible int
+					if err := pool.QueryRow(ctx, `SELECT count(*) FROM risk_alerts`).Scan(&visible); err != nil || visible != 0 {
+						t.Errorf("%d rows before the commit, %v", visible, err)
+					}
+					return errors.New("first time fails")
+				}
+				return nil
+			},
+			OnCheckpoint: func(context.Context, pgx.Tx, messages.Event) error { checkpoints.Add(1); return nil },
+		}
+		defer background(t, func(ctx context.Context) error { return f.Run(ctx, worker.js) })()
+
+		alert, raw := raise(t, risk, alertType, messages.Event{Type: alertType, Data: data})
+		eventually(t, 10*time.Second, "alert stored", func() bool { return e.count(t, `SELECT count(*) FROM risk_alerts WHERE id = $1`, alert) == 1 })
+		raiseRaw(t, risk, alertType, raw)
+		eventually(t, 10*time.Second, "repeated alert treated", func() bool { return alerts.Load() == 3 })
+		raise(t, audit, checkpointType, messages.Event{Type: checkpointType, Data: data})
+		eventually(t, 10*time.Second, "checkpoint treated", func() bool { return checkpoints.Load() == 1 })
+
+		_, raw = raise(t, risk, alertType, messages.Event{ID: broken, Type: alertType, Data: data})
+		eventually(t, 20*time.Second, "failed eight times", func() bool { return e.count(t, dead, broken, raw, "broken on purpose") == 1 })
+
+		// Mensagens ilegíveis, com bytes que uma coluna text não aceita. A prova forjada pelo risk não chega a OnCheckpoint.
+		forged := messages.Event{Type: checkpointType, Data: data}
+		before := e.count(t, `SELECT count(*) FROM dead_messages`)
+		_, forgedRaw := raise(t, risk, alertType, forged)
+		raiseRaw(t, risk, alertType, "not json")
+		raiseRaw(t, risk, alertType, "not json")
+		raiseRaw(t, risk, alertType, "\xff\x00\"")
+		eventually(t, 10*time.Second, "unreadable kept", func() bool { return e.count(t, `SELECT count(*) FROM dead_messages`) == before+4 })
+		for payload, want := range map[string]int{forgedRaw: 1, "not json": 2, `"\xff\x00\""`: 1} {
+			if got := e.count(t, `SELECT count(*) FROM dead_messages WHERE payload = $1 AND last_error <> ''`, payload); got != want {
+				t.Errorf("%s: %d rows, want %d", payload, got, want)
+			}
+		}
+		if got := checkpoints.Load(); got != 1 {
+			t.Errorf("OnCheckpoint ran %d times: the risk forged a checkpoint", got)
+		}
+	})
+
+	t.Run("the same dead message twice is one row", func(t *testing.T) {
+		f := &Feedback{Pool: pool}
+		before := e.count(t, `SELECT count(*) FROM dead_messages`)
+		for _, id := range []string{"stream:900", "stream:900", "stream:901", uuid.NewString()} {
+			if err := f.Dead(t.Context(), id, []byte("x"), "why"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// A posição recomeça se o volume do NATS for refeito: outra mensagem na mesma posição não pode sumir.
+		if err := f.Dead(t.Context(), "stream:900", []byte("y"), "why"); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.count(t, `SELECT count(*) FROM dead_messages`) - before; got != 4 {
+			t.Errorf("%d rows, want 4", got)
+		}
+	})
+
+	t.Run("no database", func(t *testing.T) {
+		closed := e.pool(t)
+		closed.Close()
+		err := (&Feedback{Pool: closed}).Dead(t.Context(), uuid.NewString(), []byte("x"), "why")
+		if err == nil || strings.Contains(fmt.Sprint(err), "why") {
+			t.Errorf("got %v; the message would be confirmed and lost", err)
+		}
+	})
+}
