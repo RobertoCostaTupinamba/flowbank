@@ -21,7 +21,9 @@ import (
 	"fmt"
 	"time"
 
+	_ "flowbank/pkg/platform/db" // o que todo serviço carrega: a marca procurada não pode aparecer por acaso
 	"flowbank/pkg/platform/fault"
+	_ "flowbank/pkg/platform/telemetry"
 )
 
 func main() {
@@ -79,7 +81,7 @@ func TestNormalBuildIgnoresFaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A segunda busca mostra que a primeira encontraria o que procura.
-	const marker = "FAULT"
+	const marker = "<kill|pause|error>" // da mensagem de uso; FAULT aparece em qualquer binário, dentro de DEFAULT
 	if bytes.Contains(content, []byte(marker)) {
 		t.Error("the normal binary contains the fault code")
 	}
