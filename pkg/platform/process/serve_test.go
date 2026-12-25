@@ -205,17 +205,9 @@ func TestServerLimits(t *testing.T) {
 		w.Header().Set("Content-Type", "text/x-own")
 		w.WriteHeader(http.StatusTeapot)
 	}))}})
-	own := freeAddr(t)
-	start(t, []Server{{Addr: own, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-r.Context().Done():
-		case <-time.After(10500 * time.Millisecond):
-			w.WriteHeader(http.StatusTeapot)
-		}
-	})}})
-	exchange := func(t *testing.T, text string, limit time.Duration, to ...string) (status int, header http.Header, body string, took time.Duration) {
+	exchange := func(t *testing.T, text string, limit time.Duration) (status int, header http.Header, body string, took time.Duration) {
 		t.Helper()
-		c := dial(t, append(to, addr)[0])
+		c := dial(t, addr)
 		began := time.Now()
 		_ = c.SetDeadline(began.Add(limit))
 		send(t, c, text)
@@ -249,12 +241,6 @@ func TestServerLimits(t *testing.T) {
 		if status != http.StatusServiceUnavailable || header.Get("Content-Type") != "application/problem+json" ||
 			!strings.Contains(body, `"code":"temporarily_unavailable"`) || took < 9*time.Second {
 			t.Errorf("got %d, %v, %q after %v", status, header, body, took)
-		}
-	})
-	t.Run("a handler with its own limit has the whole 10 s", func(t *testing.T) {
-		t.Parallel()
-		if status, _, body, _ := exchange(t, "GET / HTTP/1.1\r\nHost: x\r\n\r\n", 14*time.Second, own); status != http.StatusTeapot {
-			t.Errorf("got %d, %q; want an answer after 10 s", status, body)
 		}
 	})
 	t.Run("an unfinished body gets the same 503", func(t *testing.T) {

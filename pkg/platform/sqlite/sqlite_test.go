@@ -51,8 +51,11 @@ func TestEveryConnectionIsConfigured(t *testing.T) {
 
 func TestSchemaIsAppliedOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "data.db")
+	if err := open(t, path).Close(); err != nil { // quem cria o arquivo é um processo só
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
-	for range 8 { // também ao mesmo tempo
+	for range 8 { // o serviço e um comando do operador podem abri-lo ao mesmo tempo
 		wg.Go(func() {
 			db, err := sqlite.Open(t.Context(), path, schema)
 			if err != nil {

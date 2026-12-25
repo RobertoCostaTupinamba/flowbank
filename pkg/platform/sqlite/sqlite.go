@@ -20,6 +20,8 @@ const options = "?_busy_timeout=5000&_foreign_keys=on&_journal_mode=WAL&_synchro
 const schemaVersion = 1
 
 // Open abre o arquivo, ou o cria, e aplica schema se ele for novo. Repetir não muda nada.
+// Dois processos não devem criar o mesmo arquivo ao mesmo tempo: a passagem para WAL não espera pela trava, e um deles
+// falharia. Com o arquivo pronto, podem abri-lo juntos.
 func Open(ctx context.Context, path, schema string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+options)
 	if err != nil {

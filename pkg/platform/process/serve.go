@@ -16,8 +16,8 @@ const (
 	requestTimeout = 10 * time.Second
 	drainTimeout   = 10 * time.Second
 	headerTimeout  = 5 * time.Second
-	// O prazo de leitura não acaba quando o corpo termina: vencido, o net/http cancela a requisição em andamento. Os
-	// dois passam dos 10 s dela, contados depois dos cabeçalhos, para que o 503 saia inteiro.
+	// Os dois passam dos 10 s da requisição, contados depois dos cabeçalhos: quem responde é o limite dela, com um 503
+	// que sai inteiro.
 	readTimeout  = headerTimeout + requestTimeout + 5*time.Second
 	writeTimeout = requestTimeout + 5*time.Second
 	idleTimeout  = time.Minute
