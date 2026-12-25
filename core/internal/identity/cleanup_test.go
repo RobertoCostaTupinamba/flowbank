@@ -119,6 +119,46 @@ func TestCleanup(t *testing.T) {
 		}
 	})
 
+	// Presa em uma linha, a limpeza não pode segurar nenhuma outra. Segurando, fecharia um círculo com quem entra.
+	t.Run("one lock at a time", func(t *testing.T) {
+		p, b := coretest.Customer(t, w.PG), w.browser(t, "app", "10.8.0.2")
+		for name, tc := range map[string]struct {
+			rows, hold string
+			work       func(t *testing.T)
+		}{
+			"counters": {`TRUNCATE auth_counters; INSERT INTO auth_counters (audience, bucket, window_started_at) SELECT 'app', b, now() - interval '2 hours'
+				FROM unnest(ARRAY['login_ip:10.8.0.2', 'login_ip_email:10.8.0.2 ` + p.Email + `', 'held']) b`,
+				"SELECT FROM auth_counters WHERE bucket = 'held' FOR UPDATE", func(t *testing.T) { b.login(t, p.Email, p.Password).want(t, 200, "") }},
+			"sessions": {`TRUNCATE sessions; INSERT INTO sessions (token_hash, user_id, audience, stage, expires_at)
+				SELECT sha256(n::text::bytea), '` + p.ID.String() + `', 'app', 'full', now() - interval '1 minute' FROM generate_series(1, 2) n`,
+				"SELECT FROM sessions WHERE token_hash = sha256('2') FOR UPDATE", func(t *testing.T) {
+					w.exec(t, "DELETE FROM sessions WHERE token_hash = sha256('1')") // espera se a limpeza a segurar
+				}},
+		} {
+			w.exec(t, tc.rows)
+			tx, err := w.Owner.Begin(t.Context())
+			must(t, err)
+			_, err = tx.Exec(t.Context(), tc.hold)
+			must(t, err)
+			done := make(chan error, 1)
+			go func() { done <- identity.Clean(t.Context(), w.pool["worker"]) }()
+			w.waitForLocks(t, 1)
+			began := time.Now()
+			tc.work(t)
+			if took := time.Since(began); took > 2*time.Second {
+				t.Errorf("%s: waited %v for the cleanup", name, took)
+			}
+			select {
+			case err := <-done:
+				t.Errorf("%s: the cleanup was not waiting: %v", name, err)
+				done <- err
+			default:
+			}
+			must(t, tx.Rollback(t.Context()))
+			must(t, <-done)
+		}
+	})
+
 	// cleaning limpa sem parar enquanto work roda.
 	cleaning := func(t *testing.T, work func()) {
 		t.Helper()

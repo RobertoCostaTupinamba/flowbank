@@ -114,7 +114,7 @@ func TestLimits(t *testing.T) {
 		} {
 			x := w.browser(t, "app", ip)
 			if tc.cookie != "" {
-				x.set("/v1/sessions", &http.Cookie{Name: "flowbank_app_browser", Value: tc.cookie, Path: "/v1/sessions"})
+				x.set("flowbank_app_browser", tc.cookie)
 			}
 			status, code := 429, "rate_limited"
 			if tc.known {
@@ -132,7 +132,7 @@ func TestLimits(t *testing.T) {
 		// Fora do limite, um cookie ruim é como nenhum.
 		for _, value := range []string{"%zz", "a,b", "v1...."} {
 			x := w.browser(t, "app", "10.6.0.2")
-			x.set("/v1/sessions", &http.Cookie{Name: "flowbank_app_browser", Value: value, Path: "/v1/sessions"})
+			x.set("flowbank_app_browser", value)
 			x.login(t, a.Email, a.Password).want(t, 200, "")
 		}
 		if n := w.failures(t, ip); n != 30 {
@@ -177,7 +177,7 @@ func TestLimits(t *testing.T) {
 			signedBrowser(t, "browser_key_app", "app", p.ID, 0, time.Now()):     429,
 		} {
 			x := w.browser(t, "admin", ip)
-			x.set("/v1/sessions", &http.Cookie{Name: "flowbank_admin_browser", Value: value, Path: "/v1/sessions"})
+			x.set("flowbank_admin_browser", value)
 			if got := x.login(t, p.Email, p.Password); got.status != want {
 				t.Errorf("%s: got %d, want %d", value, got.status, want)
 			}
@@ -245,6 +245,30 @@ func TestLimits(t *testing.T) {
 		}
 		if n := w.failures(t, "10.6.1.3"); n != 0 {
 			t.Errorf("%d attempts still counted", n)
+		}
+	})
+
+	t.Run("a slow database does not turn right passwords into refusals", func(t *testing.T) {
+		const ip = "10.6.1.6"
+		emails := w.people(t, "slow", anotherPassword, 40)
+		tx, err := w.Owner.Begin(t.Context())
+		must(t, err)
+		_, err = tx.Exec(t.Context(), "LOCK TABLE outbox_events IN SHARE MODE") // ninguém passa da gravação da sessão
+		must(t, err)
+		most := make(chan int, 1)
+		go func() {
+			w.waitForLocks(t, 4)
+			time.Sleep(500 * time.Millisecond) // tempo para outros somarem, se pudessem
+			most <- w.failures(t, ip)
+			_ = tx.Rollback(t.Context())
+		}()
+		answers := make([]answer, len(emails))
+		together(len(emails), func(i int) { answers[i] = w.browser(t, "app", ip).login(t, emails[i], anotherPassword) })
+		if n := <-most; n != 4 {
+			t.Errorf("%d attempts counted at once, want 4, one for each slot", n)
+		}
+		if in := count(answers, 200, ""); in != len(emails) {
+			t.Errorf("%d of %d got in", in, len(emails))
 		}
 	})
 

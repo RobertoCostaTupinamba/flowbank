@@ -170,7 +170,7 @@ func TestCrossings(t *testing.T) {
 		token, copies := b.cookie("flowbank_app"), make([]*browser, 10)
 		for i := range copies {
 			copies[i] = w.browser(t, "app", here)
-			copies[i].set("/", &http.Cookie{Name: "flowbank_app", Value: token, Path: "/", Secure: true})
+			copies[i].set("flowbank_app", token)
 		}
 		answers := make([]answer, len(copies))
 		together(len(copies), func(i int) { answers[i] = copies[i].do(t, http.MethodDelete, "/sessions/current", nil) })

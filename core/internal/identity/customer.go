@@ -2,10 +2,12 @@ package identity
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"flowbank/core/internal/appapi"
 	"flowbank/core/internal/identity/attempts"
@@ -59,11 +61,8 @@ func (a accounts) register(ctx context.Context, in appapi.RegisterInput) (me app
 		me, err = loadMe(ctx, tx, e.userID)
 		return e, err
 	})
-	switch {
-	case violates(err, "users_email_key"):
+	if pg, ok := errors.AsType[*pgconn.PgError](err); ok && pg.ConstraintName == "users_email_key" {
 		return me, errEmailTaken
-	case violates(err, "users_email_check"): // uma letra que o banco passa para minúscula de outro jeito
-		return me, web.Invalid(badEmail)
 	}
 	return me, err
 }

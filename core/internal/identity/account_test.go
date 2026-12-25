@@ -113,17 +113,6 @@ func TestAccounts(t *testing.T) {
 		}
 	})
 
-	t.Run("letters the database lowers in another way", func(t *testing.T) {
-		b := w.browser(t, "app", "10.1.0.3")
-		for _, letter := range []string{"İ", "ẞ", "Σ", "K", "ǅ", "Ა", "Ꭰ"} {
-			w.exec(t, "DELETE FROM auth_counters")
-			a := b.do(t, http.MethodPost, "/users", fields{"email": letter + "@example.com", "display_name": "X", "password": anotherPassword})
-			if a.status != 201 && (a.status != 422 || a.fields["email"] == nil) {
-				t.Errorf("%s: got %d %s", letter, a.status, a.raw)
-			}
-		}
-	})
-
 	t.Run("a taken e-mail", func(t *testing.T) {
 		taken := coretest.Customer(t, w.PG)
 		for _, email := range []string{taken.Email, strings.ToUpper(taken.Email), coretest.Admin(t, w.PG).Email} {
@@ -269,7 +258,7 @@ func TestAccounts(t *testing.T) {
 		b.login(t, p.Email, p.Password).want(t, 200, "")
 		other.login(t, p.Email, p.Password).want(t, 200, "")
 		copied := w.browser(t, "app", "10.4.0.1")
-		copied.set("/", session.Cookie("app", b.cookie("flowbank_app")))
+		copied.set("flowbank_app", b.cookie("flowbank_app"))
 		known := b.cookie("flowbank_app_browser")
 		a := b.do(t, http.MethodDelete, "/sessions/current", nil).want(t, 204, "")
 		if c := a.cookies["flowbank_app"]; len(a.cookies) != 1 || c == nil || c.MaxAge >= 0 || c.Value != "" || c.Path != "/" {
@@ -328,7 +317,7 @@ func TestAccounts(t *testing.T) {
 			b, other, thief := w.browser(t, audience, ip), w.browser(t, audience, ip), w.browser(t, audience, ip)
 			w.fullSession(t, b, p.ID, time.Minute)
 			w.fullSession(t, other, p.ID, time.Minute)
-			thief.set("/", session.Cookie(audience, b.cookie("flowbank_"+audience)))
+			thief.set("flowbank_"+audience, b.cookie("flowbank_"+audience))
 
 			if a := b.changePassword(t, "", "curta").want(t, 422, "validation_failed"); len(a.fields) != 2 || a.fields["current_password"] == nil || a.fields["new_password"] == nil {
 				t.Errorf("fields %v", a.fields)

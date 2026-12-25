@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"flowbank/core/internal/identity/attempts"
@@ -96,7 +95,7 @@ type counter struct {
 // checkPassword segue "Como uma tentativa é contada", de docs/architecture/seguranca.md: lê os contadores, espera a
 // vaga, soma e só então confere. No limite, é o 429; errada, errInvalidCredentials, com o evento. email é o digitado,
 // que pode não ser de ninguém: a conferência custa o mesmo.
-func (a accounts) checkPassword(ctx context.Context, acc account, email, password string, rules ...attempts.Rule) (_ *attempt, err error) {
+func (a accounts) checkPassword(ctx context.Context, acc account, email, password string, rules ...attempts.Rule) (try *attempt, err error) {
 	ip := web.ClientIP(ctx)
 	counted := make([]counter, len(rules))
 	for i, rule := range rules {
@@ -113,7 +112,7 @@ func (a accounts) checkPassword(ctx context.Context, acc account, email, passwor
 		return nil, err
 	}
 	defer func() {
-		if err != nil {
+		if try == nil { // também em um pânico: uma vaga perdida não volta
 			slot.Release()
 		}
 	}()
@@ -272,9 +271,9 @@ func (a accounts) changePassword(ctx context.Context, current, next string) erro
 	if err != nil {
 		return err
 	}
-	defer try.Release()
 	try.discount(ctx)
 	hash, err := try.Hash(next)
+	try.Release()
 	if err != nil {
 		return err
 	}
@@ -318,10 +317,4 @@ func revokeOthers(ctx context.Context, tx pgx.Tx, s session.Session) (epoch int3
 func record(ctx context.Context, tx pgx.Tx, action string, actor, subject *uuid.UUID) error {
 	_, err := tx.Exec(ctx, "SELECT record_security_event($1, $2, $3, '{}', $4)", action, actor, subject, telemetry.TraceID(ctx))
 	return err
-}
-
-// violates diz se err é a recusa da restrição name.
-func violates(err error, name string) bool {
-	pg, ok := errors.AsType[*pgconn.PgError](err)
-	return ok && pg.ConstraintName == name
 }

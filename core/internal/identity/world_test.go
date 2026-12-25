@@ -8,6 +8,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ import (
 	"flowbank/pkg/testkit"
 )
 
-const anotherPassword = "um segredo bem comprido"
+const anotherPassword = "um segredo bem comprido" //nolint:gosec // só dos testes
 
 func must(t *testing.T, err error) {
 	t.Helper()
@@ -122,7 +123,7 @@ func (w *world) fullSession(t *testing.T, b *browser, who uuid.UUID, age time.Du
 		return err
 	}))
 	w.exec(t, "UPDATE sessions SET strong_auth_at = clock_timestamp() - $2::interval WHERE user_id = $1", who, age)
-	b.set("/", session.Cookie(b.audience, token))
+	b.set("flowbank_"+b.audience, token)
 }
 
 // browser guarda e manda os cookies como um navegador de verdade: caminho, prazo e Secure.
@@ -153,7 +154,13 @@ func (b *browser) url(path string) *url.URL {
 	return &url.URL{Scheme: "https", Host: b.audience + ".localhost", Path: path}
 }
 
-func (b *browser) set(path string, c *http.Cookie) { b.jar.SetCookies(b.url(path), []*http.Cookie{c}) }
+func (b *browser) set(name, value string) {
+	path := "/"
+	if strings.HasSuffix(name, "_browser") {
+		path = "/v1/sessions"
+	}
+	b.jar.SetCookies(b.url(path), []*http.Cookie{{Name: name, Value: value, Path: path, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}})
+}
 
 // cookie devolve o valor que o navegador mandaria no login.
 func (b *browser) cookie(name string) string {
