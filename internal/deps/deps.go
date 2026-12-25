@@ -5,5 +5,4 @@ package deps
 import (
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	_ "go.opentelemetry.io/otel/metric"
-	_ "modernc.org/sqlite"
 )
