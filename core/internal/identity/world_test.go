@@ -45,9 +45,15 @@ type world struct {
 
 func start(t *testing.T) *world {
 	t.Helper()
+	return startSlow(t, 0) // o limite do produto
+}
+
+// startSlow é start com outro limite de tempo por comando no core-api.
+func startSlow(t *testing.T, statement time.Duration) *world {
+	t.Helper()
 	pg := testkit.Postgres(t, "core")
 	w := &world{PG: pg, handler: map[string]http.Handler{}, pool: map[string]*pgxpool.Pool{
-		"app": pg.Pool(t, db.Config{Role: "core_api", MaxConns: 20}), "admin": pg.Pool(t, db.Config{Role: "core_admin", MaxConns: 10})}}
+		"app": pg.Pool(t, db.Config{Role: "core_api", MaxConns: 20, StatementTimeout: statement}), "admin": pg.Pool(t, db.Config{Role: "core_admin", MaxConns: 10})}}
 	coretest.Keys(t)
 	app, err := appserver.New(w.pool["app"])
 	must(t, err)

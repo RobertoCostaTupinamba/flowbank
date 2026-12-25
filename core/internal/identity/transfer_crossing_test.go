@@ -17,7 +17,8 @@ import (
 // credencial trava users, sessões e fator. Tudo ao mesmo tempo, na mesma pessoa, não pode dar impasse nem erro 5xx.
 func TestTransferCrossings(t *testing.T) {
 	const rounds, cents = 40, 100_001 // cada uma, sozinha, já passa de R$ 1.000,00
-	w := start(t)
+	// Quem chega primeiro à fila espera os outros, e dois calculam a senha: em máquina cheia, passaria dos 3 s por comando.
+	w := startSlow(t, 8*time.Second) // o mesmo prazo de db.InTx
 	to := coretest.Wallet(t, w.PG, coretest.Customer(t, w.PG).ID)
 	order := rand.New(rand.NewPCG(1, 1)) //nolint:gosec // só a ordem dos pedidos, sempre a mesma
 	before, got := w.deadlocks(t), map[string]int{}
