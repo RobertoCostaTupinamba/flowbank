@@ -63,47 +63,11 @@ func NATS(t *testing.T) *Broker {
 	return b
 }
 
-// O compilador só deixa importar core/internal de dentro de core. O -overlay põe este programa lá sem criar o
-// arquivo, e assim os fluxos têm uma definição só, a do produto.
-const setupProgram = `package main
-
-import (
-	"context"
-	"log"
-
-	"flowbank/core/internal/messaging"
-	"flowbank/pkg/platform/bus"
-)
-
-func main() {
-	nc, js, err := bus.Connect(context.Background(), "nats-setup")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer nc.Close()
-	if err := messaging.Setup(context.Background(), js); err != nil {
-		log.Fatal(err)
-	}
-}
-`
-
-// Setup cria os fluxos e os leitores, como o nats-setup do produto. NATS já o chama; depois de Wipe, é o teste.
+// Setup cria os fluxos e os leitores com o nats-setup do produto. NATS já o chama; depois de Wipe, é o teste.
 func (b *Broker) Setup(t *testing.T) {
 	t.Helper()
-	dir := t.TempDir()
-	source, overlay := filepath.Join(dir, "main.go"), filepath.Join(dir, "overlay.json")
-	virtual := filepath.Join(root(t), "core", "internal", "messaging", "testkitsetup", "main.go")
-	replace, err := json.Marshal(map[string]map[string]string{"Replace": {virtual: source}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for path, content := range map[string][]byte{source: []byte(setupProgram), overlay: replace} {
-		if err := os.WriteFile(path, content, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// shortcut: programa só de teste; trocar pelo comando nats-setup do binário core quando ele existir
-	cmd := exec.CommandContext(t.Context(), "go", "run", "-overlay", overlay, "flowbank/core/internal/messaging/testkitsetup") //nolint:gosec // argumentos montados acima
+	cmd := exec.CommandContext(t.Context(), "go", "run", "./cmd/core", "core", "nats-setup")
+	cmd.Dir = root(t)
 	cmd.Env = append(os.Environ(), b.env...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("testkit: criar os fluxos: %v\n%s", err, out)
