@@ -200,7 +200,11 @@ type Feedback struct { OnAlert, OnCheckpoint func(ctx context.Context, tx pgx.Tx
 ```go
 // core/internal/session
 type Session struct { UserID uuid.UUID; Audience, Stage string; StrongAuthAt *time.Time; TokenHash [32]byte }
-func Create(ctx context.Context, tx pgx.Tx, userID uuid.UUID, audience, stage string, strong bool) (token string, err error)
+// Credenciais mudaram desde que foram lidas, ou a sessão já foi encerrada. Quem chama recusa o login.
+var ErrStale error
+// browserEpoch é o users.browser_epoch lido junto com o hash da senha. Insere a partir de
+// SELECT ... FROM users WHERE id = $1 AND browser_epoch = $2 FOR SHARE; zero linhas dá ErrStale.
+func Create(ctx context.Context, tx pgx.Tx, userID uuid.UUID, browserEpoch int32, audience, stage string, strong bool) (token string, err error)
 func Rotate(ctx context.Context, tx pgx.Tx, s Session, stage string, strong bool) (token string, err error)
 func Revoke(ctx context.Context, tx pgx.Tx, s Session) error
 func RevokeOthers(ctx context.Context, tx pgx.Tx, s Session) error // na mesma transação, soma 1 a users.browser_epoch
@@ -230,7 +234,7 @@ func Handler(audience string, api http.Handler, static fs.FS, pool *pgxpool.Pool
 
 **Passos**
 - [ ] `web`: um teste por linha da tabela de erros que a camada HTTP decide: 400 (três casos), 401, 403 `cross_origin`, 422 de tipo errado (`10.5`, `10.0`, `"10"`, `limit=abc`), corpo de 64 KiB + 1, JSON truncado, pânico no tratador (500 sem detalhes, com `trace_id`), `ErrUnavailable` (503 com `Retry-After: 1`), prazo de 10 s. Todos em `application/problem+json`. Cabeçalhos do navegador e `Cache-Control: no-store` conforme `seguranca.md`. A ordem é a de `contratos-api.md`.
-- [ ] `session`: cookie `flowbank_app` ou `flowbank_admin`, `HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` conforme `COOKIE_SECURE`; o banco guarda só o SHA-256; prazos de 30 min e 12 h para cliente, 15 min e 8 h para administrador; `Rotate` invalida o token anterior; sessão em `password` só alcança as rotas de segundo fator e saída; uma sessão de cliente nunca vale no `core-admin`, nem o contrário; `RevokeOthers` encerra as outras, preserva a atual e soma 1 a `browser_epoch`.
+- [ ] `session`: cookie `flowbank_app` ou `flowbank_admin`, `HttpOnly`, `SameSite=Strict`, `Path=/`, `Secure` conforme `COOKIE_SECURE`; o banco guarda só o SHA-256; prazos de 30 min e 12 h para cliente, 15 min e 8 h para administrador; `Rotate` invalida o token anterior e dá `ErrStale` se a sessão já foi encerrada; `Create` dá `ErrStale` se a senha foi trocada ou as outras sessões foram encerradas entre a leitura do hash e a gravação, com o teste nas duas ordens; sessão em `password` só alcança as rotas de segundo fator e saída; uma sessão de cliente nunca vale no `core-admin`, nem o contrário; `RevokeOthers` encerra as outras, preserva a atual e soma 1 a `browser_epoch`. As travas seguem a ordem `users`, `sessions`, `recovery_codes`, `second_factors`.
 - [ ] `AddCookie`: dois cookies guardados por um tratador saem em dois `Set-Cookie`, inclusive em resposta 204; em resposta de erro, nenhum sai. Emitir e conferir o cookie de navegador conhecido é da frente B1.
 - [ ] `routes_test.go`: percorre os contratos e confere que toda operação está ligada, que as protegidas respondem 401 sem sessão e que, com sessão, respondem 501 em `problem+json`.
 - [ ] Processos: cada um inicia com o seu papel e se recusa com outro; `core api` não recebe chave do NATS nem do provedor; `/healthz` e `/readyz` conforme a especificação; `SIGTERM` termina as requisições em andamento em até 10 s. O `core-worker` escuta webhooks em 8443 com TLS e responde 501; o `provider` publica a página em uma porta e a API interna, com TLS mútuo, em outra; `audit` e `risk` conectam aos seus dados e ao broker e não consomem nada ainda.
