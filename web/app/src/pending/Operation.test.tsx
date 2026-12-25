@@ -16,6 +16,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   server.resetHandlers()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -133,7 +134,13 @@ describe('quando "não foi registrada" vale', () => {
 describe('resposta atrasada', () => {
   it('não desfaz um resultado', async () => {
     // No StrictMode a montagem consulta duas vezes: a primeira resposta chega vazia, depois da segunda.
-    serve({ gets: [after(500, empty), found] })
+    // Quem conta é o fetch: a rede simulada pode entregar as duas fora de ordem.
+    serve({ gets: [found] })
+    const native = globalThis.fetch
+    let lookups = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
+      (input as Request).url.includes('idempotency_key') && ++lookups === 1 ? after(500, empty)() as Promise<Response> : native(input, init),
+    )
     storeFromOtherTab(me.id)
     open('/carteiras')
     await wait(100)
@@ -210,15 +217,36 @@ describe('troca de sessão', () => {
     expect(listPending(me.id)).toHaveLength(1)
   })
 
-  it('formulário e operação nascem de novo quando a pessoa muda, e a pendência fica com a dona', async () => {
+  it('código respondido depois de sair e entrar de novo: o pedido não sai sozinho', async () => {
+    const seen = serve({ posts: [problem(403, 'step_up_required'), created], gets: [empty] })
+    server.use(http.post('*/v1/sessions/current/step-up', after(5_000, () => HttpResponse.json({ stage: 'full' }))))
+    const { router } = await transfer()
+    fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), { target: { value: '123456' } })
+    await click('Confirmar')
+    await act(() => router.navigate('/carteiras')) // o Voltar do navegador; o diálogo não deixa tocar em "Sair"
+    await click('Sair')
+    await wait(100)
+    expect(router.state.location.pathname).toBe('/entrar')
+    type('E-mail', me.email)
+    type('Senha', 'a senha da ana 1')
+    await click('Entrar')
+    await wait(100)
+    expect(screen.getByRole('region', { name: 'Operações pendentes' })).toBeTruthy()
+    await wait(30_000)
+    expect(seen.posts).toHaveLength(1)
+    expect(listPending(me.id)).toHaveLength(1)
+  })
+
+  it('quando a pessoa muda, a operação sai da tela, a página recarrega e a pendência fica com a dona', async () => {
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, reload })
     const seen = serve({ posts: [problem(413, 'x')] })
     await transfer()
     expect(heading('Não sabemos se a operação foi concluída')).toBeTruthy()
     meIs(someoneElse)
     await wait(15_000) // atualização do /me
-    expect(heading('Para quem você quer transferir?')).toBeTruthy()
-    expect(screen.getByLabelText<HTMLInputElement>('Código da carteira de destino').value).toBe('')
-    expect(screen.queryByText(/15,00/)).toBeNull()
+    expect(reload).toHaveBeenCalledOnce()
+    expect(document.body.textContent).toBe('')
     expect(seen.posts).toHaveLength(1)
     expect(listPending(me.id)).toHaveLength(1)
     expect(Object.keys(localStorage).filter((name) => name.startsWith('flowbank.pending.'))).toHaveLength(1)

@@ -15,6 +15,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   server.resetHandlers()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -103,13 +104,15 @@ describe('novo depósito', () => {
   })
 })
 
-it('o formulário nasce de novo quando a pessoa muda', async () => {
+it('quando a pessoa muda, o formulário sai da tela e a página recarrega', async () => {
+  const reload = vi.fn()
+  vi.stubGlobal('location', { ...window.location, origin: window.location.origin, reload })
   await ask('4,35')
   expect(heading('Confirme o depósito')).toBeTruthy()
   server.use(http.get('*/v1/me', () => HttpResponse.json({ ...me, id: '019b5170-0a00-7000-8000-0000000000ff' })))
   await wait(15_000)
-  expect(heading('Quanto você quer depositar?')).toBeTruthy()
-  expect(screen.getByLabelText<HTMLInputElement>('Valor').value).toBe('')
+  expect(reload).toHaveBeenCalledOnce()
+  expect(document.body.textContent).toBe('')
 })
 
 describe('situação do depósito', () => {

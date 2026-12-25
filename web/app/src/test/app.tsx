@@ -1,12 +1,10 @@
 // Abre a aplicação do cliente numa rota, como em main.tsx, para os testes de tela.
-import { setSessionUser } from '@flowbank/shared/session'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { setupServer } from 'msw/node'
 import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { vi } from 'vitest'
-import { me } from '../features/auth/mocks'
 import { handlers } from '../mocks/handlers'
 import type { Pending } from '../pending/store'
 import { routes } from '../routes'
@@ -15,8 +13,6 @@ export const server = setupServer(...handlers)
 
 export function open(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
-  // No app quem grava o marcador é o SessionGate, antes de mostrar a área protegida.
-  setSessionUser(me.id)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const view = render(
     <StrictMode>
@@ -35,7 +31,12 @@ export const click = (name: string | RegExp, role: 'button' | 'radio' | 'link' =
 export const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
 // Com vi.useFakeTimers: faz o tempo andar e a tela se atualizar.
-export const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+// O SessionGate monta a tela depois do GET /me: os primeiros instantes vão em voltas separadas.
+export async function wait(ms: number) {
+  let left = ms
+  for (; left > 1 && ms - left < 3; left--) await act(() => vi.advanceTimersByTimeAsync(1))
+  await act(() => vi.advanceTimersByTimeAsync(left))
+}
 
 // O que outra aba (ou uma visita anterior) deixou guardado, com um envio que esta página não fez.
 export const walletB = '019b5170-0a00-7000-8000-0000000000b2'

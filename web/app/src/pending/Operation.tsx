@@ -54,6 +54,7 @@ export function Operation({
   // Cada envio, consulta ou saída da tela começa outra vez: resposta de uma vez anterior é ignorada.
   const turn = useRef(0)
   const timer = useRef<number>(undefined)
+  const codeSession = useRef<() => boolean>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   const details = useId()
   const { key } = pending
@@ -225,10 +226,12 @@ export function Operation({
       <StepUpDialog
         open={state.step === 'stepUp'}
         onSubmit={async (code) => {
-          if (!openSession(userId)()) throw sessionEnded()
+          codeSession.current = openSession(userId)
+          if (!codeSession.current()) throw sessionEnded()
           await api.POST('/sessions/current/step-up', { body: { code } })
         }}
-        onSuccess={() => void submit()}
+        // A resposta pode chegar depois de sair e entrar de novo: o envio era da sessão em que o código foi digitado.
+        onSuccess={() => (codeSession.current?.() ? void submit() : setState({ step: 'unauthenticated' }))}
         onCancel={() => setState({ step: 'needsCode' })}
         onUnauthenticated={() => setState({ step: 'unauthenticated' })}
       />
