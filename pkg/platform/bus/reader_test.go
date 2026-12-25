@@ -214,6 +214,7 @@ func TestRead(t *testing.T) {
 		second, _ := send(t, worker, "core.x")
 		eventually(t, 20*time.Second, "event after the broker came back", handled(second))
 
+		eventually(t, 20*time.Second, "nats-setup connected", setup.Conn().IsConnected) // cada conexão volta no seu tempo
 		if err := setup.DeleteConsumer(t.Context(), "CORE", "risk"); err != nil {
 			t.Fatal(err)
 		}
