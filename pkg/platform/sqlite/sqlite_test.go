@@ -130,9 +130,9 @@ func TestRefuses(t *testing.T) {
 	if _, err := open(t, newer).ExecContext(t.Context(), "PRAGMA user_version = 99"); err != nil {
 		t.Fatal(err)
 	}
-	for name, path := range map[string]string{"no folder": filepath.Join(dir, "none", "x.db"), "a folder": dir, "not a database": text, "from a newer version": newer} {
-		if db, err := sqlite.Open(t.Context(), path, schema); err == nil || !strings.Contains(err.Error(), path) {
-			t.Errorf("%s: got %v, want an error with the path", name, err)
+	for path, reason := range map[string]string{filepath.Join(dir, "none", "x.db"): "unable to open", dir: "unable to open", text: "not a database", newer: "versão 99"} {
+		if db, err := sqlite.Open(t.Context(), path, schema); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), reason) {
+			t.Errorf("got %v, want an error with %s and %q", err, path, reason)
 			if err == nil {
 				_ = db.Close()
 			}

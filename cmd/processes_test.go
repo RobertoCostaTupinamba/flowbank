@@ -508,6 +508,19 @@ func TestProcesses(t *testing.T) {
 			}
 			r.wantExit(t, 0, 5*time.Second)
 		})
+		t.Run("the server does not cut the 503 of a request that takes too long", func(t *testing.T) {
+			t.Parallel()
+			r := w.start(t, w.secrets(t, "core api"), "core api")
+			w.ready(t, "http://"+r.addr+"/readyz")
+			response, err := http.ReadResponse(bufio.NewReader(w.halfRequest(t, r.addr)), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = response.Body.Close() }()
+			if body, err := io.ReadAll(response.Body); err != nil || response.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), "temporarily_unavailable") {
+				t.Errorf("got %d, %q, %v; want the whole 503", response.StatusCode, body, err)
+			}
+		})
 		t.Run("SIGTERM does not wait for a stuck request", func(t *testing.T) {
 			t.Parallel()
 			r := w.start(t, w.secrets(t, "core api"), "core api")

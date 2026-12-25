@@ -132,7 +132,7 @@ func TestServe(t *testing.T) {
 		"no date":                      {worker, http.MethodGet, api + "/charges", "", 400, "invalid_request"},
 		"reference is not a UUID":      {worker, http.MethodGet, api + "/charges/by-reference/1", "", 400, "invalid_request"},
 		"body is not JSON":             {worker, http.MethodPost, api + "/charges", "x", 400, "invalid_request"},
-		"body too large":               {worker, http.MethodPost, api + "/charges", `{"reference":"` + strings.Repeat("a", 64<<10) + `"}`, 400, "invalid_request"},
+		"body too large":               {worker, http.MethodPost, api + "/charges", strings.TrimSuffix(charge, "}") + `,"x":"` + strings.Repeat("a", 64<<10) + `"}`, 400, "invalid_request"},
 		"the page on the private port": {worker, http.MethodGet, "https://" + internal + "/", "", 404, "not_found"},
 	} {
 		t.Run(name, func(t *testing.T) {
