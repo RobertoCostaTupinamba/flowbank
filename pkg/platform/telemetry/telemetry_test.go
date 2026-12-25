@@ -218,3 +218,24 @@ func TestCollectorDown(t *testing.T) {
 		t.Errorf("shutdown took %v", took)
 	}
 }
+
+func TestWithTraceID(t *testing.T) {
+	const id = "4bf92f3577b34da6a3ce929d0e0e4736"
+	start(t)
+	ctx, parent := otel.Tracer("test").Start(t.Context(), "loop")
+	defer parent.End()
+
+	continued, span := otel.Tracer("test").Start(WithTraceID(ctx, id), "event")
+	defer span.End()
+	if got := TraceID(continued); got != id {
+		t.Errorf("TraceID = %s, want %s", got, id)
+	}
+	if !span.IsRecording() || !span.SpanContext().IsValid() {
+		t.Error("the span of the event is not recorded")
+	}
+	for _, invalid := range []string{"", "xyz", "00000000000000000000000000000000", id[:31]} {
+		if got := TraceID(WithTraceID(ctx, invalid)); got != TraceID(ctx) {
+			t.Errorf("WithTraceID(%q) changed the trace to %s", invalid, got)
+		}
+	}
+}

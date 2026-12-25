@@ -236,8 +236,15 @@ pedido e valor`&quot;| worker
 <td>Forjar ou reaproveitar o cookie de navegador conhecido</td>
 <td>Assinatura com chave de cada processo; vínculo com conta e público, contador e prazo</td>
 <td><code>core-api</code>, <code>core-admin</code></td>
-<td>Com o IP no limite, entrar como A com o cookie de B, com id, contador, data ou assinatura trocados, de 30 dias, do outro público e de antes de trocar a senha ou encerrar sessões: 429 em todos. Só o cookie, sem a senha: 401</td>
+<td>Com o IP no limite, entrar como A com o cookie de B, com id, contador, data ou assinatura trocados, com data no futuro, de 30 dias, do outro público e de antes de trocar a senha ou encerrar sessões: 429 em todos. Só o cookie, sem a senha: 401</td>
 <td>6.3.1</td>
+</tr>
+<tr>
+<td>Entrar com a senha antiga enquanto ela é trocada, ou agir com uma sessão que acabou de ser encerrada</td>
+<td>A sessão só nasce se o contador lido com a senha ainda for o atual; quem já tem sessão a confere <a href="seguranca.html#login-que-cruza-com-uma-troca-de-credencial">sob a trava de <code>users</code></a></td>
+<td><code>core-api</code>, <code>core-admin</code></td>
+<td>Parar o login entre a leitura da senha e a gravação e, no meio, trocar a senha, encerrar as sessões ou remover o administrador: 401 <code>invalid_credentials</code>, nenhuma sessão, nenhum cookie. O mesmo entre a senha e o código: 401 <code>unauthenticated</code>, código não gasto. Na ordem inversa, a sessão recém-criada é apagada</td>
+<td>7.4.2, 7.4.3</td>
 </tr>
 <tr>
 <td>Usar senhas vazadas</td>

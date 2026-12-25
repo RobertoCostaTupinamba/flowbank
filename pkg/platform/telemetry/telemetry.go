@@ -69,6 +69,16 @@ func TraceID(ctx context.Context) string {
 	return hex.EncodeToString(id)
 }
 
+// WithTraceID faz o próximo span de ctx continuar o trace id, que veio guardado em um evento. Um id inválido não
+// muda nada.
+func WithTraceID(ctx context.Context, id string) context.Context {
+	traceID, err := trace.TraceIDFromHex(id)
+	if err != nil {
+		return ctx
+	}
+	return trace.ContextWithRemoteSpanContext(ctx, trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID}))
+}
+
 // handler acrescenta o trace_id quando há um trace. Um sorteado no log apontaria para nada.
 type handler struct {
 	slog.Handler

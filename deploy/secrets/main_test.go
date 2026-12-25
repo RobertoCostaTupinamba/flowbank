@@ -28,7 +28,7 @@ var expected = []string{
 	"mfa_key", "browser_key_app", "browser_key_admin",
 	"webhook.key", "webhook.pub", "checkpoint.key", "checkpoint.pub",
 	"nkey_core-worker", "nkey_core-worker.pub", "nkey_audit", "nkey_audit.pub",
-	"nkey_risk", "nkey_risk.pub", "nkey_nats-setup", "nkey_nats-setup.pub",
+	"nkey_risk", "nkey_risk.pub", "nkey_nats-setup", "nkey_nats-setup.pub", "nats_nkeys.conf",
 	"ca.crt", "ca/ca.key",
 	"postgres-core.crt", "postgres-core.key", "postgres-audit.crt", "postgres-audit.key",
 	"nats.crt", "nats.key", "provider.crt", "provider.key", "core-worker.crt", "core-worker.key",
@@ -185,6 +185,14 @@ func TestSecrets(t *testing.T) {
 			public, err := pair.PublicKey()
 			if err != nil || public != string(files["nkey_"+name+".pub"]) || !nkeys.IsValidPublicUserKey(public) {
 				t.Errorf("nkey_%s.pub is not the user key of its seed, %v", name, err)
+			}
+			// O nats.conf usa estas variáveis; que ele as aceita, quem prova são os testes com o NATS.
+			line := "NKEY_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + ": " + public + "\n"
+			if !strings.Contains(string(files["nats_nkeys.conf"]), line) {
+				t.Errorf("nats_nkeys.conf does not have %q", line)
+			}
+			if bytes.Contains(files["nats_nkeys.conf"], files["nkey_"+name]) {
+				t.Errorf("nats_nkeys.conf has the seed of %s", name)
 			}
 		}
 	})
