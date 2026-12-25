@@ -199,11 +199,15 @@ func (e environment) process(t *testing.T, binary, fault string) (p *os.Process,
 	return cmd.Process, done
 }
 
+// tracer só se liga ao primeiro provider do processo; com um por execução, -count=2 não veria spans.
+var (
+	spans       = tracetest.NewInMemoryExporter()
+	recordSpans = sync.OnceFunc(func() { otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSyncer(spans))) })
+)
+
 func TestPublisher(t *testing.T) {
-	spans := tracetest.NewInMemoryExporter()
-	previous := otel.GetTracerProvider()
-	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSyncer(spans)))
-	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+	recordSpans()
+	spans.Reset()
 	e := startAll(t)
 	binary := build(t)
 
