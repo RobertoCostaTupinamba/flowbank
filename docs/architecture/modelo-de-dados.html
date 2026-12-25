@@ -166,6 +166,7 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <li>Arquivos <code>NNNN_nome.up.sql</code> por serviço, aplicados por <code>flowbank &lt;serviço&gt; migrate</code> com golang-migrate. No SQLite, o próprio serviço aplica ao iniciar.</li>
 <li>A primeira de cada serviço é o arquivo deste diretório, sem mudanças.</li>
 <li>Só avançam. Desfazer é escrever outra migração.</li>
+<li>Cada arquivo entra inteiro ou não entra: sem <code>BEGIN</code>, <code>COMMIT</code> nem <code>CONCURRENTLY</code>. Disso depende o procedimento para uma <a href="operacao.html#migração-interrompida">migração interrompida</a>.</li>
 <li>Quem precisar de migração pede ao Tech Lead, para não haver dois arquivos com o mesmo número.</li>
 </ul>
 <h2 id="travas-nomeadas">Travas nomeadas</h2>

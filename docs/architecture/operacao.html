@@ -398,6 +398,10 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>Ler o log. Os motivos comuns são segredo ausente e papel de banco errado</td>
 </tr>
 <tr>
+<td><code>core-migrate</code> ou <code>audit-migrate</code> recusa: versão <code>dirty</code></td>
+<td><a href="#migração-interrompida">Migração interrompida</a></td>
+</tr>
+<tr>
 <td>Muitos 503</td>
 <td>Conferir <code>/readyz</code> e as travas em <code>pg_stat_activity</code>. Se nem o <code>psql</code> entra, <a href="#conexões-esgotadas">conexões esgotadas</a></td>
 </tr>
@@ -492,6 +496,43 @@ docker compose exec postgres-core getent hosts &lt;endereço&gt;
 <li>Guardar o log dele e pará-lo: <code>docker compose logs &lt;serviço&gt; &gt; suspeito.log</code> e <code>docker compose stop &lt;serviço&gt;</code>. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.</li>
 <li>Tratar como invasão: não religar antes de achar a causa, <a href="#trocar-um-segredo">trocar os segredos</a> dele e rodar <code>make verify</code>.</li>
 </ol>
+<h3 id="migração-interrompida">Migração interrompida</h3>
+<p>A ferramenta marca a versão como <code>dirty</code> antes de aplicar o arquivo e só desmarca no fim. Se for interrompida no meio, ou se o SQL falhar, toda execução seguinte recusa. Cada arquivo entra inteiro ou não entra, mas <strong>a marca não diz qual dos dois</strong>: quando só o programa cai, o PostgreSQL pode terminar o arquivo sozinho.</p>
+<ol>
+<li>Não ligar os serviços que usam esse banco. Se eles já tinham dados, guardar uma cópia com <code>pg_dump</code>.</li>
+<li>Rodar a migração outra vez. Ela espera a anterior terminar, e a recusa por <code>dirty</code> garante que nada mais está em andamento.</li>
+<li>Ver a versão e se o arquivo entrou, com <code>docker compose exec postgres-core psql -U core_owner flowbank</code> ou <code>docker compose exec postgres-audit psql -U audit_owner audit</code>:</li>
+</ol>
+<pre><code class="language-sql">SELECT version, dirty FROM schema_migrations;
+\dt
+</code></pre>
+<p>A versão 1 entrou se a lista tem outras tabelas além de <code>schema_migrations</code>. Nas seguintes, procurar algo que o arquivo <code>NNNN</code> daquela versão cria ou muda: basta uma coisa, porque entram todas juntas.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>O arquivo</th>
+<th>Comando</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Entrou</td>
+<td><code>UPDATE schema_migrations SET dirty = false;</code></td>
+</tr>
+<tr>
+<td>Não entrou, versão 1</td>
+<td><code>TRUNCATE schema_migrations;</code></td>
+</tr>
+<tr>
+<td>Não entrou, versão 2 ou maior</td>
+<td><code>UPDATE schema_migrations SET version = version - 1, dirty = false;</code></td>
+</tr>
+</tbody></table>
+</div>
+<ol start="4">
+<li>Se o log da primeira falha mostra erro de SQL, e não queda de conexão, corrigir o arquivo antes: ele falharia de novo.</li>
+<li>Rodar <code>docker compose run --rm core-migrate</code> ou <code>docker compose run --rm audit-migrate</code>. Tem de sair com 0. Conferir a versão de novo e ligar os serviços.</li>
+</ol>
+<p><strong>Não marcar como aplicado sem conferir.</strong> Os serviços ligariam em um banco incompleto.</p>
 <h3 id="trocar-um-segredo">Trocar um segredo</h3>
 <div class="table"><table>
 <thead>
@@ -605,7 +646,7 @@ COMMIT;
 <p>Serve quando o arquivo do <code>risk</code> se perdeu ou quando uma regra mudou e deve valer para o passado. A posição do leitor fica no NATS: sem recriá-lo, os eventos já confirmados não voltariam.</p>
 <ol>
 <li><code>docker compose stop risk</code></li>
-<li><code>docker compose run --rm risk flowbank risk wipe</code>, que apaga o arquivo.</li>
+<li><code>docker compose run --rm risk wipe</code>, que apaga o arquivo.</li>
 <li><code>docker compose run --rm nats-setup reset-reader risk</code>, que apaga e recria o leitor desde o primeiro evento. Só este container tem a chave para isso.</li>
 <li><code>docker compose start risk</code></li>
 </ol>

@@ -135,6 +135,7 @@ Quando há mais de um, vale o de cima para baixo nesta ordem: 1, 2, 3, 0. Rotina
 | `risk` recusa iniciar: arquivo vazio | [Refazer o `risk`](#refazer-o-risk) |
 | Avisos e depósitos atrasados | Conferir se `core-worker` e `nats` estão de pé ou reiniciando em laço |
 | Um processo não inicia | Ler o log. Os motivos comuns são segredo ausente e papel de banco errado |
+| `core-migrate` ou `audit-migrate` recusa: versão `dirty` | [Migração interrompida](#migração-interrompida) |
 | Muitos 503 | Conferir `/readyz` e as travas em `pg_stat_activity`. Se nem o `psql` entra, [conexões esgotadas](#conexões-esgotadas) |
 
 ### Fila de eventos parada
@@ -192,6 +193,32 @@ docker compose exec postgres-core getent hosts <endereço>
 2. O segundo diz de que container é o endereço.
 3. Guardar o log dele e pará-lo: `docker compose logs <serviço> > suspeito.log` e `docker compose stop <serviço>`. O banco volta na hora, e o dinheiro continua certo com qualquer um deles parado.
 4. Tratar como invasão: não religar antes de achar a causa, [trocar os segredos](#trocar-um-segredo) dele e rodar `make verify`.
+
+### Migração interrompida
+
+A ferramenta marca a versão como `dirty` antes de aplicar o arquivo e só desmarca no fim. Se for interrompida no meio, ou se o SQL falhar, toda execução seguinte recusa. Cada arquivo entra inteiro ou não entra, mas **a marca não diz qual dos dois**: quando só o programa cai, o PostgreSQL pode terminar o arquivo sozinho.
+
+1. Não ligar os serviços que usam esse banco. Se eles já tinham dados, guardar uma cópia com `pg_dump`.
+2. Rodar a migração outra vez. Ela espera a anterior terminar, e a recusa por `dirty` garante que nada mais está em andamento.
+3. Ver a versão e se o arquivo entrou, com `docker compose exec postgres-core psql -U core_owner flowbank` ou `docker compose exec postgres-audit psql -U audit_owner audit`:
+
+```sql
+SELECT version, dirty FROM schema_migrations;
+\dt
+```
+
+A versão 1 entrou se a lista tem outras tabelas além de `schema_migrations`. Nas seguintes, procurar algo que o arquivo `NNNN` daquela versão cria ou muda: basta uma coisa, porque entram todas juntas.
+
+| O arquivo | Comando |
+|---|---|
+| Entrou | `UPDATE schema_migrations SET dirty = false;` |
+| Não entrou, versão 1 | `TRUNCATE schema_migrations;` |
+| Não entrou, versão 2 ou maior | `UPDATE schema_migrations SET version = version - 1, dirty = false;` |
+
+4. Se o log da primeira falha mostra erro de SQL, e não queda de conexão, corrigir o arquivo antes: ele falharia de novo.
+5. Rodar `docker compose run --rm core-migrate` ou `docker compose run --rm audit-migrate`. Tem de sair com 0. Conferir a versão de novo e ligar os serviços.
+
+**Não marcar como aplicado sem conferir.** Os serviços ligariam em um banco incompleto.
 
 ### Trocar um segredo
 
@@ -267,7 +294,7 @@ SELECT rolname AS papel, rolconnlimit AS conexoes,
 Serve quando o arquivo do `risk` se perdeu ou quando uma regra mudou e deve valer para o passado. A posição do leitor fica no NATS: sem recriá-lo, os eventos já confirmados não voltariam.
 
 1. `docker compose stop risk`
-2. `docker compose run --rm risk flowbank risk wipe`, que apaga o arquivo.
+2. `docker compose run --rm risk wipe`, que apaga o arquivo.
 3. `docker compose run --rm nats-setup reset-reader risk`, que apaga e recria o leitor desde o primeiro evento. Só este container tem a chave para isso.
 4. `docker compose start risk`
 
