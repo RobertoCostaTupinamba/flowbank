@@ -3,6 +3,7 @@ package coretest_test
 import (
 	"bytes"
 	"net/http"
+	"syscall"
 	"testing"
 	"time"
 
@@ -80,7 +81,11 @@ func TestWorkerWithTheFakeProvider(t *testing.T) {
 	testkit.NATS(t)
 	provider := coretest.FakeProvider(t)
 	coretest.Fund(t, pg, coretest.Wallet(t, pg, coretest.Customer(t, pg).ID), 1000)
-	worker := coretest.Process(t, pg, "worker", "PROVIDER_URL="+provider.URL)
+	worker := coretest.Process(t, pg, "worker", "PROVIDER_URL="+provider.URL, "FAULT=worker.published:kill")
+	if status, _ := worker.WaitExit(t).Sys().(syscall.WaitStatus); status.Signal() != syscall.SIGKILL {
+		t.Errorf("ended with %v, want the fault to kill it", status)
+	}
+	worker.Restart(t, "FAULT=")
 	worker.Ready(t)
 
 	// O provedor chega à rota: grande demais, o aviso é recusado antes de qualquer outra conferência.
