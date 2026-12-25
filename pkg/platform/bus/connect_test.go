@@ -28,7 +28,8 @@ func eventually(t *testing.T, limit time.Duration, what string, ok func() bool) 
 }
 
 func TestConnectRefusesABadAddress(t *testing.T) {
-	for _, value := range []string{"nats", "nats://nats:4222", "tls://", ":", "tls://user:hunter2@nats:4222", "tls://hunter2@nats:4222", "nats://user:hunter2@nats:x"} {
+	for _, value := range []string{"nats", "nats://nats:4222", "tls://", ":", "tls://user:hunter2@nats:4222", "tls://hunter2@nats:4222", "nats://user:hunter2@nats:x",
+		"tls://a:4223,tls://user:hunter2@b:4223", "tls://a:4223/x,tls://user:hunter2@b:port", "tls://a:4223,tls://hunter2:4223", "tls://a:4223/user:hunter2@b"} {
 		t.Setenv("NATS_URL", value)
 		nc, _, err := Connect(t.Context(), "audit")
 		if err == nil {
