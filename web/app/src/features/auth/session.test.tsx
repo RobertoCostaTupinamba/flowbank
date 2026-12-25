@@ -1,10 +1,11 @@
 // Quando a sessão acaba ou troca, e o que pode aparecer enquanto isso não está decidido.
 import { focusManager } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../api'
 import { me } from './mocks'
+import { signal } from './session'
 import { open, problem, setup } from './testing'
 
 const server = setup()
@@ -54,6 +55,11 @@ const stubReload = () => {
   vi.stubGlobal('location', { ...window.location, origin: window.location.origin, reload: () => seenAtReload.push(visible()) })
   return seenAtReload
 }
+const leaveAndReturn = () => {
+  act(() => focusManager.setFocused(false))
+  act(() => focusManager.setFocused(true))
+}
+const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 100)))
 async function home() {
   const app = open('/')
   await screen.findByText(/Bruno Fictício/)
@@ -146,8 +152,168 @@ describe('outra pessoa, com o evento perdido', () => {
     await screen.findByText(/Bruno Fictício/)
     act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'flowbank.user' })))
     expect(atReload).toHaveLength(1)
+    // Quem mudou o marcador foi a outra aba: apagá-lo aqui faria recarregar a que está em uso.
+    expect(localStorage.getItem('flowbank.user')).toBe(me.id)
     expect(atReload[0]).not.toMatch(ANA)
     expect(queryClient.getQueryCache().getAll()).toEqual([])
+  })
+
+  it('o 401 de uma conferência em voo não apaga o marcador depois do evento de outra aba', async () => {
+    const { client, router } = await home()
+    const who = held('get', '/me', unauthenticated)
+    server.use(http.get('*/v1/wallets', unauthenticated))
+    await act(() => client.refetchQueries({ queryKey: ['wallets'] }))
+    await waitFor(() => expect(who.calls()).toBe(1))
+    act(() => signal('drop'))
+    localStorage.setItem('flowbank.user', bia.id)
+    await who.release()
+    await pause()
+    expect(localStorage.getItem('flowbank.user')).toBe(bia.id)
+    expect(router.state.location.pathname).toBe('/')
+  })
+
+  it.each([
+    ['outra pessoa', 'nesta aba', bia],
+    ['outra pessoa', 'em outra aba', bia],
+    ['a mesma pessoa', 'nesta aba', me],
+  ])('uma conferência antiga não apaga o marcador nem os dados de quem entrou depois (%s, %s)', async (_, where, next) => {
+    const { client, router, user } = await home()
+    const old = held('get', '/me', unauthenticated)
+    server.use(http.get('*/v1/wallets', unauthenticated, { once: true }))
+    await act(() => client.refetchQueries({ queryKey: ['wallets'] }))
+    await waitFor(() => expect(old.calls()).toBe(1))
+    await act(() => router.navigate('/entrar'))
+    server.use(http.get('*/v1/me', () => HttpResponse.json(next)))
+    if (where === 'nesta aba') {
+      await user.type(await screen.findByLabelText('E-mail'), next.email)
+      await user.type(screen.getByLabelText('Senha'), 'a senha de quem entra')
+      await user.click(screen.getByRole('button', { name: 'Entrar' }))
+      await waitFor(() => expect(client.getQueryData(['me'])).toEqual(next))
+    } else localStorage.setItem('flowbank.user', next.id)
+    const kept = client.getQueryCache().getAll().length
+    await old.release()
+    await pause()
+    expect(localStorage.getItem('flowbank.user')).toBe(next.id)
+    expect(client.getQueryCache().getAll()).toHaveLength(kept)
+  })
+})
+
+describe('401 de uma conferência que cruzou com uma escrita', () => {
+  // O servidor troca o token ao tratar a escrita (o código, o segundo fator e também a senha); o navegador
+  // só conhece o novo quando a resposta chega.
+  function rotating(path: string, response: () => Response) {
+    let valid = 0
+    let cookie = 0
+    let writes = 0
+    let puts = 0
+    let checks = 0
+    const unlock = { write: () => {}, check: () => {} }
+    const gates = {
+      write: new Promise<void>((resolve) => (unlock.write = resolve)),
+      check: new Promise<void>((resolve) => (unlock.check = resolve)),
+    }
+    server.use(
+      http.get('*/v1/me', async () => {
+        const sent = cookie
+        checks++
+        await gates.check
+        await delay(20)
+        return sent === valid ? HttpResponse.json(me) : unauthenticated()
+      }),
+      http.post(`*/v1${path}`, async () => {
+        writes++
+        valid++
+        await gates.write
+        cookie = valid
+        return response()
+      }),
+      http.put('*/v1/me/password', async () => {
+        puts++
+        valid++
+        await delay(40)
+        cookie = valid
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    return {
+      release: (which: 'write' | 'check') => act(async () => unlock[which]()),
+      writes: () => [writes, puts],
+      checks: () => checks,
+    }
+  }
+  async function askedForCode() {
+    server.use(problem('put', '/me/password', 403, 'step_up_required'))
+    const app = open('/seguranca')
+    await app.user.type(await screen.findByLabelText('Senha atual'), 'a senha antiga 1')
+    await app.user.type(screen.getByLabelText('Senha nova'), 'a senha nova 123')
+    await app.user.click(screen.getByRole('button', { name: 'Trocar senha' }))
+    await app.user.type(await screen.findByLabelText('Código de 6 dígitos'), '123456')
+    return { ...app, confirm: () => app.user.click(screen.getByRole('button', { name: 'Confirmar' })) }
+  }
+
+  it('volta do foco com o código em voo: continua, e a senha trocada aparece', async () => {
+    const app = await askedForCode()
+    const token = rotating('/sessions/current/step-up', () => HttpResponse.json({ stage: 'full' }))
+    await app.confirm()
+    leaveAndReturn()
+    await token.release('check')
+    await pause()
+    expect(app.router.state.location.pathname).toBe('/seguranca')
+    const checks = token.checks()
+    await token.release('write')
+    await waitFor(() => expect(visible()).toContain('Senha trocada'))
+    expect(app.router.state.location.pathname).toBe('/seguranca')
+    expect(localStorage.getItem('flowbank.user')).toBe(me.id)
+    // Um reenvio da senha, que a pessoa pediu ao confirmar o código, e uma conferência a mais.
+    expect([...token.writes(), token.checks() - checks]).toEqual([1, 1, 1])
+  })
+
+  it('código confirmado durante a conferência: continua, e a senha trocada aparece', async () => {
+    const app = await askedForCode()
+    const token = rotating('/sessions/current/step-up', () => HttpResponse.json({ stage: 'full' }))
+    leaveAndReturn()
+    await waitFor(() => expect(token.checks()).toBeGreaterThan(0))
+    await pause()
+    await token.release('write')
+    await app.confirm()
+    await waitFor(() => expect(token.writes()).toEqual([1, 1]))
+    const checks = token.checks()
+    await token.release('check')
+    await waitFor(() => expect(visible()).toContain('Senha trocada'))
+    expect(app.router.state.location.pathname).toBe('/seguranca')
+    expect([...token.writes(), token.checks() - checks]).toEqual([1, 1, 1])
+  })
+
+  async function confirming(response: () => Response) {
+    const app = open('/seguranca/segundo-fator')
+    await app.user.type(await screen.findByLabelText('Sua senha'), 'a senha atual 12')
+    await app.user.click(screen.getByRole('button', { name: 'Continuar' }))
+    await app.user.type(await screen.findByLabelText('Código do aplicativo'), '123456')
+    const token = rotating('/me/second-factor/confirm', response)
+    await app.user.click(screen.getByRole('button', { name: 'Continuar' }))
+    leaveAndReturn()
+    await token.release('check')
+    await pause()
+    expect(app.router.state.location.pathname).toBe('/seguranca/segundo-fator')
+    return { ...app, token }
+  }
+
+  it('confirmação do segundo fator em voo: os dez códigos aparecem', async () => {
+    const { token } = await confirming(() => HttpResponse.json({ recovery_codes: Array.from({ length: 10 }, (_, i) => `FICT-CIO0-000${i}`) }))
+    await token.release('write')
+    await waitFor(() => expect(visible().match(/FICT-/g)).toHaveLength(10))
+    expect(token.writes()).toEqual([1, 0])
+  })
+
+  it('sessão vencida de verdade com uma escrita em voo: sai quando ela termina', async () => {
+    const { token, client } = await confirming(unauthenticated)
+    const checks = held('get', '/me', unauthenticated)
+    await checks.release()
+    await token.release('write')
+    await h1('Entrar')
+    expect(client.getQueryCache().getAll()).toEqual([])
+    expect(localStorage.getItem('flowbank.user')).toBeNull()
+    expect([...token.writes(), checks.calls()]).toEqual([1, 0, 1])
   })
 })
 
@@ -267,6 +433,22 @@ describe('401 que não prova o fim da sessão', () => {
     field.blur() // o navegador tira o foco do que é escondido
     await who.release()
     await waitFor(() => expect(document.activeElement).toBe(field))
+  })
+
+  it('devolve a rolagem de onde a pessoa estava, mesmo com o foco voltando duas vezes', async () => {
+    await home()
+    const page = document.documentElement
+    page.scrollTop = 3000
+    const who = held('get', '/me', () => HttpResponse.json(me))
+    for (let returns = 1; returns <= 2; returns++) {
+      leaveAndReturn()
+      await pause()
+      expect(visible()).not.toMatch(ANA)
+      page.scrollTop = 0 // o navegador encolhe a página quando a tela é escondida
+    }
+    await who.release()
+    await waitFor(() => expect(visible()).toMatch(ANA))
+    expect(page.scrollTop).toBe(3000)
   })
 
   it('a atualização periódica não esconde a tela', async () => {

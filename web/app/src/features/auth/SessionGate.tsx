@@ -3,11 +3,10 @@ import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router'
-import { api } from '../../api'
 import { meQuery } from '../../queries'
 import { codeOf } from './problems'
 import { rememberedUser, rememberUser } from './rememberUser'
-import { onSignal } from './session'
+import { currentUser, onSignal } from './session'
 
 type End = 'out' | 'switch' | 'drop'
 
@@ -27,6 +26,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const mounted = useRef(true)
   const ended = useRef(false)
   const focused = useRef<Element>(null)
+  const scrolled = useRef<number>(undefined)
   const me = useQuery({ ...meQuery, enabled: person !== undefined && !end })
 
   // `anew`: a resposta que está a caminho pode ser de antes de a pessoa sair daqui, então vale a próxima.
@@ -35,13 +35,15 @@ export function SessionGate({ children }: { children: ReactNode }) {
     if ((checking.current && !anew) || ended.current) return
     checking.current = true
     const mine = ++turn.current
+    const owner = personRef.current ?? rememberedUser()
     focused.current ??= document.activeElement
+    if (personRef.current) scrolled.current ??= document.documentElement.scrollTop
     try {
       // O que estiver em voo pode ter saído antes de o token mudar: não serve de resposta.
       await queryClient.cancelQueries({ queryKey: meQuery.queryKey })
       // Antes de qualquer resposta da rede: nada novo aparece até saber de quem é.
       setCheck('checking')
-      const data = (await api.GET('/me')).data!
+      const data = await currentUser()
       if (ended.current || mine !== turn.current) return
       const previous = personRef.current ?? queryClient.getQueryData(meQuery.queryKey)?.id
       if (previous && previous !== data.id) {
@@ -60,12 +62,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
       await queryClient.refetchQueries({ type: 'active', predicate: (query) => codeOf(query.state.error) === 'unauthenticated' })
       redoing.current = false
     } catch (error) {
-      if (mine !== turn.current) return
+      if (ended.current || mine !== turn.current) return
       checking.current = false
       if (codeOf(error) !== 'unauthenticated') return setCheck({ error })
       setEnd('out')
       // A tela pode ter ido para o login sozinha: a limpeza não pode depender do portão estar montado.
-      if (!mounted.current) {
+      // Se outra pessoa já entrou, o marcador e os dados são dela.
+      if (!mounted.current && [owner, null].includes(rememberedUser())) {
         queryClient.clear()
         rememberUser(null)
       }
@@ -118,17 +121,20 @@ export function SessionGate({ children }: { children: ReactNode }) {
     ended.current = true
     void queryClient.cancelQueries()
     queryClient.clear()
-    // Na troca, o marcador pode já ser da pessoa nova. As pendências de operação ficam.
-    if (ending === 'out' || rememberedUser() === personRef.current) rememberUser(null)
+    // Na troca, o marcador pode já ser da pessoa nova; no aviso de outra aba, foi ela que o mudou.
+    // As pendências de operação ficam.
+    if (ending === 'out' || (ending === 'switch' && rememberedUser() === personRef.current)) rememberUser(null)
     if (ending === 'switch') window.location.reload()
     if (ending === 'out') void navigate('/entrar', { replace: true })
   }, [ending, navigate, queryClient])
 
-  // O navegador tira o foco do que é escondido: devolve a quem o tinha.
+  // O navegador tira o foco do que é escondido e, com a página mais curta, a leva ao topo: devolve os dois.
   useLayoutEffect(() => {
     if (check !== 'ok' || !focused.current) return
-    if (document.activeElement === document.body) (focused.current as HTMLElement).focus()
+    if (document.activeElement === document.body) (focused.current as HTMLElement).focus({ preventScroll: true })
     focused.current = null
+    if (scrolled.current !== undefined) document.documentElement.scrollTop = scrolled.current
+    scrolled.current = undefined
   }, [check])
 
   if (ending) return null
