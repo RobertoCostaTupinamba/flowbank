@@ -2,25 +2,34 @@ package session
 
 import (
 	"context"
-	"errors"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// RecentCode diz se esta sessão teve um código do aplicativo aceito há no máximo 5 minutos, pelo relógio do banco no
-// momento da pergunta, e não no começo da transação, que pode ter esperado por uma trava.
+// RecentCode diz se esta sessão teve um código do aplicativo aceito há no máximo 5 minutos. Sessão encerrada, vencida ou
+// com o token trocado é ErrStale. Os dois prazos valem até o limite exato, pelo relógio do banco depois das esperas.
 //
-// Só lê: não trava nada nem espera ninguém, e por isso pode vir depois das contas sem formar um ciclo com a ordem
-// users, sessions. Se o encerramento da sessão, ou a troca do token, já foi confirmado, devolve ErrStale. Se ainda
-// está em andamento, ou começa logo depois, responde pela sessão como estava: a operação vale como se tivesse vindo
-// antes dele, mesmo que o COMMIT dela saia depois. Não confere os prazos da sessão, que são de Authenticate.
+// Trava a chave da sessão até o fim da transação: quem a encerra ou troca o token só confirma depois da operação, ou
+// confirma antes e ela recebe ErrStale. Renovar a inatividade continua possível.
+//
+// Pode vir depois das contas e do limite do dia: quem encerra uma sessão não os pede, e a chave estrangeira das
+// transações trava users com FOR KEY SHARE, que não disputa com ele. Já quem também muda users, ou a trava com
+// FOR SHARE, inclusive ao gravar em admin_actions, faz isso antes de chamar: a ordem é users, sessions.
 func RecentCode(ctx context.Context, tx pgx.Tx, s Session) (bool, error) {
-	var recent bool
-	err := tx.QueryRow(ctx, `
-		SELECT COALESCE(strong_auth_at >= clock_timestamp() - interval '5 minutes', false)
-		  FROM sessions WHERE token_hash = $1`, s.TokenHash[:]).Scan(&recent)
-	if errors.Is(err, pgx.ErrNoRows) {
+	tag, err := tx.Exec(ctx, "SELECT FROM sessions WHERE token_hash = $1 FOR KEY SHARE", s.TokenHash[:])
+	if _, err := changed("", tag.RowsAffected(), err); err != nil {
+		return false, err
+	}
+	// Em outro comando: no de cima, o relógio poderia ser lido antes da espera.
+	var alive, recent bool
+	err = tx.QueryRow(ctx, `
+		SELECT expires_at >= clock.now, COALESCE(strong_auth_at >= clock.now - interval '5 minutes', false)
+		  FROM sessions, (SELECT clock_timestamp() AS now) clock WHERE token_hash = $1`, s.TokenHash[:]).Scan(&alive, &recent)
+	if err != nil {
+		return false, err
+	}
+	if !alive {
 		return false, ErrStale
 	}
-	return recent, err
+	return recent, nil
 }

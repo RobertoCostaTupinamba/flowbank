@@ -218,19 +218,144 @@ func TestSession(t *testing.T) {
 			return nil
 		})
 
-		// Quem encerra a sessão já a apagou e ainda não terminou: a resposta sai sem esperar, como se viesse antes.
-		f.exec(t, "UPDATE sessions SET strong_auth_at = clock_timestamp() WHERE token_hash = $1", s.TokenHash[:])
-		inTx(t, f.pool["app"], func(tx pgx.Tx) error {
-			if err := session.Revoke(t.Context(), tx, s); err != nil {
+		// Exatamente no limite, os dois prazos valem. Só com o relógio parado se chega lá: o do teste, em public, passa na
+		// frente do de pg_catalog.
+		f.exec(t, "CREATE FUNCTION public.clock_timestamp() RETURNS timestamptz LANGUAGE sql AS $$ SELECT timestamptz '2100-01-01 12:00Z' $$")
+		defer f.exec(t, "DROP FUNCTION public.clock_timestamp()")
+		for _, tc := range []struct {
+			name, strong, expires string
+			ok                    bool
+			err                   error
+		}{
+			{"both on the limit", "11:55:00", "12:00:00", true, nil},
+			{"code just over", "11:54:59.999999", "12:00:00", false, nil},
+			{"session just over", "11:59:00", "11:59:59.999999", false, session.ErrStale},
+		} {
+			f.exec(t, "UPDATE sessions SET strong_auth_at = ('2100-01-01 ' || $2 || 'Z')::timestamptz, expires_at = ('2100-01-01 ' || $3 || 'Z')::timestamptz WHERE token_hash = $1",
+				s.TokenHash[:], tc.strong, tc.expires)
+			err := db.InTx(t.Context(), f.pool["app"], func(tx pgx.Tx) error {
+				if _, err := tx.Exec(t.Context(), "SET LOCAL search_path = public, pg_catalog"); err != nil {
+					return err
+				}
+				ok, err := session.RecentCode(t.Context(), tx, s)
+				if ok != tc.ok {
+					t.Errorf("%s: got %v, want %v", tc.name, ok, tc.ok)
+				}
 				return err
+			})
+			if !errors.Is(err, tc.err) {
+				t.Errorf("%s: got %v, want %v", tc.name, err, tc.err)
 			}
-			want("while it ends", true)
-			return nil
-		})
-		if ok, err := recent(); ok || !errors.Is(err, session.ErrStale) {
-			t.Errorf("ended: got %v, %v; want ErrStale", ok, err)
 		}
 	})
+
+	// A operação e o encerramento da mesma sessão ao mesmo tempo, cada um na sua conexão.
+	for name, end := range map[string]func(tx pgx.Tx, s, other session.Session) error{
+		"Revoke": func(tx pgx.Tx, s, _ session.Session) error { return session.Revoke(t.Context(), tx, s) },
+		"Rotate": func(tx pgx.Tx, s, _ session.Session) error {
+			_, err := session.Rotate(t.Context(), tx, s, "full", true)
+			return err
+		},
+		"RevokeOthers": func(tx pgx.Tx, _, other session.Session) error { return session.RevokeOthers(t.Context(), tx, other) },
+	} {
+		type answer struct {
+			ok  bool
+			err error
+		}
+		start := func(t *testing.T) (s, other session.Session, operate func() chan answer) {
+			user := f.AddUser(t, "customer")
+			s = f.authenticate(t, "app", f.create(t, user, "app", "full", true))
+			other = f.authenticate(t, "app", f.create(t, user, "app", "full", false))
+			return s, other, func() chan answer {
+				done := make(chan answer, 1)
+				go func() {
+					var a answer
+					a.err = db.InTx(t.Context(), f.pool["app"], func(tx pgx.Tx) (err error) {
+						a.ok, err = session.RecentCode(t.Context(), tx, s)
+						return err
+					})
+					done <- a
+				}()
+				return done
+			}
+		}
+		t.Run("recent code, "+name+" first", func(t *testing.T) {
+			s, other, operate := start(t)
+			var done chan answer
+			inTx(t, f.pool["app"], func(tx pgx.Tx) error {
+				if err := end(tx, s, other); err != nil {
+					return err
+				}
+				done = operate()
+				f.waitForLock(t)
+				return nil
+			})
+			if a := <-done; a.ok || !errors.Is(a.err, session.ErrStale) {
+				t.Errorf("got %+v, want ErrStale", a)
+			}
+		})
+		t.Run("recent code before "+name, func(t *testing.T) {
+			s, other, _ := start(t)
+			ended := make(chan error, 1)
+			inTx(t, f.pool["app"], func(tx pgx.Tx) error {
+				if ok, err := session.RecentCode(t.Context(), tx, s); err != nil || !ok {
+					t.Errorf("got %v, %v; want true", ok, err)
+				}
+				go func() {
+					ended <- db.InTx(t.Context(), f.pool["app"], func(tx pgx.Tx) error { return end(tx, s, other) })
+				}()
+				f.waitForLock(t)
+				// O que gravar uma transação ainda pede a users, pela chave estrangeira: não pode fechar um círculo.
+				if _, err := tx.Exec(t.Context(), "SELECT FROM users WHERE id = $1 FOR KEY SHARE", s.UserID); err != nil {
+					return err
+				}
+				select {
+				case err := <-ended:
+					t.Errorf("ended before the operation: %v", err)
+					ended <- err
+				default:
+				}
+				return nil
+			})
+			if err := <-ended; err != nil {
+				t.Error(err)
+			}
+		})
+		// O encerramento desiste. O que vale é a hora em que a espera acabou.
+		for _, tc := range []struct {
+			name, change string
+			want         answer
+		}{
+			{"gives up", "", answer{true, nil}},
+			{"gives up after the code expired", "strong_auth_at = clock_timestamp() - interval '4 minutes 59.5 seconds'", answer{false, nil}},
+			{"gives up after the session expired", "expires_at = clock_timestamp() + interval '0.5 seconds'", answer{false, session.ErrStale}},
+		} {
+			t.Run("recent code, "+name+" "+tc.name, func(t *testing.T) {
+				s, other, operate := start(t)
+				if tc.change != "" {
+					f.exec(t, "UPDATE sessions SET "+tc.change+" WHERE token_hash = $1", s.TokenHash[:])
+				}
+				gaveUp := errors.New("gave up")
+				var done chan answer
+				if err := db.InTx(t.Context(), f.pool["app"], func(tx pgx.Tx) error {
+					if err := end(tx, s, other); err != nil {
+						return err
+					}
+					done = operate()
+					f.waitForLock(t)
+					if tc.change != "" {
+						time.Sleep(700 * time.Millisecond)
+					}
+					return gaveUp
+				}); !errors.Is(err, gaveUp) {
+					t.Error(err)
+				}
+				if a := <-done; a.ok != tc.want.ok || !errors.Is(a.err, tc.want.err) {
+					t.Errorf("got %+v, want %+v", a, tc.want)
+				}
+			})
+		}
+	}
 
 	t.Run("an ended session changes nothing", func(t *testing.T) {
 		user := f.AddUser(t, "customer")
