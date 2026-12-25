@@ -31,7 +31,7 @@ until_is() { # descrição, valor, segundos, comando...
 }
 
 # O que a especificação diz: serviço, redes, memória esperada e limite em MB, segredos.
-services="postgres-core postgres-audit nats core-api core-admin core-worker provider audit risk"
+services="postgres-core postgres-audit nats core-api core-admin core-worker provider audit risk gate"
 spec() {
   case $1 in
     postgres-core) echo "core-db|150|512|ca.crt db_core_admin db_core_api db_core_auditor db_core_owner db_core_worker db_postgres postgres-core.crt postgres-core.key" ;;
@@ -43,6 +43,7 @@ spec() {
     provider) echo "partner|30|128|ca.crt provider.crt provider.key webhook.key" ;;
     audit) echo "audit-db bus core-db partner|30|256|audit-client.crt audit-client.key ca.crt checkpoint.key db_audit_app db_core_auditor nkey_audit" ;;
     risk) echo "bus|30|128|ca.crt nkey_risk" ;;
+    gate) echo "core-db partner publish|10|64|" ;;
     core-migrate) echo "core-db||256|ca.crt db_core_owner mfa_key" ;;
     audit-migrate) echo "audit-db||128|ca.crt db_audit_owner" ;;
     nats-setup) echo "bus||128|ca.crt nkey_nats-setup" ;;
@@ -85,7 +86,8 @@ finish() {
     docker compose logs --tail 15 >&2 || true
   fi
   step "Fim: apaga só o projeto $project"
-  docker rm -f "$project-intruder" >/dev/null 2>&1 || true
+  docker rm -f "$project-intruder" "$project-outside" >/dev/null 2>&1 || true
+  docker network rm "$project-outside" >/dev/null 2>&1 || true
   docker compose down -v --rmi local --remove-orphans >/dev/null 2>&1 || { echo "FALHOU: não consegui apagar o projeto $project" >&2; code=1; }
   foreign > "$work/after"
   while read -r name; do
@@ -122,14 +124,20 @@ for s in audit risk; do
 done
 
 step "Isolamento de cada container"
-# IP e porta de quem escuta, com a rede, para tentar a partir de cada um. As portas publicadas ficam para depois.
-for pair in postgres-core:5432 postgres-audit:5432 nats:4222 core-worker:8443 provider:8443; do
-  each "${pair%:*}" '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{$v.IPAddress}}{{println}}{{end}}' | grep . | sed "s/^${project}_//; s/\$/ ${pair#*:}/"
-done > "$work/targets"
-# O Docker deixa quem tem saída alcançar as portas publicadas de qualquer rede, como o navegador. Sem saída, nenhuma.
-for pair in core-api:18080 core-admin:18081 provider:18090; do
-  each "${pair%:*}" '{{range .NetworkSettings.Networks}}publicada {{.IPAddress}}{{println}}{{end}}' | grep . | sed "s/\$/ ${pair#*:}/"
-done >> "$work/targets"
+# Um alvo só da prova, em outra rede e com a porta publicada no computador, para tentar sair sem tocar no que é dos outros.
+docker network create "$project-outside" >/dev/null
+docker run -d --rm --name "$project-outside" --network "$project-outside" --user "$uid:$uid" --cap-drop ALL -p 127.0.0.1::18999 "$probe_image" \
+  perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(LocalPort => 18999, Listen => 64) or die; while (1) { $s->accept }' >/dev/null
+# Rede, endereço e porta de quem escuta, para tentar a partir de cada um.
+listens() { docker inspect -f '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{$v.IPAddress}}{{println}}{{end}}' "$1" | grep . | sed "s/^${project}_//; s/\$/ $2/"; }
+{
+  for pair in postgres-core:5432 postgres-audit:5432 nats:4222 core-worker:8443 provider:8443 core-api:18080 core-admin:18081 provider:18090; do
+    listens "$(id "${pair%:*}")" "${pair#*:}"
+  done
+  for target in 18080 18081 18090; do listens "$(id gate)" $target | sed 's/^[^ ]*/gate/'; done
+  listens "$project-outside" 18999 | sed 's/^[^ ]*/fora/'
+  echo "fora host.docker.internal $(docker port "$project-outside" 18999 | sed 's/.*://')"
+} > "$work/targets"
 # Dentro da rede e dos processos do container: quem é o processo 1 e que endereços respondem.
 cat > "$work/probe" <<'P'
 awk '/^(Uid|CapEff|NoNewPrivs):/ { printf "%s ", $2 } END { print "" }' /proc/1/status
@@ -145,10 +153,10 @@ for s in $services; do
 done
 wait
 for s in $services; do
-  reach=$(sed 1d "$work/seen-$s" | sort -u | xargs)
+  reach=$(sed 1d "$work/seen-$s" | LC_ALL=C sort -u | xargs)
   case $s in
-    nats | postgres-audit | risk) want=$(field "$s" 1) ;;
-    *) want="$(field "$s" 1) saída" reach=${reach/publicada /} ;;
+    gate) want="core-db fora gate partner saída" ;; # prova também que os alvos de fora respondem
+    *) want=$(field "$s" 1) ;;
   esac
   same "$s: usuário, capacidades, sem novos privilégios e redes que alcança" "$uid 0000000000000000 1 $want" "$(head -1 "$work/seen-$s")$reach"
 done
@@ -164,12 +172,13 @@ same "portas publicadas, só em 127.0.0.1" "$(printf '127.0.0.1:%s\n' "$(port 18
   "$(for s in $services; do each "$s" '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostIp}}:{{.HostPort}}{{println}}{{end}}{{end}}'; done | grep . | sort | xargs)"
 
 step "Imagens e segredos"
-for s in core-api core-admin core-worker provider audit risk; do
+for s in core-api core-admin core-worker provider audit risk gate; do
   docker cp -q "$(id $s):/usr/bin/flowbank" "$work/binary"
   own=${s%%-*} carries=""
   for name in core provider audit risk; do
     if LC_ALL=C grep -aqF "flowbank/$name." "$work/binary"; then carries="$carries $name"; fi
   done
+  if LC_ALL=C grep -aqF 'flowbank/cmd/gate' "$work/binary"; then carries="$carries gate"; fi
   if LC_ALL=C grep -aqF '<kill|pause|error>' "$work/binary"; then carries="$carries faultinject"; fi
   shell=$(docker export "$(id $s)" | tar t | grep -cE '(^|/)(sh|bash|busybox)$' || true)
   same "$s: só o próprio código, sem faultinject nem shell" " $own 0" "$carries $shell"

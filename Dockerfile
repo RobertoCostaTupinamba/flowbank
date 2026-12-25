@@ -5,7 +5,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go telemetry off && go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/core ./cmd/provider ./cmd/audit ./cmd/risk
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/core ./cmd/provider ./cmd/audit ./cmd/risk ./cmd/gate
 # O volume novo herda o modo da pasta da imagem. O usuário só é escolhido na subida, então qualquer um grava.
 RUN install -d -m 1777 /rootfs/data
 
@@ -41,6 +41,10 @@ USER 1000:1000
 FROM scratch AS risk
 COPY --from=build /out/risk /usr/bin/flowbank
 COPY --from=build /rootfs/ /
+USER 1000:1000
+
+FROM scratch AS gate
+COPY --from=build /out/gate /usr/bin/flowbank
 USER 1000:1000
 
 # A imagem oficial não tem /data, e o Docker criaria o volume só para o root.

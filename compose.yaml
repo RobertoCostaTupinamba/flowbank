@@ -153,7 +153,6 @@ services:
       COOKIE_SECURE: "false" # só aqui: o navegador chega por HTTP em 127.0.0.1
     secrets: [ca.crt, db_core_api, mfa_key, browser_key_app]
     networks: [core-db]
-    ports: ["127.0.0.1:${APP_PORT:-18080}:18080"]
     mem_limit: 256m
     depends_on:
       core-migrate: { condition: service_completed_successfully }
@@ -168,7 +167,6 @@ services:
       COOKIE_SECURE: "false"
     secrets: [ca.crt, db_core_admin, mfa_key, browser_key_admin]
     networks: [core-db]
-    ports: ["127.0.0.1:${ADMIN_PORT:-18081}:18081"]
     mem_limit: 256m
     depends_on:
       core-migrate: { condition: service_completed_successfully }
@@ -214,7 +212,6 @@ services:
     secrets: [ca.crt, provider.crt, provider.key, webhook.key]
     volumes: ["provider-data:/data"]
     networks: [partner]
-    ports: ["127.0.0.1:${PROVIDER_PORT:-18090}:18090"]
     mem_limit: 128m
 
   audit:
@@ -252,22 +249,46 @@ services:
     depends_on:
       nats-setup: { condition: service_completed_successfully }
 
+  gate: # a única saída: repassa as portas publicadas, sem segredo e sem ler o conteúdo
+    <<: *process
+    build: { context: ., target: gate }
+    entrypoint: [flowbank]
+    command: # escuta só na rede publish: de core-db e partner não se chega a ele
+      - gate.publish:18080=core-api:18080
+      - gate.publish:18081=core-admin:18081
+      - gate.publish:18090=provider:18090
+    networks:
+      core-db:
+      partner:
+      publish: { aliases: [gate.publish] }
+    ports:
+      - "127.0.0.1:${APP_PORT:-18080}:18080"
+      - "127.0.0.1:${ADMIN_PORT:-18081}:18081"
+      - "127.0.0.1:${PROVIDER_PORT:-18090}:18090"
+    mem_limit: 64m
+
   observability: # opcional; .env.example diz como ligar. Os dados duram até docker compose down
     image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
     profiles: [observability]
     env_file: deploy/observability/grafana.env
-    networks: [core-db, audit-db, bus, partner] # uma rede só dele ligaria entre si os processos que servicos.md separa
+    networks: [core-db, audit-db, bus, partner, publish] # uma rede só dele ligaria entre si os processos que servicos.md separa
     ports: ["127.0.0.1:${GRAFANA_PORT:-18300}:3000"]
     mem_limit: 1536m
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
+# Sem saída para a internet, o computador ou outros projetos. Só internal ainda deixaria o endereço da máquina do Docker.
+x-isolated: &isolated
+  internal: true
+  driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated } # pede Docker 28 ou mais novo
+
 networks:
-  core-db:
-  audit-db: { internal: true } # sem saída: quem só está nela, ou em bus, não alcança o computador nem a internet
-  bus: { internal: true }
-  partner: # esta e core-db têm quem publica porta, e uma rede interna não publica
+  core-db: *isolated
+  audit-db: *isolated
+  bus: *isolated
+  partner: *isolated
+  publish: # a única com saída, porque uma rede interna não publica porta
 
 volumes:
   core-data:

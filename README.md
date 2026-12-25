@@ -6,7 +6,7 @@ Como e por que ele é assim: [documentação de arquitetura](docs/architecture/i
 
 ## Instalar
 
-Precisa de Docker com Compose 5, Go 1.21 ou mais novo (ele baixa sozinho a versão do projeto) e `make`. Para `make check`, também Node 24 ou mais novo.
+Precisa de Docker 28 ou mais novo com Compose 5, Go 1.21 ou mais novo (ele baixa sozinho a versão do projeto) e `make`. Para `make check`, também Node 24 ou mais novo.
 
 ```sh
 make secrets             # cria secrets/ e o .env, com valores novos desta máquina
