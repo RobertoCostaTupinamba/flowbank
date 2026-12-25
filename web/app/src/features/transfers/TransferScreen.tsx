@@ -24,7 +24,7 @@ export function TransferScreen() {
     <>
       <title>Transferir · FlowBank</title>
       {me.data && wallets.data ? (
-        <TransferForm key={run} userId={me.data.id} wallets={wallets.data} restart={() => setRun(run + 1)} />
+        <TransferForm key={`${me.data.id} ${run}`} userId={me.data.id} wallets={wallets.data} restart={() => setRun(run + 1)} />
       ) : (
         <>
           <h1 className="mb-4 text-2xl font-bold">Transferir</h1>

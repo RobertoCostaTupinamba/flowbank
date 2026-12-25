@@ -4,20 +4,23 @@ import { formatDateTime } from '@flowbank/shared/format'
 import { formatCents } from '@flowbank/shared/money'
 import { ApiProblem } from '@flowbank/shared/problem'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { api } from '../api'
-import { meQuery } from '../queries'
+import { meQuery, walletsQuery } from '../queries'
 import type { components } from '../schema'
 import { rejectionText } from './labels'
-import { isFinal, lastSentAt, lookup, NotSaved, send, sending, type Result } from './send'
-import { claim, removePending, type Pending } from './store'
+import { isFinal, isSending, lookup, NotSaved, send, type Result } from './send'
+import { confirmOwner, openSession, sessionEnded } from './session'
+import { claim, findPending, lastSendSeenAt, removePending, sameRequest, StoredChanged, subscribe, type Pending } from './store'
 
-// Lista vazia só é conclusiva 15 s depois do último envio.
+// Lista vazia só é conclusiva em consulta iniciada 15 s depois do último envio.
 const SETTLE_MS = 15_000
 
 type State =
-  | { step: 'sending' | 'checking' | 'stepUp' | 'needsCode' | 'notFound' | 'notSaved' | 'unauthenticated' }
+  | { step: 'sending' | 'checking' | 'stepUp' | 'needsCode' | 'notSaved' | 'unauthenticated' }
+  // A conclusão guarda quando a consulta começou e a sessão dela: um envio mais novo a invalida.
+  | { step: 'notFound'; started: number; alive: () => boolean }
   | { step: 'unknown'; problem?: ApiProblem }
   | { step: 'failed'; problem: ApiProblem }
   | { step: 'done'; result: Result }
@@ -48,9 +51,19 @@ export function Operation({
 }) {
   const client = useQueryClient()
   const [state, setState] = useState<State>({ step: start === 'send' ? 'sending' : 'checking' })
+  // Cada envio, consulta ou saída da tela começa outra vez: resposta de uma vez anterior é ignorada.
+  const turn = useRef(0)
   const timer = useRef<number>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
+  const details = useId()
+  const { key } = pending
+  const lastSend = useSyncExternalStore(subscribe, () => lastSendSeenAt(userId, key))
 
+  const begin = useCallback(() => {
+    window.clearTimeout(timer.current)
+    const mine = ++turn.current
+    return () => mine === turn.current
+  }, [])
   const finish = useCallback(
     (next: State) => {
       setState(next)
@@ -59,48 +72,84 @@ export function Operation({
     },
     [client],
   )
-  const submit = useCallback(async () => {
-    setState({ step: 'sending' })
-    try {
-      finish({ step: 'done', result: await send(userId, pending) })
-    } catch (error) {
-      if (error instanceof NotSaved) return setState({ step: 'notSaved' })
-      const problem = error instanceof ApiProblem ? error : undefined
-      if (problem?.code === 'unauthenticated') setState({ step: 'unauthenticated' })
-      else if (problem?.code === 'step_up_required') setState({ step: 'stepUp' })
-      else if (problem && isFinal(problem)) finish({ step: 'failed', problem })
-      else setState({ step: 'unknown', problem })
-    }
-  }, [finish, pending, userId])
+  const fail = useCallback((error: unknown) => {
+    const problem = error instanceof ApiProblem ? error : undefined
+    setState(problem?.code === 'unauthenticated' ? { step: 'unauthenticated' } : { step: 'unknown', problem })
+  }, [])
 
   const check = useCallback(
     async function check() {
-      window.clearTimeout(timer.current)
+      const current = begin()
       setState({ step: 'checking' })
+      const started = performance.now()
+      const settled = () => started >= lastSendSeenAt(userId, key) + SETTLE_MS
+      const again = () => {
+        const left = lastSendSeenAt(userId, key) + SETTLE_MS - performance.now()
+        timer.current = window.setTimeout(() => void check(), Math.max(0, Math.ceil(left)))
+      }
       try {
+        const alive = openSession(userId)
+        if (!alive()) throw sessionEnded()
         const result = await lookup(pending)
+        if (!current()) return
+        if (!alive()) throw sessionEnded()
         if (result) {
-          removePending(userId, pending.key)
+          removePending(userId, key)
           return finish({ step: 'done', result })
         }
-        const left = lastSentAt(userId, pending) + SETTLE_MS - Date.now()
-        if (left > 0) timer.current = window.setTimeout(() => void check(), left)
-        else setState({ step: 'notFound' })
+        if (!settled()) return again()
+        await confirmOwner(userId, alive)
+        if (!current()) return
+        if (!settled()) return again()
+        setState({ step: 'notFound', started, alive })
       } catch (error) {
-        const problem = error instanceof ApiProblem ? error : undefined
-        setState(problem?.code === 'unauthenticated' ? { step: 'unauthenticated' } : { step: 'unknown', problem })
+        if (current()) fail(error)
       }
     },
-    [finish, pending, userId],
+    [begin, fail, finish, key, pending, userId],
   )
+
+  const submit = useCallback(async () => {
+    const current = begin()
+    setState({ step: 'sending' })
+    try {
+      const result = await send(userId, pending)
+      if (current()) finish({ step: 'done', result })
+    } catch (error) {
+      if (!current()) return
+      if (error instanceof StoredChanged) return check()
+      if (error instanceof NotSaved) return setState({ step: 'notSaved' })
+      if (error instanceof ApiProblem && error.code === 'step_up_required') return setState({ step: 'stepUp' })
+      if (error instanceof ApiProblem && isFinal(error)) return finish({ step: 'failed', problem: error })
+      fail(error)
+    }
+  }, [begin, check, fail, finish, pending, userId])
 
   useEffect(() => {
     // Um envio desta chave ainda corre: acompanha em vez de consultar.
-    void (start === 'send' || sending(pending.key) ? submit() : check())
-    return () => window.clearTimeout(timer.current)
+    void (start === 'send' || isSending(userId, pending) ? submit() : check())
+    return () => void begin()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- só na montagem: a chave não muda
   }, [])
+  // Outro envio da mesma chave, em outra aba: o "não foi registrada" de antes já não vale.
+  const outdated = state.step === 'notFound' && state.started < lastSend + SETTLE_MS
+  useEffect(() => {
+    if (outdated) void check()
+  }, [check, outdated])
   useEffect(() => (own ? claim(pending.key) : undefined), [own, pending.key])
+
+  // Enquanto a nova consulta não começa, a conclusão vencida já não aparece.
+  const step = outdated ? 'checking' : state.step
+  // Outra aba encerrou a operação, ou o guardado mudou: nada é enviado por cima.
+  const intact = sameRequest(findPending(userId, key), pending)
+  function giveUp({ started, alive }: Extract<State, { step: 'notFound' }>) {
+    if (!alive()) return setState({ step: 'unauthenticated' })
+    // Confere de novo no toque: o aviso de outra aba pode ainda não ter chegado.
+    // shortcut: ler e apagar não é uma operação só; se outra aba enviar entre as duas, trocar por navigator.locks.
+    if (started < lastSendSeenAt(userId, key) + SETTLE_MS) return void check()
+    removePending(userId, key)
+    onClose()
+  }
 
   const noun = nouns[kindOf(pending)]
   const title = {
@@ -114,7 +163,7 @@ export function Operation({
     unknown: 'Não sabemos se a operação foi concluída',
     failed: noun.refused,
     done: noun.done,
-  }[state.step]
+  }[step]
   const rejected = state.step === 'done' && 'status' in state.result && state.result.status === 'rejected'
   const shownTitle = rejected ? noun.refused : title
   useEffect(() => {
@@ -127,16 +176,15 @@ export function Operation({
       <Title ref={heading} tabIndex={-1} className={`outline-none ${own ? 'text-2xl font-bold' : 'font-bold'}`}>
         {shownTitle}
       </Title>
-      {'amount_cents' in pending.body && state.step !== 'done' && (
-        <p className="text-muted">
-          {noun.of} de {formatCents(pending.body.amount_cents)}
-        </p>
-      )}
+      {step !== 'done' && <Details id={details} userId={userId} pending={pending} />}
       <div role="status">
-        {state.step === 'sending' && 'Enviando o pedido…'}
-        {state.step === 'checking' && 'Verificando se a operação foi concluída…'}
-        {state.step === 'notFound' && 'Ela não foi registrada. Enviar de novo não cria uma segunda cobrança.'}
-        {state.step === 'unauthenticated' && 'Entre de novo para conferir o que aconteceu.'}
+        {step === 'sending' && 'Enviando o pedido…'}
+        {step === 'checking' && 'Verificando se a operação foi concluída…'}
+        {step === 'notFound' &&
+          (intact
+            ? 'Ela não foi registrada. Enviar de novo não cria uma segunda cobrança.'
+            : 'Ela não foi registrada, e o pedido foi encerrado ou alterado fora desta tela.')}
+        {step === 'unauthenticated' && 'Entre de novo para conferir o que aconteceu.'}
       </div>
       {state.step === 'notSaved' && (
         <p role="alert" className="text-red-700">
@@ -153,23 +201,19 @@ export function Operation({
       )}
       <div className="flex flex-wrap gap-2">
         {state.step === 'needsCode' && <Button onClick={() => setState({ step: 'stepUp' })}>Digitar o código</Button>}
-        {(state.step === 'unknown' || state.step === 'needsCode') && (
-          <Button variant="secondary" onClick={() => void check()}>
+        {['unknown', 'needsCode', 'notSaved', 'unauthenticated'].includes(step) && (
+          <Button variant="secondary" aria-describedby={details} onClick={() => void check()}>
             Verificar
           </Button>
         )}
-        {(state.step === 'unknown' || state.step === 'notFound' || state.step === 'notSaved') && (
-          <Button onClick={() => void submit()}>Enviar de novo</Button>
+        {(step === 'unknown' || step === 'notSaved' || (step === 'notFound' && intact)) && (
+          <Button aria-describedby={details} onClick={() => void submit()}>
+            Enviar de novo
+          </Button>
         )}
-        {state.step === 'notFound' && (
-          <Button
-            variant="secondary"
-            onClick={() => {
-              removePending(userId, pending.key)
-              onClose()
-            }}
-          >
-            Desistir
+        {state.step === 'notFound' && !outdated && (
+          <Button variant="secondary" aria-describedby={details} onClick={() => giveUp(state)}>
+            {intact ? 'Desistir' : closeLabel}
           </Button>
         )}
         {(state.step === 'done' || state.step === 'failed') && (
@@ -180,11 +224,43 @@ export function Operation({
       </div>
       <StepUpDialog
         open={state.step === 'stepUp'}
-        onSubmit={(code) => api.POST('/sessions/current/step-up', { body: { code } })}
+        onSubmit={async (code) => {
+          if (!openSession(userId)()) throw sessionEnded()
+          await api.POST('/sessions/current/step-up', { body: { code } })
+        }}
         onSuccess={() => void submit()}
         onCancel={() => setState({ step: 'needsCode' })}
         onUnauthenticated={() => setState({ step: 'unauthenticated' })}
       />
+    </div>
+  )
+}
+
+// O bastante para distinguir dois pedidos de mesmo valor.
+function Details({ id, userId, pending }: { id: string; userId: string; pending: Pending }) {
+  const { data: wallets } = useQuery(walletsQuery)
+  const walletName = (walletId: string) => wallets?.find((w) => w.id === walletId)?.name ?? `carteira ${walletId}`
+  const { route, body } = pending
+  return (
+    <div id={id} className="flex flex-col gap-1 text-muted">
+      <p>
+        {nouns[kindOf(pending)].of}
+        {'amount_cents' in body && ` de ${formatCents(body.amount_cents)}`}
+      </p>
+      {route === '/transfers' && (
+        <>
+          <p className="break-words">De {walletName(body.source_wallet_id)}</p>
+          <p className="break-words">
+            Para a carteira <span className="break-all">{body.destination_wallet_id}</span>
+          </p>
+          {body.description && <p className="break-words">{body.description}</p>}
+        </>
+      )}
+      {route === '/deposits' && <p className="break-words">Em {walletName(body.wallet_id)}</p>}
+      {'reason' in body && <p className="break-words">{body.reason}</p>}
+      <p className="text-sm">
+        Último envio em {formatDateTime(new Date(findPending(userId, pending.key)?.sentAt ?? pending.sentAt).toISOString())}
+      </p>
     </div>
   )
 }

@@ -103,6 +103,15 @@ describe('novo depósito', () => {
   })
 })
 
+it('o formulário nasce de novo quando a pessoa muda', async () => {
+  await ask('4,35')
+  expect(heading('Confirme o depósito')).toBeTruthy()
+  server.use(http.get('*/v1/me', () => HttpResponse.json({ ...me, id: '019b5170-0a00-7000-8000-0000000000ff' })))
+  await wait(15_000)
+  expect(heading('Quanto você quer depositar?')).toBeTruthy()
+  expect(screen.getByLabelText<HTMLInputElement>('Valor').value).toBe('')
+})
+
 describe('situação do depósito', () => {
   function watch(next: () => components['schemas']['Deposit']) {
     let calls = 0
@@ -129,6 +138,7 @@ describe('situação do depósito', () => {
     const pay = screen.getByRole('link', { name: /Pagar/ })
     expect([pay.getAttribute('href'), pay.getAttribute('target')]).toEqual([url, '_blank'])
     expect(pay.getAttribute('rel')).toContain('noopener')
+    expect(pay.className).toContain('bg-brand')
     await wait(4_900)
     expect(calls()).toBe(3)
     await wait(200)

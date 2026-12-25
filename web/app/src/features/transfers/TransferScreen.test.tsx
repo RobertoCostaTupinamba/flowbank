@@ -1,8 +1,8 @@
 import { act, fireEvent, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { listPending, savePending } from '../../pending/store'
-import { click, open, server, type, wait } from '../../test/app'
+import { listPending } from '../../pending/store'
+import { click, open, server, storeFromOtherTab, type, wait } from '../../test/app'
 import { me } from '../auth/mocks'
 import { transaction } from '../transactions/mocks'
 import { wallet } from '../wallets/mocks'
@@ -253,6 +253,9 @@ describe('transferir', () => {
   })
 
   it.each([
+    [400, 'invalid_request', 'Pedido inválido.'],
+    [404, 'not_found', 'Carteira não encontrada.'],
+    [409, 'reversal_exists', 'Já existe.'],
     [422, 'insufficient_funds', 'Saldo insuficiente.'],
     [422, 'daily_limit_exceeded', 'Passa do limite diário.'],
     [422, 'wallet_frozen', 'Carteira bloqueada.'],
@@ -307,11 +310,8 @@ describe('transferir', () => {
 
   it('avisa quando já há um envio igual sem resposta', async () => {
     serve()
-    savePending(me.id, {
-      key: 'k1',
-      route: '/transfers',
+    storeFromOtherTab(me.id, {
       body: { source_wallet_id: wallet.id, destination_wallet_id: recipient, amount_cents: 1500 },
-      sentAt: Date.now() - 60_000,
     })
     await toReview()
     expect(screen.getByText(/Já há um envio igual/)).toBeTruthy()

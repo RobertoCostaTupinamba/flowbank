@@ -19,7 +19,7 @@ export function NewDepositScreen() {
     <>
       <title>Novo depósito · FlowBank</title>
       {me.data && wallets.data ? (
-        <DepositForm key={run} userId={me.data.id} wallets={wallets.data} restart={() => setRun(run + 1)} />
+        <DepositForm key={`${me.data.id} ${run}`} userId={me.data.id} wallets={wallets.data} restart={() => setRun(run + 1)} />
       ) : (
         <>
           <h1 className="mb-4 text-2xl font-bold">Novo depósito</h1>
