@@ -15,7 +15,7 @@
 - Dinheiro é inteiro em centavos: `int64`, `BIGINT`, `INTEGER STRICT`, inteiro no JSON e no TypeScript. Nenhum `float`, `numeric`, `parseFloat` ou `Number()` sobre texto de dinheiro.
 - Toda consulta filtra pela pessoa da sessão no próprio SQL. Buscar e conferir depois não passa na revisão. "É de outro" responde igual a "não existe".
 - Contratos, migrações, `core/core.go`, `routes.tsx` e as assinaturas de `ledger` estão congelados. Precisou mudar: parar e perguntar.
-- Cada tarefa só edita as próprias pastas. Testes que usam processos de verdade ficam em arquivo próprio em `cmd/`, com o nome da frente.
+- Cada tarefa só edita as próprias pastas. Testes que usam processos de verdade ficam na pasta do próprio módulo, em arquivo próprio, com `coretest.Process`: em `cmd/` o Go não deixa importar `coretest`.
 - Ordem das travas: pedido ou chave; contas em ordem de `id`; linha do limite. Em credenciais: `users`, `sessions`, `recovery_codes`, `second_factors`.
 - Logs não levam e-mail, senha, código, token, cookie, corpo nem segredo. Erro que possa repetir um valor recebido passa por `telemetry.SafeText`.
 - Docker: só o projeto `flowbank` e os containers do testcontainers. Nunca tocar em `mongo`, `nats`, `rabbitmq`, `redis` e `postgres`, do dono, nem usar as portas 4222, 5432, 5672, 6379, 8222, 15672 e 27017 do computador. Vale a [regra de carga](../../architecture/etapas.md#carga-e-ataque-em-máquina-separada).
@@ -78,6 +78,9 @@ func NotFoundIn(fields ...string) Problem   // 404 com as carteiras em Fields
 func RecentCode(ctx context.Context, tx pgx.Tx, s Session) (bool, error)
 // process: duração de uma variável; menor que 1ms ou ilegível impede o início.
 func Interval(name string, fallback time.Duration) (time.Duration, error)
+// coretest: compila cmd/core uma vez por pacote e inicia o processo com testkit.Start, os segredos de que precisa e
+// endereços livres. A assinatura final é da tarefa 1.
+func Process(t *testing.T, ...) *testkit.Process
 // process: PROVIDER_PAGE_URL, só esquema, nome e porta. Padrão http://provider.localhost:18090.
 func ProviderPage() (string, error)
 ```
@@ -88,6 +91,7 @@ func ProviderPage() (string, error)
 - [ ] Testes de `Text`: `"  Ana  "` → `"Ana"`; só espaços com mínimo 1 → recusa; 80 emojis cabem em 80; `"a\x00b"`, `"a\nb"` → recusa.
 - [ ] Testes de `RecentCode`: 4 min 59 s → sim; 5 min e 1 s → não; sem código → não; sessão encerrada → `ErrStale`.
 - [ ] Os três testes que esperam 501 deixam de depender de operação não implementada: usam um servidor de teste, ou conferem só o que é deles (401 sem sessão, rota existente, `Problem` do contrato). **Prova:** trocar temporariamente uma operação por uma resposta 200 não quebra nenhum deles.
+- [ ] Testes que chamam `appserver.New` ou `adminserver.New` (`routes_test.go`, `web_test.go`) passam a ter `mfa_key`, `browser_key_app` e `browser_key_admin` de teste: a identidade vai lê-los ao iniciar.
 - [ ] `cmd/processes_test.go`: o mundo de teste ganha um par Ed25519 de verdade em `webhook.key` e `webhook.pub`.
 - [ ] `make check` com 0. Commit.
 
@@ -123,7 +127,7 @@ func ProviderPage() (string, error)
 - [ ] `ErrStale` no login vira 401 `invalid_credentials` e continua contado; dentro de uma sessão, 401 `unauthenticated`. Sair com `ErrStale`: 401 sem apagar o cookie e sem registrar saída.
 - [ ] Testes de `etapas.md` para B1 que não usam segundo fator: login que cruza com troca, nas duas ordens; duas sessões que encerram as outras; janela que vira; limpeza contra 40 logins; já no limite com as 4 vagas ocupadas.
 - [ ] Testes do modelo de ameaças: 50 palpites simultâneos, no máximo 5 conferidos; uma senha em 297 contas, 30 conferidas; cada forma de forjar o cookie de navegador conhecido; tempo igual para e-mail existente e inexistente, com menos de 10% de diferença entre as medianas.
-- [ ] `cmd/identity_worker_test.go`: o processo `core worker` de verdade apaga uma sessão e um contador vencidos.
+- [ ] `worker_process_test.go`, na pasta do módulo: o processo `core worker` de verdade apaga uma sessão e um contador vencidos.
 - [ ] `make check` com 0. Commit.
 
 ### Tarefa 4: identidade, parte 2 (B1, mesma worktree)
@@ -176,11 +180,11 @@ func ProviderPage() (string, error)
 
 **Pasta:** `provider/`. **Ler:** [depósito](../../architecture/regras-financeiras.md#depósito), [webhooks](../../architecture/contratos-eventos.md#webhooks-do-provedor), [ameaças do provedor](../../architecture/modelo-de-ameacas.md#provedor-e-webhook).
 
-**Entrega:** as três operações da API interna; página `GET /pay/{token}` e o envio dela, para pagar ou recusar; laço de webhooks; vencimento por `CHARGE_TTL`; `flowbank provider account fund <conta> <centavos>` e, para devolver uma cobrança paga, `flowbank provider charge return <cobrança>`, nome escolhido aqui, que o Architect registra em `operacao.md`.
+**Entrega:** as três operações da API interna; página `GET /pay/{token}` e o envio dela, para pagar ou recusar; laço de webhooks; vencimento por `CHARGE_TTL`; `flowbank provider account fund <conta> <centavos>`, `charge show <referência>` e `charge return <referência>`, como em [operação](../../architecture/operacao.md).
 
-- [ ] Token de 256 bits guardado como hash; `payment_url` começa com `process.ProviderPage()`. Token errado em um caractere: 404 igual ao inexistente.
+- [ ] Token de 256 bits calculado como em [ADR 022](../../architecture/adr/022-endereco-de-pagamento.md), conferido com o exemplo de `contratos-eventos.md`, e guardado como hash: repetir a criação, também 20 vezes ao mesmo tempo, devolve uma cobrança e o mesmo endereço. `payment_url` começa com `process.ProviderPage()`. Token errado em um caractere: 404 igual ao inexistente.
 - [ ] Débito, situação e webhook na mesma transação do SQLite. 20 pagamentos ao mesmo tempo: um débito. `fault.Point` em `provider.paid`: cai, volta, envia, e a página recarregada mostra "Pago".
-- [ ] Repetição de 5 s, dobrando até 10 min, por 24 h, com o mesmo `webhook-id` e assinatura nova a cada tentativa.
+- [ ] Envio para `WEBHOOK_URL`. Repetição de `RETRY_BASE` (2 s), dobrando até 10 min, por 24 h, com o mesmo `webhook-id` e assinatura nova a cada tentativa.
 - [ ] Página em português, sem JavaScript, com os cabeçalhos de segurança do core, corpo limitado e `http.CrossOriginProtection`: `Origin` alheio → 403. 404 e 400 também em português. Aparência própria, para ficar claro que é outra empresa.
 - [ ] `provider/internal/api/api.go` registra erro só por `telemetry.SafeText`. 503 do contrato novo quando não responder em 10 s.
 - [ ] `make check` com 0. Commit.
@@ -194,9 +198,9 @@ func ProviderPage() (string, error)
 - [ ] Webhook guardado com os bytes exatos antes do 204; 400 e 401 como na tabela; conferido de novo ao processar; tentativa contada antes; morto depois de 8.
 - [ ] Uma linha de teste para cada linha da tabela de [situações do depósito](../../architecture/regras-financeiras.md#depósito).
 - [ ] Regra 13: o mesmo aviso 20 vezes ao mesmo tempo, e junto com a consulta, credita uma vez. `core_api` e `core_admin` não criam depósito.
-- [ ] Provedor que redireciona: nenhuma chamada no destino, pedido continua `requested`. Endereço de pagamento com outro prefixo ou `javascript:`: não avança.
+- [ ] Provedor que redireciona: nenhuma chamada no destino, pedido continua `requested`. Endereço de pagamento que não comece com `ProviderPage() + "/pay/"`, como `javascript:` ou `http://provider.localhost:18090@outro.example/`: não avança.
 - [ ] Teto de R$ 10.000,00 por dia → 422 `daily_deposit_limit_exceeded`, também com pedidos simultâneos.
-- [ ] `fault.Point` em `worker.charge_created`, `worker.webhook_claimed` e `worker.before_commit`. `cmd/deposits_worker_test.go` prova os laços no processo de verdade.
+- [ ] `fault.Point` em `worker.charge_created`, `worker.webhook_claimed` e `worker.before_commit`. `worker_process_test.go`, na pasta do módulo, prova os laços no processo de verdade.
 - [ ] `make check` com 0. Commit.
 
 ### Tarefa 10: avisos (B4, pasta própria)
@@ -206,7 +210,7 @@ func ProviderPage() (string, error)
 - [ ] Um teste por tipo de evento da [tabela](../../architecture/contratos-eventos.md#eventos), inclusive os da etapa 2, gerados direto no banco: quem recebe, qual `kind`, e quem **não** recebe.
 - [ ] Evento repetido com outro `Nats-Msg-Id`: um aviso. Fora de ordem: todos os avisos.
 - [ ] Mensagem que falha 8 vezes vai para `dead_messages` com `consumer = 'notifications'`, e as outras passam.
-- [ ] Marcar aviso alheio → 404. `cmd/notifications_worker_test.go` prova o leitor no processo de verdade.
+- [ ] Marcar aviso alheio → 404. `worker_process_test.go`, na pasta do módulo, prova o leitor no processo de verdade.
 - [ ] `make check` com 0. Commit.
 
 ### Tarefa 11: telas da conta (F1)
