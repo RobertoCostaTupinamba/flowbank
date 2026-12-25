@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../../api'
 import { meQuery } from '../../queries'
-import { codeOf, fieldsOf } from '../auth/problems'
+import { codeOf, fieldsOf, wrongPassword } from '../auth/problems'
 import { useAttempt } from '../auth/useAttempt'
 
 const linkClass = `inline-flex min-h-11 items-center rounded-sm font-semibold text-brand underline ${focusRing}`
@@ -97,7 +97,7 @@ export function SecurityScreen() {
       >
         <h2 className="text-lg font-bold">Trocar a senha</h2>
         {password.isSuccess && <Done>Senha trocada. As outras sessões foram encerradas.</Done>}
-        <ProblemAlert problem={password.error} />
+        <ProblemAlert problem={wrongPassword(password.error)} />
         <TextField
           label="Senha atual"
           type="password"
