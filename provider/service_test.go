@@ -702,3 +702,16 @@ func TestOnlyNoContentConfirms(t *testing.T) {
 		t.Errorf("%d deliveries, want 3: two refused and the 204", n)
 	}
 }
+
+func TestOneJSONBody(t *testing.T) {
+	s := start(t, 1)
+	for name, tail := range map[string]string{"text after": "XYZ", "another value": "{}", "too large": strings.Repeat(" ", 70_000)} {
+		reference := uuid.NewString()
+		if status, c := s.call(t, http.MethodPost, "/charges", `{"reference":"`+reference+`","amount_cents":1}`+tail); status != 400 || c.Code != "invalid_request" {
+			t.Errorf("%s: %d %q", name, status, c.Code)
+		}
+		if status, _ := s.call(t, http.MethodGet, "/charges/by-reference/"+reference, ""); status != 404 {
+			t.Errorf("%s: a charge was created (%d)", name, status)
+		}
+	}
+}

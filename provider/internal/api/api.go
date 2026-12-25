@@ -2,10 +2,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -69,7 +71,7 @@ func New(store charges.Store, key ed25519.PrivateKey, pageURL string, ttl time.D
 	return otelhttp.NewHandler(process.TimeLimit(authorize(otelhttp.RouteMiddleware(mux))), "http", otelhttp.WithRouteTracking())
 }
 
-// authorize deixa só Worker fazer o que não é consulta, e limita o corpo.
+// authorize deixa só Worker fazer o que não é consulta, e limita e confere o corpo.
 func authorize(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.TLS.PeerCertificates[0].Subject.CommonName != Worker {
@@ -77,6 +79,15 @@ func authorize(next http.Handler) http.Handler {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		// O código gerado lê só o primeiro valor: o corpo é lido inteiro antes, e tem de ser um JSON só, dentro do limite.
+		if r.Method == http.MethodPost {
+			content, err := io.ReadAll(r.Body)
+			if err != nil || !json.Valid(content) {
+				errInvalidRequest.write(w)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(content))
+		}
 		next.ServeHTTP(w, r)
 	})
 }
