@@ -21,6 +21,12 @@ npm run check        # tipos, lint, testes, build (com conferência de CSP) e np
   as frentes: recebe a função que envia o código e não conhece rota nem operação.
   Ele se monta no `document.body`, então pode ser escrito dentro do `<form>` da operação.
 - Ao entrar e sair, a aplicação do cliente chama `setSessionUser` de `@flowbank/shared/session`.
+- Peças: `TextField`, `Card`, `QuickAction`, `Amount`, `ListRow`, `Question`, `EmptyState`, `LoadMore`
+  e as anteriores. Cores só pelos tokens de `shared/src/theme.css`. Nada de `style=` (CSP).
+- Datas: `formatDateTime` e `formatDate` de `@flowbank/shared/format`.
+- `Question`: entre um passo e outro, mantenha o mesmo componente e troque o `title`.
+- Consultas de tela: `meQuery`, `walletsQuery` e `live` em `app/src/queries.ts`. Só `live` atualiza a
+  cada 15 s; não use em `GET /recipients`, que conta tentativas.
 
 ## Donos do que é comum no cliente
 
@@ -29,4 +35,4 @@ npm run check        # tipos, lint, testes, build (com conferência de CSP) e np
 | `features/auth/SessionGate.tsx` | F1 | `GET /me` ao voltar o foco, 401 leva ao login, `setSessionUser` |
 | `features/auth/LogoutButton.tsx` | F1 | Sair |
 | `features/notifications/NotificationsBadge.tsx` | F2 | Contador de avisos, consultado a cada 15 s |
-| `web/app/src/pending/` (lista de pendências em `localStorage`) | F2 | Criar; F4 vem depois e só usa |
+| `web/app/src/pending/` (`PendingNotice` e pendências em `localStorage`) | F2 | Preencher; F4 vem depois e só usa |
