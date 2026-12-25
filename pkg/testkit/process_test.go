@@ -124,7 +124,7 @@ func TestTwoCopiesKillAndRestart(t *testing.T) {
 // TestChild só roda dentro de TestNothingIsLeftBehind, em outro processo, porque termina mal de propósito.
 func TestChild(t *testing.T) {
 	ending := os.Getenv("TESTKIT_ENDING")
-	if ending == "" {
+	if os.Getenv("TESTKIT_PROGRAM") == "" {
 		t.Skip("roda em outro processo, por TestNothingIsLeftBehind")
 	}
 	p := testkit.Start(t, os.Getenv("TESTKIT_PROGRAM"), nil, nil)
@@ -156,6 +156,16 @@ func TestChild(t *testing.T) {
 	}
 }
 
+// child roda um teste deste pacote em outro processo.
+func child(t *testing.T, name, timeout string, env ...string) (output string, err error) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+name+"$", "-test.v", "-test.timeout="+timeout) //nolint:gosec // o próprio teste
+	cmd.Env = append(os.Environ(), env...)
+	cmd.WaitDelay = 10 * time.Second // um processo esquecido seguraria a saída
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
 func mustGroup(t *testing.T, output string) int {
 	t.Helper()
 	group, err := strconv.Atoi(groupLine.FindStringSubmatch(output)[1])
@@ -185,18 +195,15 @@ func TestNothingIsLeftBehind(t *testing.T) {
 	} {
 		t.Run(tc.ending, func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestChild$", "-test.v", "-test.timeout=5s") //nolint:gosec // o próprio teste
-			cmd.Env = append(os.Environ(), "TESTKIT_ENDING="+tc.ending, "TESTKIT_PROGRAM="+binary)
-			cmd.WaitDelay = 10 * time.Second // um processo esquecido seguraria a saída
-			out, err := cmd.CombinedOutput()
+			out, err := child(t, "TestChild", "5s", "TESTKIT_ENDING="+tc.ending, "TESTKIT_PROGRAM="+binary)
 			if errors.Is(err, exec.ErrWaitDelay) || (err == nil) != tc.ok {
 				t.Errorf("ended with %v", err)
 			}
-			_, log, _ := strings.Cut(string(out), "saída de program")
-			if tc.logged == "" && log != "" || !strings.Contains(string(out), tc.logged) || tc.logged == "ready" && !strings.Contains(log, "ready") {
+			_, log, _ := strings.Cut(out, "saída de program")
+			if tc.logged == "" && log != "" || !strings.Contains(out, tc.logged) || tc.logged == "ready" && !strings.Contains(log, "ready") {
 				t.Errorf("the output is\n%s", out)
 			}
-			wantGone(t, string(out))
+			wantGone(t, out)
 		})
 	}
 }

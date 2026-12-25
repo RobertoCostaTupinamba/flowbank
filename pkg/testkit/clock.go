@@ -32,6 +32,8 @@ func (c *Clock) Advance(d time.Duration) {
 // o teste não espera o próximo. Quem confere tem de usar este relógio; para um processo de verdade, que usa a hora
 // real, escolha o intervalo com totp.Code: o anterior, o atual e o seguinte são aceitos, nessa ordem.
 func (c *Clock) NextCode(secret []byte) string {
-	c.Advance(30 * time.Second)
-	return totp.Code(secret, c.Now().Unix()/30)
+	c.mu.Lock() // adiantar e ler sem soltar: duas chamadas ao mesmo tempo dariam o mesmo código
+	defer c.mu.Unlock()
+	c.ahead += 30 * time.Second
+	return totp.Code(secret, time.Now().Add(c.ahead).Unix()/30)
 }

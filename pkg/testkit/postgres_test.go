@@ -3,6 +3,8 @@ package testkit_test
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -118,6 +120,32 @@ func TestMidnightArrivesInSeconds(t *testing.T) {
 	}
 	_, err = api.Exec(t.Context(), deposit, user, wallets[1])
 	wantCode(t, err, "FB001")
+}
+
+// TestSwallowCommitChild termina em falha de propósito; só roda dentro de TestSwallowCommitGivesUp.
+func TestSwallowCommitChild(t *testing.T) {
+	if os.Getenv("TESTKIT_ENDING") != "swallow" {
+		t.Skip("roda em outro processo, por TestSwallowCommitGivesUp")
+	}
+	pg := testkit.Postgres(t, "core")
+	proxy := testkit.Proxy(t, pg.Addr())
+	tx, err := pg.Owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "UPDATE users SET browser_epoch = 1"); err != nil {
+		t.Fatal(err)
+	}
+	pg.SwallowCommit(t, proxy, "users")
+}
+
+// Uma escrita esquecida aberta na tabela tem de aparecer como erro, e não prender o teste.
+func TestSwallowCommitGivesUp(t *testing.T) {
+	out, err := child(t, "TestSwallowCommitChild", "30s", "TESTKIT_ENDING=swallow")
+	if err == nil || !strings.Contains(out, "SQLSTATE 55P03") {
+		t.Errorf("ended with %v, want a lock timeout\n%s", err, out)
+	}
 }
 
 // Regra 10: a transação é gravada e quem pediu não fica sabendo, sem que o código testado ajude.

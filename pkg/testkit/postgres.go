@@ -174,18 +174,21 @@ func closeAtEnd(t *testing.T, pool *pgxpool.Pool) {
 // conexão. O canal fecha quando acontece. Funciona com qualquer código que passe pelo proxy, sem ajuda dele. Chame
 // logo antes do pedido e com o proxy sem outro uso, porque é a primeira resposta a passar que some.
 //
+// Falha em 5 s se outra transação estiver aberta com uma escrita em table.
+//
 // Com TLS, o proxy não reconhece o COMMIT. Um gatilho adiado o segura até o proxy estar pronto.
 func (pg *PG) SwallowCommit(t *testing.T, proxy *Relay, table string) (swallowed <-chan struct{}) {
 	t.Helper()
 	ctx := t.Context()
 	_, err := pg.Owner.Exec(ctx, fmt.Sprintf(`
+		SET LOCAL lock_timeout = '5s';
 		CREATE OR REPLACE FUNCTION testkit_hold_commit() RETURNS trigger LANGUAGE plpgsql AS
 			$$ BEGIN PERFORM pg_advisory_xact_lock_shared(%[2]d, 0); RETURN NULL; END $$;
 		DROP TRIGGER IF EXISTS testkit_hold_commit ON %[1]s;
 		CREATE CONSTRAINT TRIGGER testkit_hold_commit AFTER INSERT OR UPDATE ON %[1]s
 			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION testkit_hold_commit()`, table, holdCommit))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("SwallowCommit: %v", err)
 	}
 	gate, err := pg.Owner.Acquire(ctx)
 	if err != nil {
