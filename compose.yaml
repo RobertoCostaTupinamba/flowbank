@@ -209,6 +209,7 @@ services:
       RETRY_BASE: *retry-base
       WEBHOOK_DESTINATION: *destination
       PROVIDER_PAGE_URL: *provider-page
+      WEBHOOK_URL: "${WEBHOOK_URL:-https://core-worker:8443/webhooks/provider}"
       CHARGE_TTL: "${CHARGE_TTL:-24h}"
       OTEL_EXPORTER_OTLP_ENDPOINT: *otel
     secrets: [ca.crt, provider.crt, provider.key, webhook.key]
