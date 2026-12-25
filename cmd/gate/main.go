@@ -21,7 +21,7 @@ const (
 	// A conta, com as três portas cheias de quem envia e não lê: 192 conexões, cada uma com 4 buffers de socket, que o Linux
 	// dobra, e 2 de cópia. São 192 × (4 × 16 + 2 × 8) KB = 15 MB. Com o que o kernel e o programa gastam em volta deles,
 	// medi 42 dos 64 MB do container, também na segunda vez seguida. Com 16 KB, foram 54.
-	perRoute = 64       // conexões ao mesmo tempo em cada porta; a próxima espera na fila do sistema
+	perRoute = 64      // conexões ao mesmo tempo em cada porta; a próxima espera na fila do sistema
 	buffer   = 8 << 10 // sem isto, o kernel guardaria megabytes por conexão
 
 	patience = 15 * time.Second // mais que os 13 s que o processo atrás dele leva para encerrar
