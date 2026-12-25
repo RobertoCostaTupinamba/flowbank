@@ -2,7 +2,10 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v
 GOVULNCHECK   := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@v8.30.1
 
-.PHONY: generate fmt lint test vuln leaks contracts check
+.PHONY: secrets generate fmt lint test vuln leaks contracts check
+
+secrets: ## cria secrets/ com valores novos; recusa se ela já existir
+	@go run ./deploy/secrets
 
 generate: ## refaz o código a partir dos contratos
 	go generate ./api
