@@ -222,7 +222,7 @@ func (pg *PG) SwallowCommit(t *testing.T, proxy *Relay, table string) (swallowed
 	return done
 }
 
-const holdCommit = 7_283_914 // a trava de SwallowCommit; as do produto usam outra forma de chave
+const holdCommit = 7_283_914 // a trava de SwallowCommit; as do produto usam outro primeiro número
 
 // root acha a raiz do módulo a partir da pasta do pacote testado.
 func root(t *testing.T) string {
