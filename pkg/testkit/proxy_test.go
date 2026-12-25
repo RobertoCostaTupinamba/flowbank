@@ -133,3 +133,31 @@ func TestProxySwallowsOneResponse(t *testing.T) {
 	<-swallowed
 	dial(t, p.Addr()).want(t, "three") // só uma
 }
+
+func TestProxyHoldsAndReleases(t *testing.T) {
+	addr, received := echo(t)
+	p := testkit.Proxy(t, addr)
+	c := dial(t, p.Addr())
+	c.want(t, "one")
+	<-received
+	p.Hold()
+	answered := make(chan string, 1)
+	go func() { answer, _ := c.say("two"); answered <- answer }()
+	select {
+	case <-received:
+		t.Error("the server received what was held")
+	case <-time.After(200 * time.Millisecond):
+	}
+	p.Release()
+	select {
+	case answer := <-answered:
+		if answer != "two\n" {
+			t.Errorf("heard %q after the release", answer)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("nothing came after the release")
+	}
+	p.Hold()
+	p.Cut() // segurar não pode prender o corte nem o fim do teste
+	c.wantDropped(t, "three")
+}

@@ -17,6 +17,7 @@ type Relay struct {
 	links   map[*link]struct{}
 	cut     bool
 	delay   time.Duration
+	held    chan struct{} // nil: nada está preso; fecha em Release
 	swallow chan struct{} // nil: as respostas passam
 }
 
@@ -91,6 +92,25 @@ func (r *Relay) Delay(d time.Duration) {
 	r.delay = d
 }
 
+// Hold prende o que passar daqui em diante, na ida e na volta, sem derrubar as conexões, até Release.
+func (r *Relay) Hold() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.held == nil {
+		r.held = make(chan struct{})
+	}
+}
+
+// Release solta, na ordem, o que Hold prendeu.
+func (r *Relay) Release() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.held != nil {
+		close(r.held)
+		r.held = nil
+	}
+}
+
 // SwallowResponse joga fora a próxima resposta do servidor e derruba a conexão dela: o servidor fez o que foi pedido
 // e o cliente não fica sabendo. O canal fecha quando acontece. Para a resposta de um COMMIT, veja PG.SwallowCommit.
 func (r *Relay) SwallowResponse() (swallowed <-chan struct{}) {
@@ -138,8 +158,15 @@ func (r *Relay) copy(l *link, to, from net.Conn, response bool) {
 		n, err := from.Read(buffer)
 		if n > 0 {
 			r.mu.Lock()
-			delay := r.delay
+			delay, held := r.delay, r.held
 			r.mu.Unlock()
+			if held != nil {
+				select {
+				case <-held:
+				case <-l.ctx.Done():
+					return
+				}
+			}
 			if delay > 0 {
 				select {
 				case <-time.After(delay):

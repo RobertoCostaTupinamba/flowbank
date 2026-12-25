@@ -34,7 +34,7 @@ var databases = map[string]struct {
 }
 
 // PG é o banco de um serviço, com o esquema aplicado e os papéis de produção. De pgtest.Server vêm Addr, para pôr
-// um Proxy na frente, Connect, que aceita também o superusuário postgres, e Secrets, para processos de verdade.
+// um Proxy na frente, e Connect, que aceita também o superusuário postgres.
 type PG struct {
 	*pgtest.Server
 	Owner    *pgxpool.Pool // dono das tabelas, sem limites de tempo: prepara e confere, nunca faz o papel do produto
@@ -133,6 +133,28 @@ func (pg *PG) Pool(t *testing.T, c db.Config) *pgxpool.Pool {
 	}
 	closeAtEnd(t, pool)
 	return pool
+}
+
+// Secrets junta ca.crt e as senhas deste banco à pasta de SECRETS_DIR, para processos de verdade. Veja AddSecrets.
+func (pg *PG) Secrets(t *testing.T) (dir string) {
+	t.Helper()
+	before, had := os.LookupEnv("SECRETS_DIR")
+	own := pg.Server.Secrets(t)
+	files := map[string][]byte{}
+	entries, err := os.ReadDir(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if files[e.Name()], err = os.ReadFile(filepath.Join(own, e.Name())); err != nil { //nolint:gosec // pasta criada acima
+			t.Fatal(err)
+		}
+	}
+	if !had {
+		return own
+	}
+	t.Setenv("SECRETS_DIR", before)
+	return AddSecrets(t, files)
 }
 
 // closeAtEnd não deixa uma conexão esquecida prender o teste: pgxpool.Close espera por ela para sempre.
