@@ -102,6 +102,23 @@ content-type: application/json
 - **Troca de chave.** O cabeçalho aceita várias assinaturas e o core aceita duas chaves públicas, então a troca não perde avisos.
 - **Guardar antes de responder.** O corpo entra em `webhook_inbox` com os bytes exatos. O processamento confere a assinatura outra vez, sem o prazo, e conta a tentativa antes de começar, pelo mesmo motivo dos eventos: até 8, depois `dead`.
 
+## Endereço de pagamento
+
+`payment_url` é `<PROVIDER_PAGE_URL>/pay/<token>`. O token é calculado, para que [repetir o pedido devolva o mesmo endereço](adr/022-endereco-de-pagamento.md):
+
+| Parte | Valor |
+|---|---|
+| Conta | HKDF-SHA256, sem sal, com 32 bytes de saída |
+| Segredo | Os 32 bytes da semente Ed25519 da chave privada de webhook, e não o texto do arquivo. Durante uma troca, com duas chaves, vale a primeira |
+| Texto fixo (`info`) | `flowbank-payment-page-v1\n<referência>`, com `\n` como quebra de linha e a referência como UUID em minúsculas |
+| No endereço | base64url sem `=`: 43 caracteres |
+| No arquivo do provedor | SHA-256 desses 43 caracteres. A página calcula o hash do que recebeu e procura por ele |
+
+Exemplo para conferir a conta, com a semente de bytes `01` a `20`, em hexadecimal, e a referência `019b5170-0a00-7000-8000-000000000001`: `7XZMTQSPVeWM3DCbZfsFcJRpl5JYIreqFPdXiYi2YTk`.
+
+- **Na repetição,** o provedor grava o hash outra vez, junto com a leitura da cobrança. Só muda alguma coisa se a chave foi trocada. Com outro valor, responde 409 e não grava.
+- **O core só aceita** endereço que comece por `<PROVIDER_PAGE_URL>/pay/`, com a barra. Sem ela, `http://provider.localhost:18090@outro.example/` passaria, e o navegador abriria `outro.example`.
+
 ## Chamadas internas por HTTP
 
 Só há uma API interna, a do [provedor](contracts/provider.openapi.yaml), com TLS mútuo. O provedor identifica o chamador pelo nome no certificado: `core-worker-client` cria e consulta, `audit-client` só consulta.

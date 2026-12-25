@@ -256,6 +256,42 @@ content-type: application/json
 <li><strong>Troca de chave.</strong> O cabeçalho aceita várias assinaturas e o core aceita duas chaves públicas, então a troca não perde avisos.</li>
 <li><strong>Guardar antes de responder.</strong> O corpo entra em <code>webhook_inbox</code> com os bytes exatos. O processamento confere a assinatura outra vez, sem o prazo, e conta a tentativa antes de começar, pelo mesmo motivo dos eventos: até 8, depois <code>dead</code>.</li>
 </ul>
+<h2 id="endereço-de-pagamento">Endereço de pagamento</h2>
+<p><code>payment_url</code> é <code>&lt;PROVIDER_PAGE_URL&gt;/pay/&lt;token&gt;</code>. O token é calculado, para que <a href="adr/022-endereco-de-pagamento.html">repetir o pedido devolva o mesmo endereço</a>:</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Parte</th>
+<th>Valor</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Conta</td>
+<td>HKDF-SHA256, sem sal, com 32 bytes de saída</td>
+</tr>
+<tr>
+<td>Segredo</td>
+<td>Os 32 bytes da semente Ed25519 da chave privada de webhook, e não o texto do arquivo. Durante uma troca, com duas chaves, vale a primeira</td>
+</tr>
+<tr>
+<td>Texto fixo (<code>info</code>)</td>
+<td><code>flowbank-payment-page-v1\n&lt;referência&gt;</code>, com <code>\n</code> como quebra de linha e a referência como UUID em minúsculas</td>
+</tr>
+<tr>
+<td>No endereço</td>
+<td>base64url sem <code>=</code>: 43 caracteres</td>
+</tr>
+<tr>
+<td>No arquivo do provedor</td>
+<td>SHA-256 desses 43 caracteres. A página calcula o hash do que recebeu e procura por ele</td>
+</tr>
+</tbody></table>
+</div>
+<p>Exemplo para conferir a conta, com a semente de bytes <code>01</code> a <code>20</code>, em hexadecimal, e a referência <code>019b5170-0a00-7000-8000-000000000001</code>: <code>7XZMTQSPVeWM3DCbZfsFcJRpl5JYIreqFPdXiYi2YTk</code>.</p>
+<ul>
+<li><strong>Na repetição,</strong> o provedor grava o hash outra vez, junto com a leitura da cobrança. Só muda alguma coisa se a chave foi trocada. Com outro valor, responde 409 e não grava.</li>
+<li><strong>O core só aceita</strong> endereço que comece por <code>&lt;PROVIDER_PAGE_URL&gt;/pay/</code>, com a barra. Sem ela, <code>http://provider.localhost:18090@outro.example/</code> passaria, e o navegador abriria <code>outro.example</code>.</li>
+</ul>
 <h2 id="chamadas-internas-por-http">Chamadas internas por HTTP</h2>
 <p>Só há uma API interna, a do <a href="contracts/provider.openapi.yaml.html">provedor</a>, com TLS mútuo. O provedor identifica o chamador pelo nome no certificado: <code>core-worker-client</code> cria e consulta, <code>audit-client</code> só consulta.</p>
 <div class="table"><table>

@@ -27,5 +27,6 @@ Nas novas, "Motivo" separa o que é **requisito** do dono do que é **prática**
 | [019](019-limite-e-bloqueio-no-banco.md) | Limite diário e bloqueio garantidos no banco | **Nova** |
 | [020](020-identidade-dos-servicos.md) | Cada serviço com identidade própria, sem confiar na rede | **Nova** |
 | [021](021-saida-de-rede.md) | Só um container tem saída de rede | **Nova**, complementa a 020 |
+| [022](022-endereco-de-pagamento.md) | O endereço de pagamento é calculado, não sorteado | **Nova**, complementa a 017 |
 
 Depois de aceito, um ADR não é reescrito: uma decisão nova o substitui e aponta para ele.

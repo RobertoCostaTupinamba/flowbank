@@ -216,6 +216,11 @@ Quebrei o algoritmo de propósito.
 |---|---|
 | Saldo negativo, centavo fracionado, segunda cobrança do mesmo depósito, pagar cobrança vencida, recusar cobrança paga | O arquivo do provedor recusa todos |
 | Comparação entre o core e o provedor | Separa o que confere, o que está a caminho, atraso, em análise e divergência |
+| [Endereço de pagamento](contratos-eventos.md#endereço-de-pagamento) calculado, em um protótipo em Go com o esquema e o driver de verdade: 20 criações simultâneas da mesma referência | Uma cobrança; o endereço abre |
+| Repetição com outro valor | Recusada; o endereço continua abrindo |
+| Troca da chave, sem repetição | O endereço antigo continua abrindo |
+| Troca da chave e repetição, com a cobrança pendente e com ela paga | Mesma cobrança; só o endereço novo abre |
+| O exemplo da conta, em Go e em Node | Iguais |
 
 ## Contratos
 

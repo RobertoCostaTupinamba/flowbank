@@ -102,9 +102,9 @@ Cada quadro tracejado é uma fronteira. Em cada linha que cruza uma, quem recebe
 | Webhook forjado | Ed25519; o core só tem a chave pública | `core-worker` | Outra chave, corpo, id ou horário trocado: 401 ou 400 | 4.1.5 |
 | Webhook repetido | `webhook-id` único, depósito com estado final, prazo de 5 minutos | Banco | Regra 13 | 2.3.1 |
 | Provedor comprometido cria saldo | Só credita o que foi pedido, uma vez, no valor pedido, até R$ 10.000,00 por pessoa por dia | Banco | Assinar pagamento de pedido inexistente e de outro valor | 2.3.2 |
-| Endereço de pagamento malicioso (`javascript:`, outro site) | Só aceita o prefixo configurado | `core-worker` | Provedor falso devolve endereço ruim: pedido não avança | 1.2.2 |
+| Endereço de pagamento malicioso (`javascript:`, outro site) | Só aceita o [prefixo configurado](contratos-eventos.md#endereço-de-pagamento), com a barra | `core-worker` | Provedor falso devolve `javascript:`, outro site e `http://provider.localhost:18090@outro.example/`: pedido não avança | 1.2.2 |
 | Usar o core para alcançar a rede interna | O core só chama um endereço fixo, da configuração, e não segue redirecionamento | `core-worker` | Provedor falso responde 302 para um endereço interno: nenhuma chamada chega lá, e o depósito continua `requested` | 13.2.4 |
-| Abrir a cobrança de outra pessoa | Token de 256 bits no endereço, guardado como hash | `provider` | Token trocado em um caractere: 404, igual ao inexistente. Quem recebe o endereço pode pagar por ela, como em um boleto: é aceito | 8.2.2 |
+| Abrir a cobrança de outra pessoa | Token de 256 bits no endereço, [calculado](adr/022-endereco-de-pagamento.md) com a chave privada de webhook e guardado como hash. Saber os ids do depósito e da cobrança não basta | `provider` | Token trocado em um caractere, ou calculado com outra chave: 404, igual ao inexistente. Quem recebe o endereço pode pagar por ela, como em um boleto: é aceito | 8.2.2 |
 | Pagar duas vezes, ou pagar cobrança encerrada | Situações finais no banco do provedor | `provider` | 20 pagamentos ao mesmo tempo: um débito na conta fictícia. Cobrança vencida: recusada | 2.3.3 |
 | Outro site mandar pagar | Conferência de origem; a página não pode ser aberta dentro de outra | `provider` | `POST` com `Origin` de outro endereço: 403 | 3.5.1 |
 

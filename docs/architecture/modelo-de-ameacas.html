@@ -490,9 +490,9 @@ pedido e valor`&quot;| worker
 </tr>
 <tr>
 <td>Endereço de pagamento malicioso (<code>javascript:</code>, outro site)</td>
-<td>Só aceita o prefixo configurado</td>
+<td>Só aceita o <a href="contratos-eventos.html#endereço-de-pagamento">prefixo configurado</a>, com a barra</td>
 <td><code>core-worker</code></td>
-<td>Provedor falso devolve endereço ruim: pedido não avança</td>
+<td>Provedor falso devolve <code>javascript:</code>, outro site e <code>http://provider.localhost:18090@outro.example/</code>: pedido não avança</td>
 <td>1.2.2</td>
 </tr>
 <tr>
@@ -504,9 +504,9 @@ pedido e valor`&quot;| worker
 </tr>
 <tr>
 <td>Abrir a cobrança de outra pessoa</td>
-<td>Token de 256 bits no endereço, guardado como hash</td>
+<td>Token de 256 bits no endereço, <a href="adr/022-endereco-de-pagamento.html">calculado</a> com a chave privada de webhook e guardado como hash. Saber os ids do depósito e da cobrança não basta</td>
 <td><code>provider</code></td>
-<td>Token trocado em um caractere: 404, igual ao inexistente. Quem recebe o endereço pode pagar por ela, como em um boleto: é aceito</td>
+<td>Token trocado em um caractere, ou calculado com outra chave: 404, igual ao inexistente. Quem recebe o endereço pode pagar por ela, como em um boleto: é aceito</td>
 <td>8.2.2</td>
 </tr>
 <tr>

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ADR 022: O endereço de pagamento é calculado, não sorteado · FlowBank</title>
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2933;background:#fff}
+nav{border-bottom:1px solid #d9e2ec;background:#f7fafd;padding:.6rem 1.25rem;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.9rem}nav a[aria-current]{color:#1f2933;font-weight:600;text-decoration:none}
+main{max-width:64rem;margin:0 auto;padding:1.5rem 1.25rem 4rem}a{color:#0b5cad}h1{line-height:1.2;overflow-wrap:anywhere}h2{margin-top:2.5rem;border-bottom:1px solid #d9e2ec;padding-bottom:.3rem}h3{margin-top:2rem}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.93rem}th,td{border:1px solid #d9e2ec;padding:.45rem .6rem;text-align:left;vertical-align:top}th{background:#f0f4f8}
+code{font:.88em ui-monospace,Menlo,Consolas,monospace;background:#f0f4f8;padding:.1em .3em;border-radius:3px;overflow-wrap:anywhere}pre{background:#f7fafd;border:1px solid #d9e2ec;border-radius:6px;padding:1rem;overflow-x:auto;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
+figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:block;max-width:100%;margin:0 auto;border:1px solid #d9e2ec;border-radius:6px;padding:.75rem;background:#fff}@media(max-width:48rem){figure a{display:block;overflow-x:auto}figure img{max-width:none;margin:0}}figure details{max-width:61.5rem;margin:0 auto}summary{cursor:pointer;font-size:.9rem;color:#52606d;margin-top:.4rem}</style>
+<nav aria-label="Documentos"><a href="../index.html">Índice</a><a href="../alternativas.html">Alternativas</a><a href="../servicos.html">Serviços</a><a href="../avaliacao-dos-padroes.html">Padrões</a><a href="../regras-financeiras.html">Regras financeiras</a><a href="../modelo-de-dados.html">Dados</a><a href="../contratos-api.html">API</a><a href="../contratos-eventos.html">Eventos</a><a href="../seguranca.html">Segurança</a><a href="../modelo-de-ameacas.html">Ameaças</a><a href="../auditoria-e-risco.html">Auditoria e risco</a><a href="../operacao.html">Operação</a><a href="../tecnologias.html">Tecnologias</a><a href="../etapas.html">Etapas</a><a href="../suposicoes-riscos-perguntas.html">Riscos e perguntas</a><a href="../adr/README.html">ADRs</a><a href="../evidencias.html">Evidências</a></nav>
+<main>
+<h1 id="adr-022-o-endereço-de-pagamento-é-calculado-não-sorteado">ADR 022: O endereço de pagamento é calculado, não sorteado</h1>
+<p><strong>Situação:</strong> decisão de arquitetura de 25/12/2026, a pedido do Tech Lead. Complementa a <a href="017-provedor-e-webhook.html">ADR 017</a></p>
+<p><strong>Motivo:</strong> requisito de segurança e de repetição</p>
+<p><strong>Contexto.</strong> Repetir o pedido de uma cobrança tem de devolver a mesma, com o endereço de pagamento. É o que salva o depósito quando a primeira resposta se perde. Mas o provedor guarda só o SHA-256 do token desse endereço, para que uma cópia do arquivo dele não abra a página de ninguém. Com um token sorteado, a repetição não teria o que devolver.</p>
+<p><strong>Decisão.</strong> O token é calculado, por HKDF, da chave privada de webhook e da referência da cobrança. A conta exata está em <a href="../contratos-eventos.html#endereço-de-pagamento">contratos dos eventos</a>. A repetição refaz a conta e devolve o mesmo endereço. O arquivo continua só com o hash, que é por onde a página acha a cobrança. Nem contrato, nem esquema, nem segredos mudam.</p>
+<p><strong>Alternativas.</strong></p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Opção</th>
+<th>Por que não</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Sortear outro token a cada repetição e invalidar o anterior</td>
+<td>Dois pedidos simultâneos podem deixar guardado no core o endereço que o outro invalidou. A pessoa não consegue pagar, e aquele valor do teto do dia se perde</td>
+</tr>
+<tr>
+<td>Guardar o token, ou guardá-lo cifrado</td>
+<td>O primeiro abre todas as páginas a quem copiar o arquivo. O segundo muda o esquema e também pede uma chave</td>
+</tr>
+<tr>
+<td>Um segredo só para isto</td>
+<td>Separa melhor os usos, mas é mais um arquivo para criar, montar e trocar. Não protege mais: quem tem a chave de webhook já pode dizer que qualquer cobrança foi paga, o que é pior do que abrir a página dela</td>
+</tr>
+<tr>
+<td>A chave do certificado TLS</td>
+<td>Certificados são trocados com mais frequência, e o endereço mudaria junto</td>
+</tr>
+</tbody></table>
+</div>
+<p><strong>Consequências.</strong> A chave de webhook passa a ter dois usos. O texto fixo que entra na conta os separa, e o token não revela a chave. Trocar a chave não invalida os endereços já entregues, porque a página procura pelo hash gravado. Se um pedido se repetir depois da troca, o endereço é refeito com a chave nova e o anterior deixa de abrir. O core só repete enquanto não guardou nenhum, então quase nunca alguém tem o anterior. A exceção pede três coisas juntas: dois <code>core-worker</code> pedindo a mesma cobrança e a troca da chave entre um pedido e o outro. Nesse caso a pessoa pode ficar com um endereço que não abre, a cobrança vence em 24 horas e nenhum dinheiro se move.</p>
+</main>
+</html>

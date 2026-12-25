@@ -231,7 +231,7 @@ A versão 1 entrou se a lista tem outras tabelas além de `schema_migrations`. N
 | Segredo | Como, sem perder dados |
 |---|---|
 | Senha de papel do banco | `ALTER ROLE`, trocar o arquivo, reiniciar o processo |
-| Chave de webhook | Gerar o par novo; incluir a pública no core; o provedor assina com as duas; retirar a antiga |
+| Chave de webhook | Gerar o par novo; incluir a pública no core; o provedor assina com as duas; retirar a antiga. Os endereços de pagamento já entregues continuam abrindo até a cobrança vencer, mesmo que a troca seja por vazamento: quem tem a chave antiga ainda poderia pagar ou recusar essas cobranças, com dinheiro fictício |
 | Chave das provas | Gerar o par novo e guardar a pública antiga: ela confere as provas antigas |
 | Chave NKey, certificado | Emitir o novo, incluir no servidor, trocar no cliente, retirar o antigo |
 | `browser_key_app`, `browser_key_admin` | Trocar o arquivo e reiniciar o processo. Ninguém sai da conta: os navegadores só deixam de ser conhecidos até o próximo login |

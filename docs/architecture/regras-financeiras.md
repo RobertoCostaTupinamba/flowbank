@@ -231,7 +231,7 @@ Nas aprovações não há chave: aprovar duas vezes já dá 409, e a tela mostra
 | `core-api`, depois do COMMIT e antes da resposta | Tudo | Repetir devolve a mesma transação |
 | Qualquer processo congela com contas travadas | Nada. Após 2 s o PostgreSQL encerra a sessão | Os demais esperam até 2 s e concluem |
 | `core-admin`, no meio de uma aprovação | Nada, nem a aprovação | O pedido continua pendente; aprovar de novo |
-| `core-worker`, depois de criar a cobrança e antes de guardá-la | O pedido segue `requested` | Cria de novo; o provedor devolve a mesma cobrança |
+| `core-worker`, depois de criar a cobrança e antes de guardá-la | O pedido segue `requested` | Cria de novo; o provedor devolve a mesma cobrança, com o [mesmo endereço](contratos-eventos.md#endereço-de-pagamento) |
 | `core-worker`, no meio de um webhook | O webhook, com a tentativa já contada | Processa de novo; após 8 quedas vai para mensagens mortas, e os demais seguem |
 | `core-worker`, entre publicar e anotar que publicou | O evento sai de novo | O broker descarta a cópia em até 2 minutos; depois disso, o consumidor a reconhece pelo id |
 | `core-worker` parado | Transferências e estornos seguem. Depósitos, avisos, auditoria e risco atrasam | Tudo sai quando ele voltar |
