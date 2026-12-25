@@ -407,6 +407,26 @@ func TestClientGone(t *testing.T) {
 	}
 }
 
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	read time.Time
+}
+
+func (w *deadlineRecorder) SetReadDeadline(t time.Time) error { w.read = t; return nil }
+
+// Com pouca folga, em uma máquina carregada os dois prazos vencem juntos: o pedido parece abandonado por quem chamou, e
+// o aviso de lentidão some.
+func TestReadDeadlineLeavesRoomForTheAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/v1/sessions", strings.NewReader("{}"))
+		open(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }).ServeHTTP(w, r)
+		if room := time.Until(w.read) - 10*time.Second; room != time.Second {
+			t.Errorf("the body has %v more than the answer, want 1s", room)
+		}
+	})
+}
+
 // Só um servidor de verdade espera o resto do corpo antes de mandar a resposta.
 func TestSlowClients(t *testing.T) {
 	log := captureLog(t)
@@ -463,7 +483,7 @@ func TestSlowClients(t *testing.T) {
 				}
 				ask()
 				if tc.again {
-					time.Sleep(10500 * time.Millisecond)
+					time.Sleep(11500 * time.Millisecond)
 					ask()
 				}
 			})
@@ -481,7 +501,7 @@ func TestSlowClients(t *testing.T) {
 		for _, request := range []string{"GET /big.js" + head + "0\r\n\r\n", "POST /v1/sessions" + whole} {
 			_, _ = io.WriteString(conn, request)
 			if strings.HasPrefix(request, "GET") {
-				time.Sleep(10500 * time.Millisecond)
+				time.Sleep(11500 * time.Millisecond)
 			}
 			res, err := http.ReadResponse(answers, nil)
 			if err != nil {

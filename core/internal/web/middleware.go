@@ -47,10 +47,10 @@ func Handler(audience string, api http.Handler, static fs.FS, pool *pgxpool.Pool
 		w.Header().Set("Content-Security-Policy", contentPolicy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if r.ContentLength != 0 {
-			// O servidor só manda a resposta depois de ler o corpo, e por isso a leitura também tem prazo. Vence logo
-			// depois do outro, para o motivo ser sempre o mesmo, e o servidor o desfaz no fim do corpo. Sem corpo,
-			// ficaria valendo e cancelaria o pedido.
-			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestTimeout + 100*time.Millisecond))
+			// O servidor só manda a resposta depois de ler o corpo, e por isso a leitura também tem prazo. Vence um segundo
+			// depois do outro: junto, em uma máquina carregada, o pedido pareceria abandonado e o aviso de lentidão
+			// sumiria. O servidor o desfaz no fim do corpo. Sem corpo, ficaria valendo e cancelaria o pedido.
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestTimeout + time.Second))
 		}
 		if !canonical(r.URL.EscapedPath()) {
 			NotFound(w, r)
