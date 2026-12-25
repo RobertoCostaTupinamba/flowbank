@@ -1,6 +1,6 @@
 # Arquitetura do FlowBank
 
-**Situação: aprovada pelo dono em 24/12/2026, com todos os padrões.** A [etapa 0](etapas.md) está pronta, e a etapa 1, conta e dinheiro, está em construção.
+**Situação: aprovada pelo dono em 24/12/2026, com todos os padrões.** As [etapas 0 e 1](etapas.md), a fundação e conta e dinheiro, estão prontas.
 
 O FlowBank simula transferências de dinheiro entre pessoas, com administradores, provedor de pagamentos, auditoria e detecção de suspeitas. Serve também para praticar sistemas distribuídos e para ser atacado, depois de pronto, por um avaliador independente.
 

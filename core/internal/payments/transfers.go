@@ -22,7 +22,6 @@ import (
 
 const (
 	maxAmount      = 100_000_000
-	withoutCode    = 100_000 // o total do dia, para outras pessoas, que não pede código do aplicativo
 	limitExceeded  = "FB001" // o banco recusou pelo limite: ele baixou depois da decisão
 	maxDescription = 140
 )
@@ -189,7 +188,7 @@ func transfer(ctx context.Context, tx pgx.Tx, s session.Session, p ledger.Transf
 		p.RejectionCode = string(appapi.RejectionCodeInsufficientFunds)
 	case toOther && total > limit:
 		p.RejectionCode = string(appapi.RejectionCodeDailyLimitExceeded)
-	case toOther && total > withoutCode:
+	case toOther && total > session.StepUpAboveCents:
 		if err := requireCode(ctx, tx, s); err != nil {
 			return uuid.Nil, err
 		}

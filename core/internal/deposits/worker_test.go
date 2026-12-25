@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -208,8 +209,21 @@ func TestChargeTheProviderDoesNotKnow(t *testing.T) {
 	id := w.request(t, w.person(t), 1500)
 	w.exec(t, "UPDATE deposits SET status = 'awaiting_payment', provider_charge_id = 'ch_lost' WHERE id = $1", id)
 
-	// Um 404 de quem não é o provedor, como o de um endereço errado, não prova nada e não pode condenar o depósito.
+	// O 404 de um caminho errado do provedor é igual ao de uma cobrança desconhecida: com o endereço sem /v1, todo
+	// depósito iria para análise. Por isso o core-worker não sobe.
 	t.Run("another 404", func(t *testing.T) {
+		strange(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"title":"Não encontrado.","status":404,"code":"not_found"}`))
+		})
+		t.Setenv("PROVIDER_URL", strings.TrimSuffix(os.Getenv("PROVIDER_URL"), "/v1"))
+		if _, err := deposits.Loops(w.worker, nil); err == nil {
+			t.Error("the worker starts without /v1 in the address and would send every deposit to review")
+		}
+	})
+	// Um 404 de quem não é o provedor não prova nada e não pode condenar o depósito.
+	t.Run("404 of someone else", func(t *testing.T) {
 		var asked atomic.Int32
 		strange(t, func(w http.ResponseWriter, _ *http.Request) {
 			asked.Add(1)
@@ -508,7 +522,9 @@ func TestLostCommitAnswer(t *testing.T) {
 func TestBadSettings(t *testing.T) {
 	coretest.FakeProvider(t)
 	for _, setting := range []string{"RETRY_BASE=0", "PROVIDER_POLL_FAST=x", "PROVIDER_POLL_SLOW=-1s", "PROVIDER_PAGE_URL=ftp://x", "WEBHOOK_DESTINATION=a.b",
-		"PROVIDER_URL=http://provider:8443/v1", "PROVIDER_URL=x", "PROVIDER_URL=https://user:hunter2@provider/v1"} {
+		"PROVIDER_URL=http://provider:8443/v1", "PROVIDER_URL=x", "PROVIDER_URL=https://user:hunter2@provider/v1",
+		"PROVIDER_URL=https://provider:8443", "PROVIDER_URL=https://provider:8443/", "PROVIDER_URL=https://provider:8443/v1/", "PROVIDER_URL=https://provider:8443/v2",
+		"PROVIDER_URL=https://provider:8443/v1?x", "PROVIDER_URL=https://provider:8443/v1#"} {
 		t.Run(setting, func(t *testing.T) {
 			name, value, _ := strings.Cut(setting, "=")
 			t.Setenv(name, value)

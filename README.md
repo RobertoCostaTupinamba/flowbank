@@ -32,6 +32,8 @@ A página do provedor não tem uma lista: chega-se a cada cobrança pelo botão 
 
 **Segundo fator:** em **Segurança**, **Ligar o segundo fator**. Confirme a senha, leia o QR code com um aplicativo autenticador, digite o código e guarde os dez códigos de recuperação. Daí em diante, a entrada pede também um código. Sem o segundo fator, cada pessoa envia até R$ 1.000,00 por dia a outras. Acima disso, só com ele ligado **há 24 horas**, e a tela pede um código de novo quando o último tem mais de 5 minutos.
 
+**Limites por dia, para cada pessoa:** R$ 5.000,00 em envios a outras pessoas e R$ 10.000,00 em depósitos pedidos, mesmo os que não forem pagos.
+
 ## Endereços
 
 Só respondem nesta máquina.

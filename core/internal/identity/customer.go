@@ -17,9 +17,6 @@ import (
 	"flowbank/pkg/platform/db"
 )
 
-// O total do dia a partir do qual uma transferência pede código, e o teto de quem não tem segundo fator há 24 horas.
-const stepUpAboveCents = 100_000
-
 func (a accounts) register(ctx context.Context, in appapi.RegisterInput) (me appapi.Me, err error) {
 	if _, err := attempts.Count(ctx, a.pool, a.audience, attempts.Registration, web.ClientIP(ctx)); err != nil {
 		return me, err
@@ -81,7 +78,7 @@ func (a accounts) logoutOthers(ctx context.Context) error {
 }
 
 func loadMe(ctx context.Context, q attempts.Querier, id uuid.UUID) (appapi.Me, error) {
-	me := appapi.Me{Id: id, StepUpAboveCents: stepUpAboveCents}
+	me := appapi.Me{Id: id, StepUpAboveCents: session.StepUpAboveCents}
 	var confirmed *time.Time
 	err := q.QueryRow(ctx, `
 		SELECT u.email, u.display_name, u.daily_limit_cents, f.confirmed_at,
