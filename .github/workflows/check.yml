@@ -17,6 +17,17 @@ concurrency:
 
 # Os jobs go, leaks e web, juntos, são o `make check`. Alvo novo lá precisa entrar aqui.
 jobs:
+  # O único check a exigir na proteção da main: job de matriz pulado não se apresenta com o nome de cada entrada,
+  # e job pulado porque o changes falhou conta como aprovado.
+  ok:
+    needs: [changes, go, leaks, web]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
