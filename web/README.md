@@ -7,7 +7,8 @@ npm ci
 npm run dev:app      # ou dev:admin; o MSW responde no lugar do backend
 VITE_MOCKS=off npm run dev:app   # repassa /v1 para 127.0.0.1:18080 (admin: 18081)
 npm run generate     # tipos a partir de ../api/*.openapi.yaml
-npm run check        # tipos, lint, testes, build (com conferência de CSP) e npm audit
+npm run format       # aplica o Prettier
+npm run check        # tipos, lint, formatação, testes, build (com conferência de CSP) e npm audit
 ```
 
 ## Para as frentes

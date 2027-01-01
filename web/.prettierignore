@@ -1,0 +1,8 @@
+# Gerados
+package-lock.json
+dist/
+schema.d.ts
+mockServiceWorker.js
+
+# O alinhamento de tabelas só aumentaria o diff dos textos
+*.md

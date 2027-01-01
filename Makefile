@@ -41,7 +41,7 @@ contracts:
 	go generate ./api || exit 1; \
 	test "$$before" = "$$(cat $$files | shasum -a 256)" || { echo "código gerado estava desatualizado; confira e grave o que make generate produziu" >&2; exit 1; }
 
-web: ## tipos, lint, testes, compilação e vulnerabilidades das duas aplicações
+web: ## tipos, lint, formatação, testes, compilação e vulnerabilidades das duas aplicações
 	cd web && npm ci --no-audit && npm run check
 
 # fmt altera arquivos; aqui quem confere a formatação é o lint.

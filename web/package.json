@@ -16,10 +16,12 @@
     "dev:admin": "npm run dev -w admin",
     "typecheck": "tsc",
     "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "vitest run",
     "build": "npm run build -w app -w admin && node scripts/check-csp.js app/dist admin/dist",
     "audit": "npm audit --audit-level=high",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run build && npm run audit"
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run audit"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
@@ -37,6 +39,7 @@
     "jsdom": "31.3.0",
     "msw": "3.0.13",
     "openapi-typescript": "7.13.0",
+    "prettier": "3.10.3",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0",
