@@ -39,8 +39,7 @@ function DepositForm({ userId, wallets, restart }: { userId: string; wallets: Wa
   const [error, setError] = useState<string>()
   const { operation, error: notSaved, start } = useStart(userId)
 
-  if (operation)
-    return <Operation own userId={userId} pending={operation} start="send" closeLabel="Novo depósito" onClose={restart} />
+  if (operation) return <Operation own userId={userId} pending={operation} start="send" closeLabel="Novo depósito" onClose={restart} />
   if (active.length === 0)
     return (
       <>

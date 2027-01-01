@@ -46,7 +46,9 @@ it.each([
 })
 
 it('422 liga cada mensagem ao seu campo', async () => {
-  server.use(problem('post', '/users', 422, 'validation_failed', { fields: { password: 'Senha muito comum.', display_name: 'Nome vazio.' } }))
+  server.use(
+    problem('post', '/users', 422, 'validation_failed', { fields: { password: 'Senha muito comum.', display_name: 'Nome vazio.' } }),
+  )
   await register()
   await waitFor(() => expect(screen.getByLabelText('Senha').getAttribute('aria-invalid')).toBe('true'))
   expect(screen.getByLabelText('Seu nome').getAttribute('aria-invalid')).toBe('true')

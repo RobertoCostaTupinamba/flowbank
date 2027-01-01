@@ -87,7 +87,10 @@ export function DashboardScreen() {
                 Em 30 dias entraram {formatCents(dashboard.data.in_cents)} e saíram {formatCents(dashboard.data.out_cents)}.
               </p>
             )}
-            <Link to="/transacoes" className={`mt-2 inline-flex min-h-11 items-center rounded-sm font-semibold text-brand underline ${focusRing}`}>
+            <Link
+              to="/transacoes"
+              className={`mt-2 inline-flex min-h-11 items-center rounded-sm font-semibold text-brand underline ${focusRing}`}
+            >
               Ver histórico
             </Link>
           </section>

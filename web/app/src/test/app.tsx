@@ -28,8 +28,7 @@ export const click = (name: string | RegExp, role: 'button' | 'radio' | 'link' =
   act(async () => {
     fireEvent.click(screen.getByRole(role, { name }))
   })
-export const type = (label: string | RegExp, value: string) =>
-  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+export const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 // Com vi.useFakeTimers: faz o tempo andar e a tela se atualizar.
 // O SessionGate monta a tela depois do GET /me: os primeiros instantes vão em voltas separadas.
 export async function wait(ms: number) {
@@ -40,7 +39,10 @@ export async function wait(ms: number) {
 
 // O que outra aba (ou uma visita anterior) deixou guardado, com um envio que esta página não fez.
 export const walletB = '019b5170-0a00-7000-8000-0000000000b2'
-export function storeFromOtherTab(userId: string, over: Partial<Omit<Pending, 'route' | 'body'>> & { body?: object; route?: string } = {}): Pending {
+export function storeFromOtherTab(
+  userId: string,
+  over: Partial<Omit<Pending, 'route' | 'body'>> & { body?: object; route?: string } = {},
+): Pending {
   const pending = {
     key: '019b5170-0a00-7000-8000-0000000000aa',
     route: '/transfers',

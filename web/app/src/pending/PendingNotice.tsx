@@ -23,10 +23,7 @@ function PendingList({ userId }: { userId: string }) {
   if (shown.length === 0) return null
   // Largura do conteúdo que vem logo abaixo: várias telas usam a coluna estreita, max-w-md.
   return (
-    <section
-      aria-label="Operações pendentes"
-      className="mx-auto mb-6 flex flex-col gap-3 [&:has(+.max-w-md)]:max-w-md"
-    >
+    <section aria-label="Operações pendentes" className="mx-auto mb-6 flex flex-col gap-3 [&:has(+.max-w-md)]:max-w-md">
       {shown.map((pending) => (
         <div key={pending.key} className="rounded-2xl border-2 border-brand p-4">
           <Operation

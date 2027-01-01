@@ -23,8 +23,7 @@ const RULES = {
 }
 const MOCKS = /exemplo\.test|mockServiceWorker/
 
-export const violations = (text, type = '.html') =>
-  (RULES[type] ?? []).filter(([pattern]) => pattern.test(text)).map(([, name]) => name)
+export const violations = (text, type = '.html') => (RULES[type] ?? []).filter(([pattern]) => pattern.test(text)).map(([, name]) => name)
 
 export function checkDist(dir) {
   return readdirSync(dir, { recursive: true }).flatMap((file) => {

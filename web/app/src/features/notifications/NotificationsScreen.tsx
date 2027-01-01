@@ -29,8 +29,7 @@ function message({ kind, amount_cents, counterparty_label }: Notification) {
 export function NotificationsScreen() {
   const client = useQueryClient()
   const read = useMutation({
-    mutationFn: (notification_id: string) =>
-      api.POST('/notifications/{notification_id}/read', { params: { path: { notification_id } } }),
+    mutationFn: (notification_id: string) => api.POST('/notifications/{notification_id}/read', { params: { path: { notification_id } } }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['notifications'] }),
   })
   return (

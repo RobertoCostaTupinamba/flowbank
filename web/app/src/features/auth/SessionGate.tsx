@@ -31,54 +31,57 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const me = useQuery({ ...meQuery, enabled: person !== undefined && !end })
 
   // `anew`: a resposta que está a caminho pode ser de antes de a pessoa sair daqui, então vale a próxima.
-  const verify = useCallback(async (anew = false) => {
-    // Vários motivos juntos fazem uma conferência só.
-    if ((checking.current && !anew) || ended.current) return
-    checking.current = true
-    const mine = ++turn.current
-    const owner = personRef.current ?? rememberedUser()
-    focused.current ??= document.activeElement
-    if (personRef.current) scrolled.current ??= document.documentElement.scrollTop
-    try {
-      // O que estiver em voo pode ter saído antes de o token mudar: não serve de resposta.
-      await queryClient.cancelQueries({ queryKey: meQuery.queryKey })
-      // Antes de qualquer resposta da rede: nada novo aparece até saber de quem é.
-      setCheck('checking')
-      const data = await currentUser()
-      if (ended.current || mine !== turn.current) return
-      const previous = personRef.current ?? queryClient.getQueryData(meQuery.queryKey)?.id
-      if (previous && previous !== data.id) {
-        if (personRef.current) return setEnd('switch')
-        queryClient.clear()
+  const verify = useCallback(
+    async (anew = false) => {
+      // Vários motivos juntos fazem uma conferência só.
+      if ((checking.current && !anew) || ended.current) return
+      checking.current = true
+      const mine = ++turn.current
+      const owner = personRef.current ?? rememberedUser()
+      focused.current ??= document.activeElement
+      if (personRef.current) scrolled.current ??= document.documentElement.scrollTop
+      try {
+        // O que estiver em voo pode ter saído antes de o token mudar: não serve de resposta.
+        await queryClient.cancelQueries({ queryKey: meQuery.queryKey })
+        // Antes de qualquer resposta da rede: nada novo aparece até saber de quem é.
+        setCheck('checking')
+        const data = await currentUser()
+        if (ended.current || mine !== turn.current) return
+        const previous = personRef.current ?? queryClient.getQueryData(meQuery.queryKey)?.id
+        if (previous && previous !== data.id) {
+          if (personRef.current) return setEnd('switch')
+          queryClient.clear()
+        }
+        personRef.current = data.id
+        queryClient.setQueryData(meQuery.queryKey, data)
+        rememberUser(data.id)
+        noteExpired(false)
+        setPerson(data.id)
+        setCheck('ok')
+        checking.current = false
+        // Só consultas se refazem; uma escrita recusada nunca é repetida sozinha. Um 401 da própria
+        // releitura não reabre a conferência, senão viraria um laço.
+        redoing.current = true
+        await queryClient.refetchQueries({ type: 'active', predicate: (query) => codeOf(query.state.error) === 'unauthenticated' })
+        redoing.current = false
+      } catch (error) {
+        if (ended.current || mine !== turn.current) return
+        checking.current = false
+        if (codeOf(error) !== 'unauthenticated') return setCheck({ error })
+        // Quem nunca entrou, ou saiu por vontade própria, não tem sessão que explicar.
+        const expired = !leaving.current && (owner !== null || hasExpired())
+        setEnd((decided) => decided ?? (expired ? 'expired' : 'out'))
+        // A tela pode ter ido para o login sozinha: a limpeza não pode depender do portão estar montado.
+        // Se outra pessoa já entrou, o marcador e os dados são dela.
+        if (!mounted.current && [owner, null].includes(rememberedUser())) {
+          queryClient.clear()
+          noteExpired(expired)
+          rememberUser(null)
+        }
       }
-      personRef.current = data.id
-      queryClient.setQueryData(meQuery.queryKey, data)
-      rememberUser(data.id)
-      noteExpired(false)
-      setPerson(data.id)
-      setCheck('ok')
-      checking.current = false
-      // Só consultas se refazem; uma escrita recusada nunca é repetida sozinha. Um 401 da própria
-      // releitura não reabre a conferência, senão viraria um laço.
-      redoing.current = true
-      await queryClient.refetchQueries({ type: 'active', predicate: (query) => codeOf(query.state.error) === 'unauthenticated' })
-      redoing.current = false
-    } catch (error) {
-      if (ended.current || mine !== turn.current) return
-      checking.current = false
-      if (codeOf(error) !== 'unauthenticated') return setCheck({ error })
-      // Quem nunca entrou, ou saiu por vontade própria, não tem sessão que explicar.
-      const expired = !leaving.current && (owner !== null || hasExpired())
-      setEnd((decided) => decided ?? (expired ? 'expired' : 'out'))
-      // A tela pode ter ido para o login sozinha: a limpeza não pode depender do portão estar montado.
-      // Se outra pessoa já entrou, o marcador e os dados são dela.
-      if (!mounted.current && [owner, null].includes(rememberedUser())) {
-        queryClient.clear()
-        noteExpired(expired)
-        rememberUser(null)
-      }
-    }
-  }, [queryClient])
+    },
+    [queryClient],
+  )
 
   useEffect(() => {
     mounted.current = true

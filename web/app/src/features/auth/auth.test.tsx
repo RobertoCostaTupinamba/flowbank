@@ -100,7 +100,10 @@ describe('código de acesso', () => {
   })
 
   it('401 invalid_code sem conseguir consultar a sessão mostra a mensagem do código', async () => {
-    server.use(problem('post', '/sessions/current/second-factor', 401, 'invalid_code'), problem('get', '/me', 503, 'temporarily_unavailable'))
+    server.use(
+      problem('post', '/sessions/current/second-factor', 401, 'invalid_code'),
+      problem('get', '/me', 503, 'temporarily_unavailable'),
+    )
     const app = await toCode()
     await send(app, '123456')
     expect((await screen.findByRole('alert')).textContent).toContain('Mensagem de invalid_code.')

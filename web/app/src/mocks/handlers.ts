@@ -11,4 +11,16 @@ import { handlers as notifications } from '../features/notifications/mocks'
 import { handlers as reversals } from '../features/reversals/mocks'
 import { handlers as limits } from '../features/limits/mocks'
 
-export const handlers = [...auth, ...security, ...wallets, ...dashboard, ...deposits, ...transfers, ...transactions, ...statement, ...notifications, ...reversals, ...limits]
+export const handlers = [
+  ...auth,
+  ...security,
+  ...wallets,
+  ...dashboard,
+  ...deposits,
+  ...transfers,
+  ...transactions,
+  ...statement,
+  ...notifications,
+  ...reversals,
+  ...limits,
+]

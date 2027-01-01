@@ -38,9 +38,7 @@ export function TransferScreen() {
 function TransferForm({ userId, wallets, restart }: { userId: string; wallets: Wallet[]; restart: () => void }) {
   const active = wallets.filter((w) => !w.frozen)
   const askSource = wallets.length > 1
-  const [step, setStep] = useState<'source' | 'destination' | 'amount' | 'description' | 'review'>(
-    askSource ? 'source' : 'destination',
-  )
+  const [step, setStep] = useState<'source' | 'destination' | 'amount' | 'description' | 'review'>(askSource ? 'source' : 'destination')
   const [sourceId, setSourceId] = useState(active.length === 1 ? active[0]!.id : '')
   const [ownId, setOwnId] = useState('')
   const [code, setCode] = useState('')
@@ -51,8 +49,7 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
   const { operation, error: notSaved, start } = useStart(userId)
   // Só por envio do formulário: cada consulta gasta uma tentativa da pessoa no servidor.
   const lookup = useMutation({
-    mutationFn: async (wallet_id: string) =>
-      (await api.GET('/recipients/{wallet_id}', { params: { path: { wallet_id } } })).data!,
+    mutationFn: async (wallet_id: string) => (await api.GET('/recipients/{wallet_id}', { params: { path: { wallet_id } } })).data!,
   })
   // Voltar ou mudar a escolha descarta a consulta em curso: a resposta dela é de outra pergunta.
   const question = useRef(0)
@@ -61,8 +58,7 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
     lookup.reset()
   }
 
-  if (operation)
-    return <Operation own userId={userId} pending={operation} start="send" closeLabel="Nova transferência" onClose={restart} />
+  if (operation) return <Operation own userId={userId} pending={operation} start="send" closeLabel="Nova transferência" onClose={restart} />
   if (wallets.length === 0)
     return (
       <>
@@ -133,10 +129,7 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
 
   if (step === 'source')
     return (
-      <Question
-        title="De qual carteira?"
-        onSubmit={() => (sourceId ? go('destination') : setError('Escolha a carteira.'))}
-      >
+      <Question title="De qual carteira?" onSubmit={() => (sourceId ? go('destination') : setError('Escolha a carteira.'))}>
         <Choices
           key="source"
           legend="Carteira de origem"
@@ -240,9 +233,7 @@ function TransferForm({ userId, wallets, restart }: { userId: string; wallets: W
         <p className="text-muted">De {source!.name}</p>
         {body.description && <p className="break-words">{body.description}</p>}
       </Card>
-      {duplicated && (
-        <p className="font-medium">Já há um envio igual sem resposta. Confirmar cria outra transferência.</p>
-      )}
+      {duplicated && <p className="font-medium">Já há um envio igual sem resposta. Confirmar cria outra transferência.</p>}
       {notSaved && (
         <p role="alert" className="text-red-700">
           {notSaved}

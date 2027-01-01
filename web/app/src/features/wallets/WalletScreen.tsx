@@ -56,13 +56,20 @@ export function WalletScreen() {
             <Button variant="secondary" onClick={() => void copy()}>
               Copiar código
             </Button>
-            {copied?.id === id && <p role="status">{copied.ok ? 'Código copiado.' : 'Não foi possível copiar: selecione o código acima e copie pelo teclado.'}</p>}
+            {copied?.id === id && (
+              <p role="status">
+                {copied.ok ? 'Código copiado.' : 'Não foi possível copiar: selecione o código acima e copie pelo teclado.'}
+              </p>
+            )}
           </Card>
         </>
       ) : (
         !wallet.error && <Skeleton />
       )}
-      <Link to="/carteiras" className={`inline-flex min-h-11 items-center self-start rounded-sm font-semibold text-brand underline ${focusRing}`}>
+      <Link
+        to="/carteiras"
+        className={`inline-flex min-h-11 items-center self-start rounded-sm font-semibold text-brand underline ${focusRing}`}
+      >
         Ver minhas carteiras
       </Link>
     </div>

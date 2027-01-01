@@ -139,7 +139,9 @@ describe('resposta atrasada', () => {
     const native = globalThis.fetch
     let lookups = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
-      (input as Request).url.includes('idempotency_key') && ++lookups === 1 ? after(500, empty)() as Promise<Response> : native(input, init),
+      (input as Request).url.includes('idempotency_key') && ++lookups === 1
+        ? (after(500, empty)() as Promise<Response>)
+        : native(input, init),
     )
     storeFromOtherTab(me.id)
     open('/carteiras')
@@ -219,7 +221,12 @@ describe('troca de sessão', () => {
 
   it('trocar de pessoa enquanto o código é conferido: o pedido não sai', async () => {
     const seen = serve({ posts: [problem(403, 'step_up_required'), created] })
-    server.use(http.post('*/v1/sessions/current/step-up', after(500, () => HttpResponse.json({ stage: 'full' }))))
+    server.use(
+      http.post(
+        '*/v1/sessions/current/step-up',
+        after(500, () => HttpResponse.json({ stage: 'full' })),
+      ),
+    )
     await transfer()
     fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), { target: { value: '123456' } })
     await click('Confirmar')
@@ -231,7 +238,12 @@ describe('troca de sessão', () => {
 
   it('código respondido depois de sair e entrar de novo: o pedido não sai sozinho', async () => {
     const seen = serve({ posts: [problem(403, 'step_up_required'), created], gets: [empty] })
-    server.use(http.post('*/v1/sessions/current/step-up', after(5_000, () => HttpResponse.json({ stage: 'full' }))))
+    server.use(
+      http.post(
+        '*/v1/sessions/current/step-up',
+        after(5_000, () => HttpResponse.json({ stage: 'full' })),
+      ),
+    )
     const { router } = await transfer()
     fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), { target: { value: '123456' } })
     await click('Confirmar')

@@ -50,19 +50,22 @@ function visible() {
 }
 
 describe('sem interação', () => {
-  it.each(['/', '/seguranca', '/depositos/019b5170-0a00-7000-8000-000000000001'])('40 minutos em %s terminam em "Entrar", sem renovar a sessão', async (path) => {
-    open(path)
-    await pass(5 * MINUTE)
-    expect(since(4 * MINUTE).length).toBeGreaterThan(5)
-    await pass(35 * MINUTE)
-    expect(title()).toBe('Entrar')
-    expect(screen.getByRole('alert').textContent).toMatch(/Sua sessão terminou/)
-    // Só a conferência do fim, que pergunta duas vezes, e já com a sessão vencida.
-    expect(since(5 * MINUTE + 100).map(({ path, status }) => [path, status])).toEqual([
-      ['/me', 401],
-      ['/me', 401],
-    ])
-  })
+  it.each(['/', '/seguranca', '/depositos/019b5170-0a00-7000-8000-000000000001'])(
+    '40 minutos em %s terminam em "Entrar", sem renovar a sessão',
+    async (path) => {
+      open(path)
+      await pass(5 * MINUTE)
+      expect(since(4 * MINUTE).length).toBeGreaterThan(5)
+      await pass(35 * MINUTE)
+      expect(title()).toBe('Entrar')
+      expect(screen.getByRole('alert').textContent).toMatch(/Sua sessão terminou/)
+      // Só a conferência do fim, que pergunta duas vezes, e já com a sessão vencida.
+      expect(since(5 * MINUTE + 100).map(({ path, status }) => [path, status])).toEqual([
+        ['/me', 401],
+        ['/me', 401],
+      ])
+    },
+  )
 
   it('a volta da rede não consulta, nem solta a consulta que esperava por ela', async () => {
     open('/')
@@ -140,7 +143,12 @@ describe('com interação', () => {
       expect(visible()).toContain('1.234,56')
       await wait(100)
       const now = requests.length
-      expect(requests.slice(before).map(({ path }) => path).sort()).toEqual(['/dashboard', '/me', '/notifications', '/transactions', '/wallets'])
+      expect(
+        requests
+          .slice(before)
+          .map(({ path }) => path)
+          .sort(),
+      ).toEqual(['/dashboard', '/me', '/notifications', '/transactions', '/wallets'])
       await wait(15 * SECOND)
       expect(requests.length).toBeGreaterThanOrEqual(now + 5)
     }

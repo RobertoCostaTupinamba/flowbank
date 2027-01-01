@@ -76,9 +76,7 @@ export function SecurityScreen() {
         ) : (
           me && (
             <>
-              <p>
-                Desligado. Sem ele, você transfere até {formatCents(me.step_up_above_cents)} por dia.
-              </p>
+              <p>Desligado. Sem ele, você transfere até {formatCents(me.step_up_above_cents)} por dia.</p>
               <Link to="/seguranca/segundo-fator" className={linkClass}>
                 Ligar o segundo fator
               </Link>

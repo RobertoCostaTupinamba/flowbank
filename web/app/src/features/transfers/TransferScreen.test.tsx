@@ -21,8 +21,10 @@ afterEach(() => {
 const recipient = '019b5170-0a00-7000-8000-000000000002'
 type Post = { key: string | null; body: unknown }
 
-const problem = (status: number, code: string, title: string, extra: object = {}) => () =>
-  HttpResponse.json({ status, code, title, ...extra }, { status })
+const problem =
+  (status: number, code: string, title: string, extra: object = {}) =>
+  () =>
+    HttpResponse.json({ status, code, title, ...extra }, { status })
 function serve(...replies: (() => Response)[]) {
   const posts: Post[] = []
   server.use(
@@ -139,10 +141,14 @@ describe('transferir', () => {
 
   // I4: a resposta de uma consulta que a pessoa já deixou para trás.
   it.each([
-    ['voltar e trocar a origem', async () => {
-      await click('Voltar')
-      await click(/Reserva/, 'radio')
-    }, 'De qual carteira?'],
+    [
+      'voltar e trocar a origem',
+      async () => {
+        await click('Voltar')
+        await click(/Reserva/, 'radio')
+      },
+      'De qual carteira?',
+    ],
     ['editar o código', async () => type('Código da carteira de destino', recipient.replace(/2$/, '9')), 'Para quem você quer transferir?'],
     ['escolher uma carteira própria', async () => click(/Reserva/, 'radio'), 'Para quem você quer transferir?'],
   ])('resposta do destinatário depois de %s é descartada', async (_name, change, title) => {
@@ -152,7 +158,10 @@ describe('transferir', () => {
       http.get('*/v1/wallets', () => HttpResponse.json({ items: [wallet, savings] })),
       http.get('*/v1/recipients/:id', async () => {
         await delay(500)
-        return HttpResponse.json({ wallet_id: recipient, display_name: 'Bruno Fictício', status, code: 'not_found', title: 'x' }, { status })
+        return HttpResponse.json(
+          { wallet_id: recipient, display_name: 'Bruno Fictício', status, code: 'not_found', title: 'x' },
+          { status },
+        )
       }),
     )
     for (status of [200, 404]) {
@@ -190,7 +199,10 @@ describe('transferir', () => {
       http.get('*/v1/recipients/:id', () =>
         ++calls === 1
           ? problem(404, 'not_found', 'Não encontrado.')()
-          : HttpResponse.json({ status: 429, code: 'rate_limited', title: 'Muitas tentativas.' }, { status: 429, headers: { 'Retry-After': '30' } }),
+          : HttpResponse.json(
+              { status: 429, code: 'rate_limited', title: 'Muitas tentativas.' },
+              { status: 429, headers: { 'Retry-After': '30' } },
+            ),
       ),
     )
     open('/transferir')
@@ -219,7 +231,12 @@ describe('transferir', () => {
   })
 
   it('sem resposta: avisa, e nenhum caminho gera outra chave', async () => {
-    const posts = serve(() => HttpResponse.error(), () => HttpResponse.error(), () => HttpResponse.error(), () => HttpResponse.error())
+    const posts = serve(
+      () => HttpResponse.error(),
+      () => HttpResponse.error(),
+      () => HttpResponse.error(),
+      () => HttpResponse.error(),
+    )
     await toReview()
     await confirm()
     await wait(8_000)
@@ -318,7 +335,11 @@ describe('transferir', () => {
 
   it.each([
     ['sem segundo fator, conta o teto dele', {}, ['ainda restam R$ 985,00', 'Sem o segundo fator, o teto é R$ 1.000,00 por dia.']],
-    ['com ele, conta o limite diário', { second_factor_enabled: true, second_factor_trusted_at: '2026-01-01T00:00:00Z' }, ['ainda restam R$ 4.985,00']],
+    [
+      'com ele, conta o limite diário',
+      { second_factor_enabled: true, second_factor_trusted_at: '2026-01-01T00:00:00Z' },
+      ['ainda restam R$ 4.985,00'],
+    ],
   ])('daily_limit_exceeded diz quando o limite se renova e quanto resta: %s', async (_name, over, texts) => {
     serve(problem(422, 'daily_limit_exceeded', 'Esta transferência passa do seu limite diário.'))
     server.use(http.get('*/v1/me', () => HttpResponse.json({ ...me, ...over })))

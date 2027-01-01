@@ -125,9 +125,7 @@ describe('outra pessoa, com o evento perdido', () => {
     const atReload = stubReload()
     const { client } = await home()
     const who = held('get', '/me', () => HttpResponse.json(bia))
-    server.use(
-      http.get('*/v1/dashboard', () => HttpResponse.json({ total_balance_cents: 999999, in_cents: 0, out_cents: 0, days: [] })),
-    )
+    server.use(http.get('*/v1/dashboard', () => HttpResponse.json({ total_balance_cents: 999999, in_cents: 0, out_cents: 0, days: [] })))
     if (how === 'volta do foco') {
       act(() => focusManager.setFocused(false))
       act(() => focusManager.setFocused(true))
@@ -315,7 +313,9 @@ describe('401 de uma conferência que cruzou com uma escrita', () => {
   }
 
   it('confirmação do segundo fator em voo: os dez códigos aparecem', async () => {
-    const { token } = await confirming(() => HttpResponse.json({ recovery_codes: Array.from({ length: 10 }, (_, i) => `FICT-CIO0-000${i}`) }))
+    const { token } = await confirming(() =>
+      HttpResponse.json({ recovery_codes: Array.from({ length: 10 }, (_, i) => `FICT-CIO0-000${i}`) }),
+    )
     await token.release('write')
     await waitFor(() => expect(visible().match(/FICT-/g)).toHaveLength(10))
     expect(token.writes()).toEqual([1, 0])

@@ -39,9 +39,7 @@ it('mostra saudação, saldo, atalhos e o resumo de 30 dias', async () => {
   expect(text(main)).toContain('Olá, Ana Fictícia')
   await screen.findByText(/Em 30 dias/)
   expect(text(main)).toContain('Em 30 dias entraram R$ 50,00 e saíram R$ 15,00.')
-  expect(screen.getByRole('link', { name: 'Extrato' }).getAttribute('href')).toBe(
-    '/carteiras/019b5170-0a00-7000-8000-000000000001/extrato',
-  )
+  expect(screen.getByRole('link', { name: 'Extrato' }).getAttribute('href')).toBe('/carteiras/019b5170-0a00-7000-8000-000000000001/extrato')
 })
 
 const fromNow = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
@@ -50,7 +48,13 @@ const recentFactor = { second_factor_enabled: true, second_factor_trusted_at: fr
 const oldFactor = { second_factor_enabled: true, second_factor_trusted_at: fromNow(-1) }
 it.each([
   ['sem segundo fator', without, 1_500, 'ainda restam R$ 985,00', /Sem o segundo fator, o teto é R\$ 1\.000,00 por dia\./],
-  ['com ele há menos de 24 horas', recentFactor, 1_500, 'ainda restam R$ 985,00', /Segundo fator recente: o teto é R\$ 1\.000,00 por dia até \d\d\/.+\d\d:\d\d\./],
+  [
+    'com ele há menos de 24 horas',
+    recentFactor,
+    1_500,
+    'ainda restam R$ 985,00',
+    /Segundo fator recente: o teto é R\$ 1\.000,00 por dia até \d\d\/.+\d\d:\d\d\./,
+  ],
   ['com ele há mais de 24 horas', oldFactor, 1_500, 'ainda restam R$ 4.985,00', null],
   ['com o teto já passado', without, 150_000, 'ainda restam R$ 0,00', /Sem o segundo fator/],
   ['com o limite diário menor que o teto', { ...without, daily_limit_cents: 50_000 }, 1_500, 'ainda restam R$ 485,00', null],

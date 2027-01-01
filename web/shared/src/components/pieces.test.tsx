@@ -5,8 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { Amount, Card, EmptyState, ListRow, LoadMore, Question, QuickAction, TextField } from './index'
 
-const inRouter = (element: React.ReactNode) =>
-  render(<RouterProvider router={createMemoryRouter([{ path: '/', element }])} />)
+const inRouter = (element: React.ReactNode) => render(<RouterProvider router={createMemoryRouter([{ path: '/', element }])} />)
 
 describe('TextField', () => {
   it('tem nome, foco visível e o erro ligado ao campo', () => {

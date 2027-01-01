@@ -94,8 +94,15 @@ it('dois avisos de mesmo valor se distinguem, e cada um envia o seu', async () =
     }),
   )
   const to = (n: number) => `019b5170-0a00-7000-8000-0000000000b${n}`
-  storeFromOtherTab(me.id, { sentAt: Date.parse('2026-12-25T13:00:00Z'), body: { source_wallet_id: wallets[0]!.id, destination_wallet_id: to(1), amount_cents: 1500, description: 'Almoço' } })
-  const second = storeFromOtherTab(me.id, { key: key.replace('aa', 'ab'), sentAt: Date.parse('2026-12-25T13:05:00Z'), body: { source_wallet_id: wallets[1]!.id, destination_wallet_id: to(2), amount_cents: 1500 } })
+  storeFromOtherTab(me.id, {
+    sentAt: Date.parse('2026-12-25T13:00:00Z'),
+    body: { source_wallet_id: wallets[0]!.id, destination_wallet_id: to(1), amount_cents: 1500, description: 'Almoço' },
+  })
+  const second = storeFromOtherTab(me.id, {
+    key: key.replace('aa', 'ab'),
+    sentAt: Date.parse('2026-12-25T13:05:00Z'),
+    body: { source_wallet_id: wallets[1]!.id, destination_wallet_id: to(2), amount_cents: 1500 },
+  })
   open('/carteiras')
   await wait(15_100)
   const cards = screen.getAllByText('Não encontramos esta operação').map((title) => title.parentElement!)
@@ -117,9 +124,7 @@ it('dois avisos de mesmo valor se distinguem, e cada um envia o seu', async () =
 it('consulta que falha oferece "Verificar"', async () => {
   let fail = true
   server.use(
-    http.get('*/v1/transactions', () =>
-      fail ? HttpResponse.error() : HttpResponse.json({ items: [transaction], next_cursor: null }),
-    ),
+    http.get('*/v1/transactions', () => (fail ? HttpResponse.error() : HttpResponse.json({ items: [transaction], next_cursor: null }))),
   )
   storeFromOtherTab(me.id)
   open('/carteiras')

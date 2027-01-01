@@ -16,8 +16,7 @@ export function DepositScreen() {
   const { data: deposit, error } = useQuery({
     ...live,
     queryKey: ['deposits', depositId],
-    queryFn: async ({ signal }) =>
-      (await api.GET('/deposits/{deposit_id}', { params: { path: { deposit_id: depositId } }, signal })).data!,
+    queryFn: async ({ signal }) => (await api.GET('/deposits/{deposit_id}', { params: { path: { deposit_id: depositId } }, signal })).data!,
     // Creditado e encerrado não mudam mais. Recusado e vencido ainda podem virar creditado.
     refetchInterval: ({ state }) => {
       const current = state.data
@@ -31,8 +30,7 @@ export function DepositScreen() {
     if (credited) void client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'deposits' })
   }, [client, credited])
   // O endereço vem do servidor: só http e https viram link.
-  const payment =
-    deposit?.status === 'awaiting_payment' && /^https?:\/\//.test(deposit.payment_url ?? '') ? deposit.payment_url! : null
+  const payment = deposit?.status === 'awaiting_payment' && /^https?:\/\//.test(deposit.payment_url ?? '') ? deposit.payment_url! : null
 
   return (
     <>
@@ -60,10 +58,7 @@ export function DepositScreen() {
             </a>
           )}
           {deposit.transaction_id && (
-            <Link
-              to={`/transacoes/${deposit.transaction_id}`}
-              className={link}
-            >
+            <Link to={`/transacoes/${deposit.transaction_id}`} className={link}>
               Ver transação
             </Link>
           )}

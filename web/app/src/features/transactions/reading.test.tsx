@@ -55,9 +55,7 @@ it('histórico vazio e erro', async () => {
   await wait(10)
   expect(screen.getByRole('heading', { name: 'Nenhuma movimentação ainda' })).toBeTruthy()
   server.use(
-    http.get('*/v1/transactions', () =>
-      HttpResponse.json({ status: 500, code: 'internal_error', title: 'Falhou.' }, { status: 500 }),
-    ),
+    http.get('*/v1/transactions', () => HttpResponse.json({ status: 500, code: 'internal_error', title: 'Falhou.' }, { status: 500 })),
   )
   await wait(15_000)
   expect(screen.getByRole('alert').textContent).toContain('Falhou.')
@@ -71,8 +69,7 @@ it('transação: de, para, valor e motivo da recusa', async () => {
   )
   open(`/transacoes/${id}`)
   await wait(10)
-  for (const part of ['R$ 15,00', 'Recusada', 'limite diário', 'Principal', 'Bruno Fictício', 'Almoço', id])
-    expect(text()).toContain(part)
+  for (const part of ['R$ 15,00', 'Recusada', 'limite diário', 'Principal', 'Bruno Fictício', 'Almoço', id]) expect(text()).toContain(part)
 })
 
 it('transação de outra pessoa mostra a resposta de "não existe"', async () => {
@@ -160,7 +157,11 @@ it('histórico: o vazio diz quando é por causa dos filtros', async () => {
   await wait(10)
   expect(screen.getByRole('heading', { name: 'Nenhuma movimentação ainda' })).toBeTruthy()
   // Um filtro de cada vez: qualquer um dos três muda o texto.
-  for (const [label, value] of [['Tipo', 'deposit'], ['Situação', 'rejected'], ['Carteira', wallet.id]] as const) {
+  for (const [label, value] of [
+    ['Tipo', 'deposit'],
+    ['Situação', 'rejected'],
+    ['Carteira', wallet.id],
+  ] as const) {
     await choose(label, value)
     expect(screen.getByRole('heading', { name: 'Nenhuma movimentação com estes filtros' })).toBeTruthy()
     await choose(label, '')

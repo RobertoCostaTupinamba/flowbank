@@ -18,7 +18,12 @@ const action = {
   decided_at: null,
 } satisfies S['AdminAction']
 
-const decided = (status: S['AdminAction']['status']) => ({ ...action, status, decided_by: '019b5170-0a00-7000-8000-000000000001', decided_at: '2026-12-20T12:00:00Z' })
+const decided = (status: S['AdminAction']['status']) => ({
+  ...action,
+  status,
+  decided_by: '019b5170-0a00-7000-8000-000000000001',
+  decided_at: '2026-12-20T12:00:00Z',
+})
 
 export const handlers = [
   http.get('*/v1/actions', () => HttpResponse.json({ items: [action], next_cursor: null })),

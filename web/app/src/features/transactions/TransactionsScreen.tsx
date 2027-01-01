@@ -9,8 +9,7 @@ import { describe, statusText, typeText } from './describe'
 import { Pages } from './pages'
 
 // Só vale uma chave da própria lista de textos: "constructor" não passa.
-const known = <K extends string>(texts: Record<K, string>, value: string | null) =>
-  (Object.keys(texts) as K[]).find((key) => key === value)
+const known = <K extends string>(texts: Record<K, string>, value: string | null) => (Object.keys(texts) as K[]).find((key) => key === value)
 
 function Filter({
   label,
@@ -87,9 +86,7 @@ export function TransactionsScreen() {
           ).data!
         }
         empty={
-          <EmptyState
-            title={carteira || tipo || situacao ? 'Nenhuma movimentação com estes filtros' : 'Nenhuma movimentação ainda'}
-          />
+          <EmptyState title={carteira || tipo || situacao ? 'Nenhuma movimentação com estes filtros' : 'Nenhuma movimentação ainda'} />
         }
         row={(transaction) => {
           const { title, direction } = describe(transaction)

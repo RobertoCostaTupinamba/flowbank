@@ -27,7 +27,10 @@ const walletA = '019b5170-0a00-7000-8000-0000000000a1'
 const reversalOf = '019b5170-0a00-7000-8000-0000000000c3'
 const body = { source_wallet_id: walletA, destination_wallet_id: walletB, amount_cents: 1500 }
 const transfer = () => createPending(user, { route: '/transfers', body })
-const created = (record: object = transaction, status = 201) => () => HttpResponse.json(record, { status })
+const created =
+  (record: object = transaction, status = 201) =>
+  () =>
+    HttpResponse.json(record, { status })
 const deposit = { id: 'd1', wallet_id: walletA, amount_cents: 1500, status: 'requested', created_at: '2026-12-20T12:00:00Z' }
 const reversal = { id: 'r1', amount_cents: 1500, status: 'pending', created_at: '2026-12-20T12:00:00Z' }
 const problem = (status: number, code: string) => () => HttpResponse.json({ status, code, title: code }, { status })
@@ -326,7 +329,11 @@ describe('pendências guardadas', () => {
       native.call(this, name, value)
     })
     const mine = transfer()
-    expect(listPending(user).map((p) => p.key).sort()).toEqual([mine.key, other].sort())
+    expect(
+      listPending(user)
+        .map((p) => p.key)
+        .sort(),
+    ).toEqual([mine.key, other].sort())
     removePending(user, mine.key)
     expect(listPending(user).map((p) => p.key)).toEqual([other])
   })

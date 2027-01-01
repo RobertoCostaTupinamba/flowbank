@@ -31,8 +31,7 @@ const deposit: components['schemas']['Deposit'] = {
 }
 const url = 'http://pagamento.localhost:18090/pay/ficticio'
 const heading = (name: string) => screen.getByRole('heading', { level: 1, name })
-const problem = (status: number, code: string, title: string) =>
-  HttpResponse.json({ status, code, title }, { status })
+const problem = (status: number, code: string, title: string) => HttpResponse.json({ status, code, title }, { status })
 
 function serve(reply: () => Response = () => HttpResponse.json(deposit, { status: 202 })) {
   const posts: { key: string | null; body: unknown }[] = []

@@ -157,8 +157,7 @@ export function Operation({
 
   // O resultado encontrado vale mais que a recusa, e ela mais que uma consulta que não encontra nada.
   // Enquanto a nova consulta não começa, a conclusão vencida já não aparece.
-  const shown: State =
-    refusal && state.step !== 'done' ? { step: 'failed', problem: refusal } : outdated ? { step: 'checking' } : state
+  const shown: State = refusal && state.step !== 'done' ? { step: 'failed', problem: refusal } : outdated ? { step: 'checking' } : state
   const { step } = shown
   // Outra aba encerrou a operação, ou o guardado mudou: nada é enviado por cima.
   const intact = sameRequest(findPending(userId, key), pending)

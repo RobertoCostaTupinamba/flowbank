@@ -79,7 +79,13 @@ describe('ProblemAlert', () => {
   })
 
   it('anuncia título, campos e espera', () => {
-    const problem = new ApiProblem({ code: 'rate_limited', status: 429, title: 'Muitas tentativas.', fields: { code: 'Aguarde.' }, retryAfter: 30 })
+    const problem = new ApiProblem({
+      code: 'rate_limited',
+      status: 429,
+      title: 'Muitas tentativas.',
+      fields: { code: 'Aguarde.' },
+      retryAfter: 30,
+    })
     render(<ProblemAlert problem={problem} />)
     const alert = screen.getByRole('alert')
     expect(alert.textContent).toContain('Muitas tentativas.')

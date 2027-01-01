@@ -21,7 +21,11 @@ for (const [, name, l, c, h] of tailwind.matchAll(/--color-(red-\d+): oklch\(([\
   ]
   colors[name!] = `#${channels
     .map((v) => Math.min(1, Math.max(0, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)))
-    .map((v) => Math.round(v * 255).toString(16).padStart(2, '0'))
+    .map((v) =>
+      Math.round(v * 255)
+        .toString(16)
+        .padStart(2, '0'),
+    )
     .join('')}`
 }
 

@@ -31,7 +31,12 @@ export function readContract(yaml: string) {
   const document = parse(yaml) as { paths: Record<string, Record<string, unknown>> }
   const resolve = <T extends { $ref?: string }>(node: T): T =>
     node.$ref
-      ? resolve(node.$ref.slice(2).split('/').reduce((o, key) => (o as Record<string, unknown>)[key], document as unknown) as T)
+      ? resolve(
+          node.$ref
+            .slice(2)
+            .split('/')
+            .reduce((o, key) => (o as Record<string, unknown>)[key], document as unknown) as T,
+        )
       : node
 
   function errors(value: unknown, input: Schema, at: string): string[] {

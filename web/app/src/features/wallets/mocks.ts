@@ -15,5 +15,7 @@ export const handlers = [
   http.get('*/v1/wallets', () => HttpResponse.json({ items: [wallet] })),
   http.post('*/v1/wallets', () => HttpResponse.json({ ...wallet, balance_cents: 0 }, { status: 201 })),
   http.get('*/v1/wallets/:walletId', () => HttpResponse.json(wallet)),
-  http.get('*/v1/recipients/:walletId', () => HttpResponse.json({ wallet_id: '019b5170-0a00-7000-8000-000000000002', display_name: 'Bruno Fictício' })),
+  http.get('*/v1/recipients/:walletId', () =>
+    HttpResponse.json({ wallet_id: '019b5170-0a00-7000-8000-000000000002', display_name: 'Bruno Fictício' }),
+  ),
 ]

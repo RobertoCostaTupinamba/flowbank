@@ -54,8 +54,7 @@ export class ApiProblem extends Error {
   }
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const asString = (value: unknown) => (typeof value === 'string' ? value : undefined)
 
 export async function problemFrom(response: Response): Promise<ApiProblem> {

@@ -13,6 +13,4 @@ const entry = {
   created_at: '2026-12-20T12:00:00Z',
 } satisfies S['StatementEntry']
 
-export const handlers = [
-  http.get('*/v1/wallets/:walletId/statement', () => HttpResponse.json({ items: [entry], next_cursor: null })),
-]
+export const handlers = [http.get('*/v1/wallets/:walletId/statement', () => HttpResponse.json({ items: [entry], next_cursor: null }))]

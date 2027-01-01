@@ -1,8 +1,7 @@
 import type { ComponentProps } from 'react'
 
 // --focus troca a cor do anel sobre o topo roxo (Layout).
-export const focusRing =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus,var(--color-brand))'
+export const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus,var(--color-brand))'
 
 export const buttonBase = `inline-flex min-h-12 items-center justify-center rounded-full px-6 py-2 font-bold disabled:cursor-not-allowed disabled:bg-brand-soft disabled:text-muted ${focusRing}`
 

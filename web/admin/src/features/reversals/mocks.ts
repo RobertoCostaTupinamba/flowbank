@@ -20,6 +20,8 @@ const reversal = {
 
 export const handlers = [
   http.get('*/v1/reversal-requests', () => HttpResponse.json({ items: [reversal], next_cursor: null })),
-  http.post('*/v1/reversal-requests/:requestId/approve', () => HttpResponse.json({ ...reversal, approved_by: ['019b5170-0a00-7000-8000-000000000001'] })),
+  http.post('*/v1/reversal-requests/:requestId/approve', () =>
+    HttpResponse.json({ ...reversal, approved_by: ['019b5170-0a00-7000-8000-000000000001'] }),
+  ),
   http.post('*/v1/reversal-requests/:requestId/deny', () => HttpResponse.json({ ...reversal, status: 'denied' })),
 ]

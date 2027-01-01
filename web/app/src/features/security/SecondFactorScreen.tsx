@@ -24,8 +24,7 @@ export function SecondFactorScreen() {
 
   // O segredo e os códigos só existem no estado desta tela.
   const start = useAttempt({
-    send: async () =>
-      (await api.POST('/me/second-factor', { body: { password, ...(replacing && { code: currentCode }) } })).data!,
+    send: async () => (await api.POST('/me/second-factor', { body: { password, ...(replacing && { code: currentCode }) } })).data!,
     // O código de quem está trocando é gasto mesmo quando o resto falha.
     onSettled: () => {
       setPassword('')
@@ -70,7 +69,8 @@ export function SecondFactorScreen() {
           onSubmit={() => void navigate('/seguranca')}
         >
           <p>
-            Eles aparecem só agora. Cada um vale uma vez, para entrar ou trocar de aparelho se você perder o seu. Anteriores deixam de valer.
+            Eles aparecem só agora. Cada um vale uma vez, para entrar ou trocar de aparelho se você perder o seu. Anteriores deixam de
+            valer.
           </p>
           <Card>
             <ul className="grid gap-2 font-mono text-lg sm:grid-cols-2">
@@ -99,9 +99,7 @@ export function SecondFactorScreen() {
         >
           <ProblemAlert problem={confirm.error} />
           {unknownResult(confirm.error) && (
-            <Card>
-              O segundo fator pode ter sido ligado. Confira em Segurança: se aparecer ligado, gere novos códigos de recuperação.
-            </Card>
+            <Card>O segundo fator pode ter sido ligado. Confira em Segurança: se aparecer ligado, gere novos códigos de recuperação.</Card>
           )}
           <p>Aponte o aplicativo autenticador para o desenho ou digite a chave.</p>
           <QrCode value={start.data.otpauth_uri} label="QR code do segundo fator" />
@@ -132,12 +130,17 @@ export function SecondFactorScreen() {
   return (
     <>
       {title}
-      <Question title="Segundo fator" busy={start.isPending || !me} onSubmit={() => start.mutate()} onBack={() => void navigate('/seguranca')}>
+      <Question
+        title="Segundo fator"
+        busy={start.isPending || !me}
+        onSubmit={() => start.mutate()}
+        onBack={() => void navigate('/seguranca')}
+      >
         <ProblemAlert problem={wrongPassword(start.error)} />
         {replacing ? (
           <Card>
-            Para trocar de aparelho ou gerar novos códigos, informe a senha e um código. <b>O código é gasto ao começar, mesmo que a troca não termine.</b>{' '}
-            O aparelho antigo vale até o novo ser confirmado.
+            Para trocar de aparelho ou gerar novos códigos, informe a senha e um código.{' '}
+            <b>O código é gasto ao começar, mesmo que a troca não termine.</b> O aparelho antigo vale até o novo ser confirmado.
           </Card>
         ) : (
           <p>Além da senha, você passa a entrar com um código de um aplicativo autenticador. Comece confirmando a senha.</p>

@@ -35,11 +35,7 @@ export function Question({
       }}
     >
       {onBack && (
-        <button
-          type="button"
-          onClick={onBack}
-          className={`min-h-11 self-start rounded-md font-medium text-brand underline ${focusRing}`}
-        >
+        <button type="button" onClick={onBack} className={`min-h-11 self-start rounded-md font-medium text-brand underline ${focusRing}`}>
           Voltar
         </button>
       )}

@@ -39,7 +39,8 @@ export function LoginCodeScreen() {
         <ProblemAlert problem={send.error} />
         <p className="text-muted">Digite o código do aplicativo autenticador. Se perdeu o aparelho, use um código de recuperação.</p>
         <p className="text-sm text-muted">
-          Se este é o seu último código de recuperação, não o use aqui: sem outro você não consegue trocar de aparelho. Peça a dois administradores.
+          Se este é o seu último código de recuperação, não o use aqui: sem outro você não consegue trocar de aparelho. Peça a dois
+          administradores.
         </p>
         <TextField
           label="Código"
