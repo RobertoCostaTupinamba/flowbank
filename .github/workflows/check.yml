@@ -2,6 +2,7 @@ name: check
 
 on:
   pull_request:
+    branches: [main] # contra outro branch, o filtro compararia com ele e o ok valeria depois na main
   push:
     branches: [main]
   workflow_dispatch: # roda tudo
