@@ -9,11 +9,8 @@ shard_cmd      := flowbank/cmd
 shard_identity := flowbank/core/internal/identity
 shard_fila     := flowbank/core/internal/deposits flowbank/core/internal/messaging flowbank/core/internal/notifications flowbank/pkg/platform/bus
 
-# Imagens que os testes sobem, tiradas do próprio código. Imagem de outro nome só fica fora do cache.
-TEST_IMAGES = git grep -hoE '"(postgres|nats|testcontainers/ryuk):[0-9][^"]*"' -- '*.go' | tr -d '"' | sort -u
-
 .PHONY: secrets generate fmt lint test vuln leaks contracts web check smoke \
-	test-shard shards images images-key
+	test-shard shards
 
 secrets: ## cria secrets/ com valores novos; recusa se ela já existir
 	@test "$$(id -u)" -ne 0 || { echo "make secrets: rode com o seu usuário, não com o root; os containers usam o mesmo" >&2; exit 1; }
@@ -45,17 +42,6 @@ test-shard: ## os testes de um grupo (SHARD=), para o CI
 
 shards: ## os nomes dos grupos, em JSON, para a matriz do CI
 	@printf '["resto"'; printf ',"%s"' $(SHARDS); echo ']'
-
-images-key: ## muda quando muda alguma imagem dos testes
-	@images="$$($(TEST_IMAGES))"; test -n "$$images" && echo "$$images" | shasum -a 256 | cut -c1-16
-
-images: ## carrega as imagens dos testes de IMAGES_TAR; sem o arquivo, baixa e grava
-	@test -n '$(IMAGES_TAR)' || { echo "make images: falta IMAGES_TAR" >&2; exit 1; }
-	@if [ -f '$(IMAGES_TAR)' ]; then docker load -i '$(IMAGES_TAR)'; else \
-		images="$$($(TEST_IMAGES))"; test -n "$$images" || exit 1; \
-		for image in $$images; do docker pull -q "$$image" || exit 1; done; \
-		docker save -o '$(IMAGES_TAR)' $$images; \
-	fi
 
 vuln: ## consulta a base pública de vulnerabilidades do Go
 	$(GOVULNCHECK) ./...
