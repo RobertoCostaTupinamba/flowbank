@@ -15,12 +15,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Os jobs go, leaks e web, juntos, são o `make check`. Alvo novo lá precisa entrar aqui.
+# Os jobs lint, test, leaks e web, juntos, são o `make check`. Alvo novo lá precisa entrar aqui.
 jobs:
   # O único check a exigir na proteção da main: job de matriz pulado não se apresenta com o nome de cada entrada,
   # e job pulado porque o changes falhou conta como aprovado.
   ok:
-    needs: [changes, go, leaks, web]
+    needs: [changes, lint, test, leaks, web]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -34,6 +34,7 @@ jobs:
     outputs:
       go: ${{ steps.diff.outputs.go }}
       web: ${{ steps.diff.outputs.web }}
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,26 +57,17 @@ jobs:
           done <<< "$files"
           printf 'go=%s\nweb=%s\n' "$go" "$web" | tee -a "$GITHUB_OUTPUT"
 
-  go:
-    name: go (${{ matrix.targets }})
+      - id: plan # os grupos de teste saem do Makefile
+        run: |
+          shards=$(make -s shards)
+          printf 'shards=%s\n' "$shards" | tee -a "$GITHUB_OUTPUT"
+
+  lint:
+    name: go (contracts lint vuln)
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # cache-files dá a cada job uma chave de cache própria; com a mesma, só o primeiro a terminar grava.
-        include:
-          - targets: contracts test
-            cache-files: go.sum
-          - targets: lint vuln
-            cache-files: |
-              go.sum
-              Makefile
-    env:
-      # O cache de teste não enxerga os binários que os testes compilam; sem isto, passaria resultado velho.
-      GOFLAGS: -count=1
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,8 +75,37 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: ${{ matrix.cache-files }}
-      - run: make ${{ matrix.targets }}
+          cache-dependency-path: |
+            go.sum
+            Makefile
+      - run: make contracts lint vuln
+
+  test:
+    name: test (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.shards) }}
+    env:
+      # O cache de teste não enxerga os binários que os testes compilam; sem isto, passaria resultado velho.
+      GOFLAGS: -count=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Dá a cada grupo uma chave de cache do Go; com a mesma, só o primeiro a terminar gravaria.
+      - run: echo '${{ matrix.shard }}' > .cache-key
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            .cache-key
+      - run: make test-shard SHARD=${{ matrix.shard }}
 
   leaks: # roda sempre
     runs-on: ubuntu-24.04

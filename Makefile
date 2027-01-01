@@ -1,8 +1,16 @@
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 GOVULNCHECK   := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@v8.30.1
+GOTEST        := go test -race
 
-.PHONY: secrets generate fmt lint test vuln leaks contracts web check smoke
+# Grupos de teste do CI, um job cada. "resto" não lista pacotes: é o que sobra dos outros, então pacote novo cai nele.
+SHARDS         := cmd identity fila
+shard_cmd      := flowbank/cmd
+shard_identity := flowbank/core/internal/identity
+shard_fila     := flowbank/core/internal/deposits flowbank/core/internal/messaging flowbank/core/internal/notifications flowbank/pkg/platform/bus
+
+.PHONY: secrets generate fmt lint test vuln leaks contracts web check smoke \
+	test-shard shards
 
 secrets: ## cria secrets/ com valores novos; recusa se ela já existir
 	@test "$$(id -u)" -ne 0 || { echo "make secrets: rode com o seu usuário, não com o root; os containers usam o mesmo" >&2; exit 1; }
@@ -21,7 +29,19 @@ lint: ## inclui a conferência de formatação
 	$(GOLANGCI_LINT) run
 
 test:
-	go test -race ./...
+	$(GOTEST) ./...
+
+test-shard: ## os testes de um grupo (SHARD=), para o CI
+	@pkgs='$(shard_$(SHARD))'; \
+	if [ '$(SHARD)' = resto ]; then \
+		all="$$(go list ./...)" || exit 1; \
+		pkgs="$$(printf '%s\n' "$$all" | grep -vxF $(addprefix -e ,$(foreach s,$(SHARDS),$(shard_$(s)))))"; \
+	fi; \
+	test -n "$$pkgs" || { echo "grupo de teste desconhecido ou vazio: $(SHARD)" >&2; exit 1; }; \
+	set -x; $(GOTEST) $$pkgs
+
+shards: ## os nomes dos grupos, em JSON, para a matriz do CI
+	@printf '["resto"'; printf ',"%s"' $(SHARDS); echo ']'
 
 vuln: ## consulta a base pública de vulnerabilidades do Go
 	$(GOVULNCHECK) ./...
