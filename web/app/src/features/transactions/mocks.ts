@@ -17,6 +17,11 @@ export const transaction = {
 } satisfies components['schemas']['Transaction']
 
 export const handlers = [
-  http.get('*/v1/transactions', () => HttpResponse.json({ items: [transaction], next_cursor: null })),
+  http.get('*/v1/transactions', ({ request }) => {
+    const query = new URL(request.url).searchParams
+    const own = { type: transaction.type, status: transaction.status, wallet_id: transaction.source.wallet_id }
+    const matches = Object.entries(own).every(([name, value]) => (query.get(name) ?? value) === value)
+    return HttpResponse.json({ items: matches ? [transaction] : [], next_cursor: null })
+  }),
   http.get('*/v1/transactions/:transactionId', () => HttpResponse.json(transaction)),
 ]

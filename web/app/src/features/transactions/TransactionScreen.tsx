@@ -6,7 +6,7 @@ import { Link, useParams } from 'react-router'
 import { api } from '../../api'
 import { rejectionText } from '../../pending/labels'
 import { live } from '../../queries'
-import { typeText } from './describe'
+import { statusText, typeText } from './describe'
 
 const link = `rounded-sm font-medium text-brand underline ${focusRing}`
 
@@ -31,7 +31,7 @@ export function TransactionScreen() {
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
               {[
                 ['Tipo', typeText[transaction.type]],
-                ['Situação', transaction.status === 'rejected' ? 'Recusada' : 'Concluída'],
+                ['Situação', statusText[transaction.status]],
                 ['Motivo', transaction.rejection_code && rejectionText[transaction.rejection_code]],
                 ['De', transaction.source.label],
                 ['Para', transaction.destination.label],
