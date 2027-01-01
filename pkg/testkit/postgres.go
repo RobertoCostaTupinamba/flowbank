@@ -95,7 +95,8 @@ func start(t *testing.T, service string) *PG {
 	script := filepath.Join(root(t), "deploy", "postgres-"+service, "init.sh")
 	pg := &PG{Server: pgtest.Start(t, script, d.name, d.roles...), database: d.name}
 	var err error
-	if pg.Owner, err = pgxpool.New(t.Context(), pg.URL("postgres", d.roles[0])); err != nil {
+	// Fixo: o padrão do pgx segue o número de CPUs, e com 4 os cruzamentos, que seguram conexões, travam.
+	if pg.Owner, err = pgxpool.New(t.Context(), pg.URL("postgres", d.roles[0])+"&pool_max_conns=16"); err != nil {
 		t.Fatal(err)
 	}
 	closeAtEnd(t, pg.Owner)
