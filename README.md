@@ -56,7 +56,7 @@ Uma porta já está em uso? Troque-a no `.env`. O [.env.example](.env.example) m
 | Parar, sem perder os dados do FlowBank | `docker compose down` |
 | Subir de novo | `docker compose up -d` |
 | Atualizar depois de mudar o código | `docker compose up -d --build` |
-| Conferir o código | `make check` |
+| Conferir o código | `make check`; em cada PR e push na `main`, o GitHub roda as partes dele que a mudança afeta |
 | Provar que o sistema sobe certo | `docker compose down`, depois `make smoke` |
 
 `make smoke` usa um projeto separado, `flowbank-smoke`, com dados próprios que apaga no fim. Os seus não são tocados.

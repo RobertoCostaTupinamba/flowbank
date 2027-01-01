@@ -1,0 +1,106 @@
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # roda tudo
+
+permissions:
+  contents: read
+
+concurrency:
+  # Só o PR cancela. Fora dele cada rodada tem o seu grupo: no mesmo, o GitHub descarta a pendente,
+  # e o que só aquele push mudou ficaria sem conferir.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Os jobs go, leaks e web, juntos, são o `make check`. Alvo novo lá precisa entrar aqui.
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.diff.outputs.go }}
+      web: ${{ steps.diff.outputs.web }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          # No PR o checkout é o merge, e o primeiro pai é a base. No push, o commit anterior da main.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          # Sem base (rodada manual, push forçado) ou sem diferença, roda tudo.
+          files=$(git diff --no-renames --name-only "$BASE" HEAD) && [ -n "$files" ] || files=tudo
+          go=false web=false
+          while read -r file; do
+            case "$file" in
+              web/*) web=true ;;
+              cmd/* | core/* | audit/* | risk/* | provider/* | internal/* | pkg/* | deploy/* | tests/* | go.mod | go.sum | .golangci.yml) go=true ;;
+              *) go=true web=true ;; # api/, Makefile, .github/ e o que houver dúvida
+            esac
+          done <<< "$files"
+          printf 'go=%s\nweb=%s\n' "$go" "$web" | tee -a "$GITHUB_OUTPUT"
+
+  go:
+    name: go (${{ matrix.targets }})
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # cache-files dá a cada job uma chave de cache própria; com a mesma, só o primeiro a terminar grava.
+        include:
+          - targets: contracts test
+            cache-files: go.sum
+          - targets: lint vuln
+            cache-files: |
+              go.sum
+              Makefile
+    env:
+      # O cache de teste não enxerga os binários que os testes compilam; sem isto, passaria resultado velho.
+      GOFLAGS: -count=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: ${{ matrix.cache-files }}
+      - run: make ${{ matrix.targets }}
+
+  leaks: # roda sempre
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # o gitleaks lê o histórico inteiro; no clone raso ele passaria sem olhar
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: Makefile
+      - run: make leaks
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: make web
