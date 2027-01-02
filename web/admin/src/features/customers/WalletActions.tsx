@@ -22,7 +22,15 @@ const texts = {
   },
 }
 
-export function WalletActions({ wallet, onChanged }: { wallet: S['AdminWallet']; onChanged: () => void }) {
+export function WalletActions({
+  wallet,
+  onChanged,
+  dialogs,
+}: {
+  wallet: S['AdminWallet']
+  onChanged: () => void
+  dialogs: HTMLElement | null // onde os diálogos são desenhados: fora da linha e dentro do que o SessionGate esconde
+}) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   // O bloqueio para o qual o desbloqueio foi pedido: um bloqueio novo não herda o aviso.
@@ -90,35 +98,38 @@ export function WalletActions({ wallet, onChanged }: { wallet: S['AdminWallet'];
         )}
       </span>
       {/* Fora da linha: o detalhe do ListRow é um <span>, que não aceita <dialog> nem <form>. */}
-      {createPortal(
-        <Dialog open={open} title={title} onClose={close} closeDisabled={act.busy}>
-          <form noValidate onSubmit={submit} className="flex flex-col gap-3">
-            {/* Só com o diálogo aberto: fechado, o nome não fica repetido na página. */}
-            {open && (
-              <div>
-                <p className="break-words font-medium">{wallet.name}</p>
-                <p className="break-all font-mono">{wallet.id}</p>
-              </div>
-            )}
-            <p>{text}</p>
-            <TextField
-              label="Motivo"
-              required
-              maxLength={500}
-              readOnly={act.busy}
-              value={reason}
-              error={fieldsOf(act.error).reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
-            <ProblemAlert problem={act.error} />
-            <Button type="submit" disabled={!typed || act.busy}>
-              {button}
-            </Button>
-          </form>
-        </Dialog>,
-        document.body,
-      )}
-      {createPortal(act.dialog, document.body)}
+      {dialogs &&
+        createPortal(
+          <>
+            <Dialog open={open} title={title} onClose={close} closeDisabled={act.busy}>
+              <form noValidate onSubmit={submit} className="flex flex-col gap-3">
+                {/* Só com o diálogo aberto: fechado, o nome não fica repetido na página. */}
+                {open && (
+                  <div>
+                    <p className="break-words font-medium">{wallet.name}</p>
+                    <p className="break-all font-mono">{wallet.id}</p>
+                  </div>
+                )}
+                <p>{text}</p>
+                <TextField
+                  label="Motivo"
+                  required
+                  maxLength={500}
+                  readOnly={act.busy}
+                  value={reason}
+                  error={fieldsOf(act.error).reason}
+                  onChange={(event) => setReason(event.target.value)}
+                />
+                <ProblemAlert problem={act.error} />
+                <Button type="submit" disabled={!typed || act.busy}>
+                  {button}
+                </Button>
+              </form>
+            </Dialog>
+            {act.dialog}
+          </>,
+          dialogs,
+        )}
     </>
   )
 }

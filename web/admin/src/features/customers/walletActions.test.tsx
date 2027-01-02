@@ -39,7 +39,7 @@ function mount(wallet = active) {
   const ui = (current: S['AdminWallet']) => (
     <StrictMode>
       <MemoryRouter>
-        <WalletActions wallet={current} onChanged={onChanged} />
+        <WalletActions wallet={current} onChanged={onChanged} dialogs={document.body} />
       </MemoryRouter>
     </StrictMode>
   )
