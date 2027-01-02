@@ -2,27 +2,40 @@ import { focusRing, ProblemAlert } from '@flowbank/shared/components'
 import { ApiProblem, codeOf } from '@flowbank/shared/problem'
 import { useAttempt } from '@flowbank/shared/useAttempt'
 import { api } from '../../api'
-import { currentUser, signal } from './session'
+import { announceLogout, currentUser, leaving, signal, signedIn } from './session'
 
-const unauthenticated = (error: unknown) => {
+const unauthenticated = (error: unknown): false => {
   if (codeOf(error) !== 'unauthenticated') throw error
   return false
 }
 
 export function LogoutButton() {
   const leave = useAttempt({
-    send: () =>
-      api.DELETE('/sessions/current').catch(async (error: unknown) => {
-        unauthenticated(error)
-        // O token pode ter mudado no meio do caminho: se a sessão ainda vale, o DELETE é repetido.
-        // Sem sessão já é ter saído.
-        if (!(await currentUser().then(() => true, unauthenticated))) return
-        await api.DELETE('/sessions/current').catch((again: unknown) => {
-          unauthenticated(again)
-          throw new ApiProblem({ code: 'unauthenticated', status: 401, title: 'Não foi possível sair. Tente de novo.' })
-        })
-      }),
-    onSuccess: () => signal('logout'),
+    send: () => {
+      const owner = signedIn.id
+      // Devolve o id de quem saiu quando o cookie já é de quem entrou depois; senão a saída vale para todos.
+      const sent = api.DELETE('/sessions/current').then(
+        () => undefined,
+        async (error: unknown) => {
+          unauthenticated(error)
+          // O token pode ter mudado no meio do caminho: se a sessão ainda vale, o DELETE é repetido.
+          // Sem sessão já é ter saído.
+          const session = await currentUser().catch(unauthenticated)
+          if (!session) return
+          if (session.id !== owner) return owner
+          await api.DELETE('/sessions/current').catch((again: unknown) => {
+            unauthenticated(again)
+            throw new ApiProblem({ code: 'unauthenticated', status: 401, title: 'Não foi possível sair. Tente de novo.' })
+          })
+        },
+      )
+      leaving.done = Promise.allSettled([leaving.done, sent])
+      return sent
+    },
+    onSuccess: (only) => {
+      signal('logout')
+      announceLogout(only)
+    },
   })
   return (
     <>
