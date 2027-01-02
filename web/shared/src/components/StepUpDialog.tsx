@@ -13,11 +13,12 @@ type Props = {
   onSuccess: () => void
   onCancel: () => void
   onUnauthenticated: (problem: ApiProblem) => void
+  inline?: boolean // desenha onde foi colocado, e não no body; nunca dentro de um <form>
 }
 
 // Confirmação por código. Não conhece rota nem operação, e nunca reenvia sozinho.
 // O código fica só no estado deste componente.
-export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenticated }: Props) {
+export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenticated, inline }: Props) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const inFlight = useRef(false)
@@ -71,8 +72,7 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
     if (problem.status === 429) setWait(problem.retryAfter ?? 0)
   }
 
-  // No body: um <form> dentro de outro no HTML faz o navegador recarregar a página sem enviar nada.
-  return createPortal(
+  const dialog = (
     <Dialog open={open} title="Confirme sua identidade" onClose={cancel} closeLabel="Cancelar" closeDisabled={sending}>
       <form onSubmit={send} className="flex flex-col gap-3">
         <label htmlFor={id} className="font-medium">
@@ -102,7 +102,8 @@ export function StepUpDialog({ open, onSubmit, onSuccess, onCancel, onUnauthenti
           Confirmar
         </Button>
       </form>
-    </Dialog>,
-    document.body,
+    </Dialog>
   )
+  // No body: um <form> dentro de outro no HTML faz o navegador recarregar a página sem enviar nada.
+  return inline ? dialog : createPortal(dialog, document.body)
 }

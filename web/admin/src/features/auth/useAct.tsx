@@ -14,7 +14,9 @@ export function useAct<T>({ send, onSuccess }: { send: () => Promise<T>; onSucce
   busy: boolean
   error: unknown // nunca é step_up_required
   reset: () => void
-  dialog: ReactNode // quem usa desenha na tela
+  // Quem usa desenha dentro do que o SessionGate esconde (fora dali ele fica à vista enquanto a sessão é
+  // conferida) e fora de qualquer <form>.
+  dialog: ReactNode
 } {
   const [asking, setAsking] = useState(false)
   const mounted = useRef(true)
@@ -36,9 +38,10 @@ export function useAct<T>({ send, onSuccess }: { send: () => Promise<T>; onSucce
     error: codeOf(attempt.error) === 'step_up_required' ? null : attempt.error,
     reset: attempt.reset,
     dialog: (
-      // Pelo portal, o React leva `close` e `cancel` até um <Dialog> de fora, que fecharia junto.
+      // O React leva `close` e `cancel` até um <Dialog> de fora, que fecharia junto.
       <div className="contents" {...keepInside}>
         <StepUpDialog
+          inline
           open={asking}
           onSubmit={(code) => api.POST('/sessions/current/step-up', { body: { code } })}
           // Um reenvio por confirmação: se o servidor pedir o código de novo, a pessoa é perguntada de novo.

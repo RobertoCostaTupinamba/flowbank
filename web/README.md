@@ -21,6 +21,7 @@ npm run check        # tipos, lint, formatação, testes, build (com conferênci
 - Componentes em `@flowbank/shared/components`. A confirmação por código é o `StepUpDialog`, de todas
   as frentes: recebe a função que envia o código e não conhece rota nem operação.
   Ele se monta no `document.body`, então pode ser escrito dentro do `<form>` da operação.
+  Com `inline`, fica onde foi colocado: aí, nunca dentro de um `<form>`.
 - Ao entrar e sair, a aplicação do cliente chama `setSessionUser` de `@flowbank/shared/session`.
 - Peças: `TextField`, `Card`, `QuickAction`, `Amount`, `ListRow`, `Question`, `EmptyState`, `LoadMore`
   e as anteriores. Cores só pelos tokens de `shared/src/theme.css`. Nada de `style=` (CSP).
