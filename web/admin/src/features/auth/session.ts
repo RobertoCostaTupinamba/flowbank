@@ -24,8 +24,11 @@ const opensSession = ['/sessions', '/sessions/current/second-factor']
 
 // "Sair" vale para todas as janelas, e o aviso passa entre elas sem gravar nada no navegador.
 const windows = new BroadcastChannel('flowbank.admin.logout')
-windows.onmessage = () => signal('logout')
-export const announceLogout = () => windows.postMessage(null)
+// Com `only`, sai apenas a janela daquela pessoa: as outras são de quem entrou depois.
+windows.onmessage = ({ data: only }) => {
+  if (!only || only === signedIn.id) signal('logout')
+}
+export const announceLogout = (only?: string) => windows.postMessage(only ?? null)
 
 let writing = 0
 const finish = (request: Request) => {

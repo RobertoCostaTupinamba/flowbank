@@ -13,29 +13,28 @@ export function LogoutButton() {
   const leave = useAttempt({
     send: () => {
       const owner = signedIn.id
-      // `false`: o cookie já é de quem entrou depois, e a saída vale só para esta janela.
+      // Devolve o id de quem saiu quando o cookie já é de quem entrou depois; senão a saída vale para todos.
       const sent = api.DELETE('/sessions/current').then(
-        () => true,
+        () => undefined,
         async (error: unknown) => {
           unauthenticated(error)
           // O token pode ter mudado no meio do caminho: se a sessão ainda vale, o DELETE é repetido.
           // Sem sessão já é ter saído.
           const session = await currentUser().catch(unauthenticated)
-          if (!session) return true
-          if (session.id !== owner) return false
+          if (!session) return
+          if (session.id !== owner) return owner
           await api.DELETE('/sessions/current').catch((again: unknown) => {
             unauthenticated(again)
             throw new ApiProblem({ code: 'unauthenticated', status: 401, title: 'Não foi possível sair. Tente de novo.' })
           })
-          return true
         },
       )
       leaving.done = Promise.allSettled([leaving.done, sent])
       return sent
     },
-    onSuccess: (everywhere) => {
+    onSuccess: (only) => {
       signal('logout')
-      if (everywhere) announceLogout()
+      announceLogout(only)
     },
   })
   return (

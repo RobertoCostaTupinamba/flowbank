@@ -13,13 +13,14 @@ const server = setupServer(...handlers)
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 // Outra janela do mesmo navegador: o que ela ouve e o que ela manda.
 let other: BroadcastChannel
-let heard = 0
+let heard: unknown[] = []
 afterEach(() => {
   server.resetHandlers()
   other?.close()
 })
 afterAll(() => server.close())
 
+const ANOTHER = '019b5170-0a00-7000-8000-000000000002'
 const me = { id: '019b5170-0a00-7000-8000-000000000001', email: 'admin@exemplo.test', display_name: 'Admin' }
 const h1 = (name: string) => screen.findByRole('heading', { level: 1, name })
 const title = () => screen.queryByRole('heading', { level: 1 })?.textContent
@@ -29,9 +30,9 @@ const done = () => new HttpResponse(null, { status: 204 })
 const down = () => HttpResponse.json({ title: 'x', status: 503, code: 'temporarily_unavailable' }, { status: 503 })
 
 function listen() {
-  heard = 0
+  heard = []
   other = new BroadcastChannel('flowbank.admin.logout')
-  other.onmessage = () => heard++
+  other.onmessage = ({ data }) => void heard.push(data)
 }
 
 // Como o servidor e o navegador: senha e código gravam o cookie, a resposta do Sair o apaga, e sem ele o /me é 401.
@@ -142,19 +143,19 @@ describe('"Sair" com a resposta a caminho', () => {
     expect(jar.posts).toBe(1)
   })
 
-  it('outra pessoa entrou em outra janela e o Sair voltou 401: não repete o pedido nem derruba a dela', async () => {
+  it('outra pessoa entrou em outra janela e o Sair voltou 401: não repete, e o aviso é só para as janelas de quem saiu', async () => {
     listen()
     const jar = cookie()
     const logout = holdLogout(refused)
     const app = await inside()
     await leave(app)
     await waitFor(() => expect(logout.calls).toBe(1))
-    jar.person = { ...me, id: '019b5170-0a00-7000-8000-000000000002' }
+    jar.person = { ...me, id: ANOTHER }
     await logout.release()
     await h1('Entrar')
     await pause()
     expect(logout.calls).toBe(1)
-    expect(heard).toBe(0)
+    expect(heard).toEqual([me.id])
   })
 })
 
@@ -166,6 +167,26 @@ describe('"Sair" vale para as outras janelas', () => {
     await h1('Entrar')
     expect(screen.queryByRole('alert')).toBeNull()
     await waitFor(() => expect(app.client.getQueryCache().getAll()).toEqual([]))
+  })
+
+  it('o aviso da saída de uma pessoa não derruba a janela de outra', async () => {
+    listen()
+    await inside()
+    await act(() => other.postMessage(ANOTHER))
+    await pause()
+    expect(title()).toBe('Clientes')
+    await act(() => other.postMessage(me.id))
+    await h1('Entrar')
+  })
+
+  it('o Sair que precisou ser repetido avisa as outras do mesmo jeito', async () => {
+    listen()
+    server.use(http.delete('*/v1/sessions/current', refused, { once: true }), http.delete('*/v1/sessions/current', done))
+    const app = await inside()
+    server.use(http.get('*/v1/me', () => HttpResponse.json(me)))
+    await leave(app)
+    await h1('Entrar')
+    await waitFor(() => expect(heard).toEqual([null]))
   })
 
   it.each([
@@ -183,7 +204,7 @@ describe('"Sair" vale para as outras janelas', () => {
     const app = await inside()
     await leave(app)
     await h1('Entrar')
-    await waitFor(() => expect(heard).toBe(1))
+    await waitFor(() => expect(heard).toEqual([null]))
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
   })
@@ -195,7 +216,7 @@ describe('"Sair" vale para as outras janelas', () => {
     await leave(app)
     await screen.findByRole('alert')
     await pause()
-    expect(heard).toBe(0)
+    expect(heard).toEqual([])
     expect(title()).toBe('Clientes')
   })
 })
