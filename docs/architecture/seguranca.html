@@ -409,12 +409,12 @@ figure{margin:1rem calc(50% - min(50vw - 1.25rem,42rem))}figure img{display:bloc
 <td>O core só guarda e mostra endereço que <a href="contratos-eventos.html#endereço-de-pagamento">comece com o do provedor configurado</a>, barra incluída. Abre em outra aba, sem acesso à página de origem</td>
 </tr>
 <tr>
-<td>Respostas com dados</td>
+<td>Respostas com dados e o documento HTML do administrador</td>
 <td><code>Cache-Control: no-store</code></td>
 </tr>
 </tbody></table>
 </div>
-<p><strong>O que fica no navegador do cliente.</strong> <code>localStorage</code> guarda o id da pessoa e os pedidos sem resposta: chave, carteiras, valor e texto. Não guarda sessão, senha nem código. As pendências sobrevivem à saída, porque é isso que evita pagar duas vezes; quem usar o mesmo perfil do navegador consegue lê-las. A aplicação do administrador não guarda nada.</p>
+<p><strong>O que fica no navegador do cliente.</strong> <code>localStorage</code> guarda o id da pessoa e os pedidos sem resposta: chave, carteiras, valor e texto. Não guarda sessão, senha nem código. As pendências sobrevivem à saída, porque é isso que evita pagar duas vezes; quem usar o mesmo perfil do navegador consegue lê-las. A aplicação do administrador não usa <code>localStorage</code>; só o histórico da aba guarda o id do administrador que abriu cada ficha, sem dado do cliente, para que o Voltar de outro administrador não a consulte.</p>
 <h2 id="limites-aceitos">Limites aceitos</h2>
 <ul>
 <li>O cadastro revela se um e-mail já existe (409). Esconder isso exigiria enviar e-mail.</li>

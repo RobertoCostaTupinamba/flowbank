@@ -186,9 +186,9 @@ O vínculo com a conta é indispensável: sem ele, um atacante entraria na próp
 | Outro site disparar uma ação | `SameSite=Strict` e `http.CrossOriginProtection`, da biblioteca padrão do Go. Portas diferentes são origens diferentes |
 | Aplicações separadas | Cliente, administrador e provedor em nomes diferentes (`*.localhost`), para que cookie e código de uma não alcancem a outra |
 | Endereço de pagamento | O core só guarda e mostra endereço que [comece com o do provedor configurado](contratos-eventos.md#endereço-de-pagamento), barra incluída. Abre em outra aba, sem acesso à página de origem |
-| Respostas com dados | `Cache-Control: no-store` |
+| Respostas com dados e o documento HTML do administrador | `Cache-Control: no-store` |
 
-**O que fica no navegador do cliente.** `localStorage` guarda o id da pessoa e os pedidos sem resposta: chave, carteiras, valor e texto. Não guarda sessão, senha nem código. As pendências sobrevivem à saída, porque é isso que evita pagar duas vezes; quem usar o mesmo perfil do navegador consegue lê-las. A aplicação do administrador não guarda nada.
+**O que fica no navegador do cliente.** `localStorage` guarda o id da pessoa e os pedidos sem resposta: chave, carteiras, valor e texto. Não guarda sessão, senha nem código. As pendências sobrevivem à saída, porque é isso que evita pagar duas vezes; quem usar o mesmo perfil do navegador consegue lê-las. A aplicação do administrador não usa `localStorage`; só o histórico da aba guarda o id do administrador que abriu cada ficha, sem dado do cliente, para que o Voltar de outro administrador não a consulte.
 
 ## Limites aceitos
 
