@@ -7,7 +7,7 @@ import { useBlocker, useNavigate } from 'react-router'
 import { api } from '../../api'
 import { meQuery } from '../../queries'
 import { codeOf, fieldsOf, wrongPassword } from '../auth/problems'
-import { useAttempt } from '../auth/useAttempt'
+import { useAttempt } from '@flowbank/shared/useAttempt'
 import { QrCode } from './QrCode'
 
 const unknownResult = (error: unknown) => error instanceof ApiProblem && (error.code === 'no_response' || error.status >= 500)

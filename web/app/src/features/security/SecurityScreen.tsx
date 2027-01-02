@@ -7,7 +7,7 @@ import { Link } from 'react-router'
 import { api } from '../../api'
 import { meQuery } from '../../queries'
 import { codeOf, fieldsOf, wrongPassword } from '../auth/problems'
-import { useAttempt } from '../auth/useAttempt'
+import { useAttempt } from '@flowbank/shared/useAttempt'
 
 const linkClass = `inline-flex min-h-11 items-center rounded-sm font-semibold text-brand underline ${focusRing}`
 const Done = ({ children }: { children: string }) => (
