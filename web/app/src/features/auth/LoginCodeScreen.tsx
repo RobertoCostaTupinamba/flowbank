@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../../api'
 import { codeOf, fieldsOf } from './problems'
-import { useAttempt } from './useAttempt'
+import { useAttempt } from '@flowbank/shared/useAttempt'
 
 export function LoginCodeScreen() {
   const navigate = useNavigate()

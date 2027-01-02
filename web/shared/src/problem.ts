@@ -54,6 +54,9 @@ export class ApiProblem extends Error {
   }
 }
 
+export const codeOf = (error: unknown) => (error instanceof ApiProblem ? error.code : undefined)
+export const fieldsOf = (error: unknown) => (error instanceof ApiProblem ? error.fields : {})
+
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const asString = (value: unknown) => (typeof value === 'string' ? value : undefined)
 

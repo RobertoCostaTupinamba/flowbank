@@ -15,7 +15,7 @@ afterAll(() => server.close())
 
 describe('rotas do administrador', () => {
   it.each([
-    ['/', 'Situação do sistema'],
+    ['/', 'Clientes'],
     ['/entrar', 'Entrar'],
     ['/entrar/codigo', 'Código de acesso'],
     ['/conta', 'Minha conta'],
@@ -46,4 +46,16 @@ it.each(['/', '/entrar', '/nao-existe'])('o título da aba de %s termina em "· 
   )
   await screen.findByRole('heading', { level: 1 })
   expect(document.title).toMatch(/· Administração FlowBank$/)
+})
+
+it('o menu só tem Clientes, e / leva a /clientes', async () => {
+  const router = createMemoryRouter(routes, { initialEntries: ['/'] })
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  const menu = await screen.findByRole('navigation', { name: 'Principal' })
+  expect([...menu.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Clientes'])
+  expect(router.state.location.pathname).toBe('/clientes')
 })
