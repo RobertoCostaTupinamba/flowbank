@@ -22,18 +22,10 @@ func (AppHandler) LowerDailyLimit(context.Context, appapi.LowerDailyLimitRequest
 }
 
 // AdminHandler tem as operações do administrador.
-type AdminHandler struct{}
+type AdminHandler struct{ pool *pgxpool.Pool }
 
 // NewAdminHandler é chamado uma vez, ao iniciar o processo. Um erro impede o início.
-func NewAdminHandler(_ *pgxpool.Pool) (AdminHandler, error) { return AdminHandler{}, nil }
-
-func (AdminHandler) FindCustomer(context.Context, adminapi.FindCustomerRequestObject) (adminapi.FindCustomerResponseObject, error) {
-	return nil, web.ErrNotImplemented
-}
-
-func (AdminHandler) GetCustomer(context.Context, adminapi.GetCustomerRequestObject) (adminapi.GetCustomerResponseObject, error) {
-	return nil, web.ErrNotImplemented
-}
+func NewAdminHandler(pool *pgxpool.Pool) (AdminHandler, error) { return AdminHandler{pool}, nil }
 
 func (AdminHandler) ListCustomerTransactions(context.Context, adminapi.ListCustomerTransactionsRequestObject) (adminapi.ListCustomerTransactionsResponseObject, error) {
 	return nil, web.ErrNotImplemented
