@@ -3,6 +3,7 @@ import { act, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { click, open, server, type, wait } from '../../test/app'
+import { entry } from '../statement/mocks'
 import { wallet } from '../wallets/mocks'
 import { transaction } from './mocks'
 
@@ -92,11 +93,11 @@ it('extrato: valor com sinal e saldo depois de cada linha', async () => {
   expect(screen.getByRole('link', { name: /Bruno Fictício/ }).getAttribute('href')).toBe(`/transacoes/${id}`)
 })
 
-// Guarda os parâmetros de cada pedido do histórico.
-function spyHistory(reply: (query: URLSearchParams) => Response = () => page([transaction])) {
+// Guarda os parâmetros de cada pedido.
+function spy(path: string, reply: (query: URLSearchParams) => Response) {
   const asked: Record<string, string>[] = []
   server.use(
-    http.get('*/v1/transactions', ({ request }) => {
+    http.get(path, ({ request }) => {
       const query = new URL(request.url).searchParams
       asked.push(Object.fromEntries(query))
       return reply(query)
@@ -104,6 +105,7 @@ function spyHistory(reply: (query: URLSearchParams) => Response = () => page([tr
   )
   return asked
 }
+const spyHistory = (reply: (query: URLSearchParams) => Response = () => page([transaction])) => spy('*/v1/transactions', reply)
 const chosen = (label: string) => screen.getByLabelText<HTMLSelectElement>(label).value
 async function choose(label: string, value: string) {
   type(label, value)
@@ -211,4 +213,132 @@ it('histórico: mais páginas e a atualização seguem o filtro, e outro filtro 
   asked.length = 0
   await choose('Situação', '')
   expect(asked).toEqual([{ type: 'transfer' }, { type: 'transfer', cursor: 'c2' }])
+})
+
+const spyStatement = (reply: (query: URLSearchParams) => Response = () => page([entry])) => spy('*/v1/wallets/:walletId/statement', reply)
+const statement = `/carteiras/${wallet.id}/extrato`
+async function filter(from: string, to: string) {
+  type('Data inicial', from)
+  type('Data final', to)
+  await click('Filtrar')
+  await wait(10)
+}
+const period = () => [chosen('Data inicial'), chosen('Data final')]
+
+it('extrato: o período vale ao filtrar e fica no endereço', async () => {
+  const asked = spyStatement()
+  const { router } = open(statement)
+  await wait(10)
+  expect(asked.at(-1)).toEqual({})
+  asked.length = 0
+  type('Data inicial', '2026-12-01')
+  type('Data final', '2026-12-31')
+  await wait(10)
+  expect(asked).toEqual([])
+  await click('Filtrar')
+  await wait(10)
+  expect(asked).toEqual([{ from: '2026-12-01', to: '2026-12-31' }])
+  expect(router.state.location.search).toBe('?de=2026-12-01&ate=2026-12-31')
+  await filter('2026-12-01', '')
+  expect(asked.at(-1)).toEqual({ from: '2026-12-01' })
+  expect(router.state.location.search).toBe('?de=2026-12-01')
+})
+
+it('extrato: voltar de uma transação mantém o período', async () => {
+  const asked = spyStatement()
+  const { router } = open(`${statement}?de=2026-12-01&ate=2026-12-31`)
+  await wait(10)
+  await click(/Bruno Fictício/, 'link')
+  await wait(10)
+  expect(router.state.location.pathname).toBe(`/transacoes/${id}`)
+  asked.length = 0
+  await act(() => router.navigate(-1))
+  await wait(10)
+  expect(period()).toEqual(['2026-12-01', '2026-12-31'])
+  expect(asked.at(-1)).toEqual({ from: '2026-12-01', to: '2026-12-31' })
+})
+
+it('extrato: filtrar não enche o "voltar" do navegador', async () => {
+  const { router } = open('/')
+  await wait(10)
+  await act(() => router.navigate(statement))
+  await wait(10)
+  await filter('2026-12-01', '')
+  await filter('2026-12-02', '')
+  await act(() => router.navigate(-1))
+  expect(router.state.location.pathname).toBe('/')
+})
+
+it('extrato: mais páginas e a atualização seguem o período, e outro período recomeça', async () => {
+  const asked = spyStatement((query) => (query.has('cursor') ? page([{ ...entry, transaction_id: 'x2' }]) : page([entry], 'c2')))
+  open(`${statement}?de=2026-12-01`)
+  await wait(10)
+  await click('Carregar mais')
+  await wait(10)
+  expect(asked.at(-1)).toEqual({ from: '2026-12-01', cursor: 'c2' })
+  asked.length = 0
+  await filter('2026-12-01', '2026-12-25')
+  expect(asked).toEqual([{ from: '2026-12-01', to: '2026-12-25' }])
+  asked.length = 0
+  await wait(15_000)
+  expect(asked).toEqual([{ from: '2026-12-01', to: '2026-12-25' }])
+})
+
+it('extrato: o vazio diz quando é por causa do período', async () => {
+  spyStatement(() => page([]))
+  open(statement)
+  await wait(10)
+  expect(screen.getByRole('heading', { name: 'Nenhum lançamento nesta carteira' })).toBeTruthy()
+  for (const [from, to] of [
+    ['2026-12-01', ''],
+    ['', '2026-12-01'],
+  ] as const) {
+    await filter(from, to)
+    expect(screen.getByRole('heading', { name: 'Nenhum lançamento neste período' })).toBeTruthy()
+  }
+})
+
+it.each(['2026-02-31', 'amanha', '0202-12-01'])('extrato: %s no endereço não filtra', async (day) => {
+  const asked = spyStatement()
+  open(`${statement}?de=${day}&ate=${day}`)
+  await wait(10)
+  expect(asked.at(-1)).toEqual({})
+  expect(period()).toEqual(['', ''])
+})
+
+it('extrato: começo depois do fim avisa e não faz pedido', async () => {
+  const asked = spyStatement()
+  open(`${statement}?de=2026-12-31&ate=2026-12-01`)
+  await wait(15_000)
+  expect(asked).toEqual([])
+  expect(screen.getByRole('alert').textContent).toBe('Escolha uma data inicial que não seja depois da final.')
+  await filter('2026-12-01', '2026-12-31')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('link', { name: /Bruno Fictício/ })).toBeTruthy()
+})
+
+it('extrato: ano incompleto não filtra', async () => {
+  const asked = spyStatement()
+  const { router } = open(`${statement}?de=2026-12-01`)
+  await wait(10)
+  asked.length = 0
+  await filter('0202-12-01', '')
+  expect(asked).toEqual([])
+  expect(router.state.location.search).toBe('?de=2026-12-01')
+})
+
+it('extrato: ao voltar a outra entrada do extrato, os campos acompanham o endereço', async () => {
+  const { router } = open(statement)
+  await wait(10)
+  // O link "Ir para o conteúdo" cria uma entrada a mais sem trocar de tela.
+  await act(() => router.navigate(`${statement}#conteudo`))
+  await filter('2026-12-20', '2026-12-31')
+  await act(() => router.navigate(`${statement}?de=2026-12-20&ate=2026-12-31#conteudo`))
+  await filter('2026-12-21', '2026-12-30')
+  await act(() => router.navigate(-1))
+  await wait(10)
+  expect(period()).toEqual(['2026-12-20', '2026-12-31'])
+  await act(() => router.navigate(-1))
+  await wait(10)
+  expect(period()).toEqual(['', ''])
 })
