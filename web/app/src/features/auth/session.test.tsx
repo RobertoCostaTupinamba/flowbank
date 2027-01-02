@@ -5,7 +5,7 @@ import { delay, http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../api'
 import { me } from './mocks'
-import { signal } from './session'
+import { leaving, signal } from './session'
 import { open, problem, setup } from './testing'
 
 const server = setup()
@@ -36,7 +36,7 @@ function watch() {
   }
 }
 // Segura a resposta até o teste soltar.
-function held(method: 'get' | 'post', path: string, response: () => Response) {
+function held(method: 'get' | 'post' | 'delete', path: string, response: () => Response) {
   let release!: () => void
   const gate = new Promise<void>((resolve) => (release = resolve))
   let calls = 0
@@ -64,6 +64,12 @@ async function home() {
   const app = open('/')
   await screen.findByText(/Bruno Fictício/)
   return app
+}
+
+async function login({ user }: Pick<ReturnType<typeof open>, 'user'>) {
+  await user.type(screen.getByLabelText('E-mail'), 'ana@exemplo.test')
+  await user.type(screen.getByLabelText('Senha'), 'uma senha comprida')
+  await user.click(screen.getByRole('button', { name: 'Entrar' }))
 }
 
 describe('sessão que acabou', () => {
@@ -538,12 +544,6 @@ describe('por que a tela "Entrar" apareceu', () => {
     await h1('Entrar')
     return app
   }
-  async function login({ user }: Pick<ReturnType<typeof open>, 'user'>) {
-    await user.type(screen.getByLabelText('E-mail'), 'ana@exemplo.test')
-    await user.type(screen.getByLabelText('Senha'), 'uma senha comprida')
-    await user.click(screen.getByRole('button', { name: 'Entrar' }))
-  }
-
   it('a sessão acabou com a tela aberta: diz, sem nada da pessoa', async () => {
     await expired()
     expect(notice()).toBe(NOTICE)
@@ -616,11 +616,14 @@ describe('por que a tela "Entrar" apareceu', () => {
     await user.click(screen.getByRole('button', { name: 'Sair' }))
     await h1('Entrar')
     expect(checks).toBe(4)
+    // A resposta atrasada é do botão: sem esperar, o aviso de saída cai no teste seguinte.
+    await waitFor(() => expect(leaving.current).toBe(false))
     expect(notice()).toBeUndefined()
   })
 
   it('uma sessão que acabou antes não explica a saída de agora', async () => {
     const app = await expired()
+    expect(notice()).toBe(NOTICE)
     server.resetHandlers()
     await login(app)
     await screen.findByText(/Bruno Fictício/)
@@ -631,5 +634,179 @@ describe('por que a tela "Entrar" apareceu', () => {
     open('/')
     await h1('Entrar')
     expect(notice()).toBeUndefined()
+  })
+})
+
+describe('"Sair" com a resposta a caminho', () => {
+  const done = () => new HttpResponse(null, { status: 204 })
+  const title = () => screen.queryByRole('heading', { level: 1 })?.textContent
+  const marker = () => localStorage.getItem('flowbank.user')
+  async function leaveSlowly(response: () => Response = done) {
+    const app = await home()
+    const logout = held('delete', '/sessions/current', response)
+    await app.user.click(screen.getByRole('button', { name: 'Sair' }))
+    await waitFor(() => expect(logout.calls()).toBe(1))
+    return { ...app, logout }
+  }
+  type Slow = Awaited<ReturnType<typeof leaveSlowly>>
+  // Como o Voltar do navegador depois de entrar: a área protegida sai da tela, com o botão.
+  const goOut = ({ router }: Slow) => act(() => router.navigate('/entrar'))
+  // Solta a resposta e espera o botão acabar, para nada sobrar para o teste seguinte.
+  async function answer({ logout }: Slow) {
+    await logout.release()
+    await waitFor(() => expect(leaving.current).toBe(false))
+    await pause()
+  }
+  async function register({ router, user }: Slow) {
+    await act(() => router.navigate('/cadastro'))
+    await user.type(screen.getByLabelText('E-mail'), 'ana@exemplo.test')
+    await user.type(screen.getByLabelText('Seu nome'), 'Ana Fictícia')
+    await user.type(screen.getByLabelText('Senha'), 'uma senha comprida')
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+  }
+
+  // Como o servidor e o navegador: entrar grava o cookie da sessão, a resposta do Sair o apaga, e sem ele o /me é 401.
+  function cookie() {
+    const jar = { session: true, entries: 0 }
+    const enter =
+      (body: object, status = 200) =>
+      () => {
+        jar.entries++
+        jar.session = true
+        return HttpResponse.json(body, { status })
+      }
+    server.use(
+      http.get('*/v1/me', () => (jar.session ? HttpResponse.json(me) : unauthenticated())),
+      http.post('*/v1/users', enter(me, 201)),
+      http.post('*/v1/sessions', enter({ stage: 'full' })),
+      http.post('*/v1/sessions/current/second-factor', enter({ stage: 'full' })),
+    )
+    const clear = (response: () => Response) => () => {
+      jar.session = false
+      return response()
+    }
+    return { jar, clear }
+  }
+  // Entrou, e continua dentro depois de a aplicação perguntar de novo quem é.
+  async function stayedIn({ client }: Slow) {
+    await h1('Visão geral')
+    await act(() => client.refetchQueries({ queryKey: ['me'] }))
+    await pause()
+    expect(title()).toBe('Visão geral')
+    expect(marker()).toBe(me.id)
+  }
+  async function sendCode({ router, user }: Slow) {
+    await act(() => router.navigate('/entrar/codigo'))
+    await user.type(screen.getByLabelText('Código'), '123456')
+    await user.click(screen.getByRole('button', { name: 'Continuar' }))
+  }
+
+  it.each([
+    ['entra', login],
+    ['se cadastra', register],
+    ['manda o código', sendCode],
+  ])('quem %s antes da resposta: o pedido só sai depois dela, e a pessoa fica dentro', async (_, enter) => {
+    const { jar, clear } = cookie()
+    const app = await leaveSlowly(clear(done))
+    await goOut(app)
+    await enter(app)
+    await pause()
+    expect(jar.entries).toBe(0)
+    await answer(app)
+    await stayedIn(app)
+    expect(jar.entries).toBe(1)
+  })
+
+  it('o Sair recusado confere a sessão antes de o login sair, sem um esperar o outro para sempre', async () => {
+    const { jar, clear } = cookie()
+    const app = await leaveSlowly(clear(unauthenticated))
+    await goOut(app)
+    await login(app)
+    await pause()
+    expect(jar.entries).toBe(0)
+    await answer(app)
+    await stayedIn(app)
+    expect(app.logout.calls()).toBe(1)
+  })
+
+  it.each([
+    ['com 503', () => HttpResponse.json({ title: 'x', status: 503, code: 'temporarily_unavailable' }, { status: 503 })],
+    ['sem resposta', () => HttpResponse.error()],
+  ])('o Sair que falha %s não prende o login', async (_, failure) => {
+    const { jar } = cookie()
+    const app = await leaveSlowly(failure)
+    await goOut(app)
+    await login(app)
+    await pause()
+    expect(jar.entries).toBe(0)
+    await answer(app)
+    await stayedIn(app)
+  })
+
+  it('o Sair que nunca responde segura o login só até o prazo do cliente', async () => {
+    const { jar } = cookie()
+    const app = await home()
+    server.use(http.delete('*/v1/sessions/current', () => new Promise<never>(() => {})))
+    // O próximo prazo pedido é o do DELETE: aqui ele vence quando o teste mandar.
+    const deadline = new AbortController()
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal)
+    await app.user.click(screen.getByRole('button', { name: 'Sair' }))
+    await act(() => app.router.navigate('/entrar'))
+    await login(app)
+    await pause()
+    expect(jar.entries).toBe(0)
+    await act(async () => deadline.abort())
+    await h1('Visão geral')
+    expect(jar.entries).toBe(1)
+  })
+
+  it('com o marcador de outra pessoa a saída não vale, e o botão volta a funcionar', async () => {
+    const app = await leaveSlowly()
+    localStorage.setItem('flowbank.user', bia.id)
+    await answer(app)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Sair' }).disabled).toBe(false)
+  })
+
+  it('outra pessoa entrou em outra aba: a sessão e o marcador dela ficam', async () => {
+    const app = await leaveSlowly(unauthenticated)
+    await goOut(app)
+    localStorage.setItem('flowbank.user', bia.id)
+    server.use(http.get('*/v1/me', () => HttpResponse.json(bia)))
+    await answer(app)
+    expect(app.logout.calls()).toBe(1)
+    expect(marker()).toBe(bia.id)
+  })
+
+  it('trocar de tela dentro da área protegida não perde a saída', async () => {
+    const app = await leaveSlowly()
+    await act(() => app.router.navigate('/carteiras'))
+    await answer(app)
+    await h1('Entrar')
+    expect(marker()).toBeNull()
+  })
+
+  it('quem foi para uma tela sem sessão e voltou antes da resposta sai do mesmo jeito', async () => {
+    const app = await leaveSlowly()
+    await goOut(app)
+    await act(() => app.router.navigate('/'))
+    await screen.findByText(/Bruno Fictício/)
+    await answer(app)
+    await h1('Entrar')
+    expect(marker()).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('quem ficou fora também saiu: nada guardado, e a volta não fala em sessão encerrada', async () => {
+    const app = await leaveSlowly()
+    await goOut(app)
+    await answer(app)
+    expect(marker()).toBeNull()
+    expect(app.client.getQueryCache().getAll()).toEqual([])
+    app.unmount()
+    server.use(problem('get', '/me', 401, 'unauthenticated'))
+    open('/')
+    await h1('Entrar')
+    await pause()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
