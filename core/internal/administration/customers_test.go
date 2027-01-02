@@ -70,7 +70,9 @@ type answer struct {
 func (w *world) get(t *testing.T, token, path string) (a answer) {
 	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1"+path, nil)
-	r.AddCookie(&http.Cookie{Name: session.CookieName("admin"), Value: token}) //nolint:gosec // é o pedido do navegador
+	if token != "" { // sem sessão, o pedido vai sem cookie
+		r.AddCookie(&http.Cookie{Name: session.CookieName("admin"), Value: token}) //nolint:gosec // é o pedido do navegador
+	}
 	rec := httptest.NewRecorder()
 	w.handler.ServeHTTP(rec, r)
 	if err := json.Unmarshal(rec.Body.Bytes(), &a); err != nil {
@@ -339,5 +341,54 @@ func TestNoEventNoData(t *testing.T) {
 	// A contagem é da mesma transação do evento: se ele não entra, ela também não.
 	if n := w.count(t, "SELECT count(*) FROM auth_counters WHERE bucket LIKE '%:' || $1", admin.ID.String()); n != 0 {
 		t.Errorf("%d counters, want none: the count outlived its event", n)
+	}
+}
+
+func TestLookupDenied(t *testing.T) {
+	w := start(t)
+	ana := coretest.Customer(t, w.PG)
+	wallet := coretest.Wallet(t, w.PG, ana.ID)
+	admin, full := w.signIn(t)
+	// Pelo dono do banco, porque o papel do admin não cria sessão de cliente.
+	open := func(who uuid.UUID, audience, stage string) (token string) {
+		if err := db.InTx(t.Context(), w.Owner, func(tx pgx.Tx) (err error) {
+			token, err = session.Create(t.Context(), tx, who, 0, audience, stage, false)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	paths := []string{"/customers?q=" + url.QueryEscape(ana.Email), "/customers/" + ana.ID.String()}
+
+	for name, token := range map[string]string{
+		"no session": "",
+		// O token vai no cookie do admin: no cookie do cliente, seria o mesmo que não ter sessão.
+		"customer session":    open(ana.ID, "app", "full"),
+		"admin password only": open(admin.ID, "admin", "password"),
+	} {
+		for _, path := range paths {
+			a := w.get(t, token, path)
+			if a.status != http.StatusUnauthorized || a.Code != "unauthenticated" {
+				t.Errorf("%s: %s: got %d %s, want 401", name, path, a.status, a.raw)
+			}
+			for _, secret := range []string{ana.ID.String(), ana.Email, ana.Name, wallet.String()} {
+				if strings.Contains(a.raw, secret) {
+					t.Errorf("%s: %s: %q left: %s", name, path, secret, a.raw)
+				}
+			}
+		}
+	}
+	if n := w.count(t, "SELECT count(*) FROM auth_counters WHERE bucket LIKE 'customer_lookup:%'"); n != 0 {
+		t.Errorf("%d lookup counters, want none", n)
+	}
+	if n := w.count(t, "SELECT count(*) FROM outbox_events WHERE data->>'action' = 'customer_viewed'"); n != 0 {
+		t.Errorf("%d events, want none", n)
+	}
+	// A autenticação vem antes da rota, então um caminho errado também daria 401: com a sessão completa, os dois atendem.
+	for _, path := range paths {
+		if a := w.get(t, full, path); a.status != http.StatusOK || !strings.Contains(a.raw, ana.Email) {
+			t.Errorf("full session: %s: got %d %s", path, a.status, a.raw)
+		}
 	}
 }
