@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery, type QueryClient } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -289,8 +289,8 @@ describe('portão da sessão', () => {
   })
 
   it('voltar de novo durante a conferência faz valer a resposta mais nova', async () => {
-    const reload = vi.fn()
-    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, reload })
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, replace })
     await inside()
     const title = screen.getByRole('heading', { level: 1 })
     // O primeiro pedido saiu antes da troca de conta; o segundo, depois.
@@ -311,7 +311,7 @@ describe('portão da sessão', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
     expect(shown(title)).toBe(false)
     await act(async () => releases[1]!())
-    await waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    await waitFor(() => expect(replace).toHaveBeenCalledOnce())
     expect(shown(title)).toBe(false)
   })
 
@@ -331,19 +331,26 @@ describe('portão da sessão', () => {
     Reflect.deleteProperty(page, 'scrollTop')
   })
 
-  it('outra pessoa na mesma sessão recarrega a página', async () => {
-    const reload = vi.fn()
-    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, reload })
-    await inside()
-    const title = screen.getByRole('heading', { level: 1 })
+  it('outra pessoa na mesma sessão recarrega na tela inicial, sem consultar cliente', async () => {
+    const replace = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, replace })
+    open('/clientes/019b5170-0a00-7000-8000-000000000001')
+    const title = await h1('Cliente')
     server.use(
       http.get('*/v1/me', () =>
         HttpResponse.json({ id: '019b5170-0a00-7000-8000-000000000099', email: 'outra@exemplo.test', display_name: 'Outra' }),
       ),
     )
     await focusWindow()
-    await waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith('/'))
     expect(shown(title)).toBe(false)
+    // A página recarregada começa neste endereço, sem nada em memória.
+    cleanup()
+    requests.length = 0
+    open(replace.mock.calls[0]![0] as string)
+    await h1('Clientes')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(requests.filter((request) => request.includes('/v1/customers'))).toEqual([])
   })
 })
 

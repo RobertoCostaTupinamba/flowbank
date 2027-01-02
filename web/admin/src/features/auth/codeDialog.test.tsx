@@ -20,6 +20,7 @@ afterEach(() => {
   server.resetHandlers()
   requests.length = 0
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 afterAll(() => server.close())
 
@@ -112,12 +113,13 @@ describe.each(screens)('diálogo do código $name', (where) => {
   })
 
   it('com outra pessoa na sessão, não reaparece e nada sai sozinho', async () => {
-    const reload = vi.fn()
+    vi.stubEnv('BASE_URL', '/admin/')
+    const replace = vi.fn()
     const { field } = await askCode(where)
-    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, reload })
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, replace })
     const release = await comeBack('019b5170-0a00-7000-8000-000000000099')
     await release()
-    await waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith('/admin/'))
     expect(field.closest('[hidden]')).not.toBeNull()
     expect(codeDialog()).toBeNull()
     expect(requests).toEqual(['GET /v1/me'])

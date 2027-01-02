@@ -38,8 +38,9 @@ export function SessionGate({ children }: { children: ReactNode }) {
     try {
       const { id } = await currentUser()
       if (mine !== turn.current) return
-      // O cookie agora é de outra pessoa: a tela continua escondida até a página recarregar.
-      if (person.current && person.current !== id) return window.location.reload()
+      // O cookie agora é de outra pessoa: a tela continua escondida até a página recarregar, na inicial, porque
+      // o endereço atual é o que a anterior via e abriria a consulta (auditada) no nome desta.
+      if (person.current && person.current !== id) return window.location.replace(import.meta.env.BASE_URL)
       person.current = signedIn.id = id
       setEntered(true)
       setCheck('ok')
