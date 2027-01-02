@@ -339,15 +339,40 @@ func (f *flow) administrator(t *testing.T) {
 	_, phone := f.createAdmin(t, "rita@example.com", name, "uma senha bem longa")
 	r := f.start(t, f.secrets(t, "core admin"), "core admin")
 	f.ready(t, "http://"+r.addr+"/readyz")
-	a := &flow{world: f.world, api: "http://" + r.addr, owner: f.owner, contract: contract(t, "admin"), later: laterForAdmins}
+	a := &flow{world: f.world, api: "http://" + r.addr, owner: f.owner, contract: contract(t, "admin"), later: laterForAdmins, want: f.want}
 	rita := &customer{name: name, cookies: map[string]string{}}
 	a.login(t, rita, "second_factor")
 	a.must(t, http.StatusUnauthorized, rita, http.MethodGet, "/v1/me", "", "")
 	a.must(t, http.StatusOK, rita, http.MethodPost, "/v1/sessions/current/second-factor", "", code(phone.code(t)))
 	a.must(t, http.StatusOK, rita, http.MethodPost, "/v1/sessions/current/step-up", "", code(phone.code(t)))
 	a.must(t, http.StatusOK, rita, http.MethodGet, "/v1/me", "", "")
+	a.findsCustomer(t, rita, f.people[0])
 	a.implemented(t, rita)
 	a.login(t, rita, "second_factor")
+}
+
+// findsCustomer busca who pelo e-mail e abre a ficha, que mostra as carteiras dele com o saldo de cada uma.
+func (f *flow) findsCustomer(t *testing.T, admin, who *customer) {
+	t.Helper()
+	found := f.must(t, http.StatusOK, admin, http.MethodGet, "/v1/customers?q="+strings.ToLower(who.name)+"@example.com", "", "")
+	if len(found.Items) != 1 || found.Items[0].ID != who.id {
+		t.Fatalf("search for %s: got %s", who.name, found.raw)
+	}
+	r := f.must(t, http.StatusOK, admin, http.MethodGet, "/v1/customers/"+who.id.String(), "", "")
+	var detail struct{ Wallets []reply }
+	if err := json.Unmarshal([]byte(r.raw), &detail); err != nil {
+		t.Fatal(err)
+	}
+	var got []uuid.UUID
+	for _, w := range detail.Wallets {
+		got = append(got, w.ID)
+		if w.BalanceCents != f.want[w.ID] {
+			t.Errorf("wallet %s of %s: got %d, want %d", w.ID, who.name, w.BalanceCents, f.want[w.ID])
+		}
+	}
+	if !slices.Equal(got, who.wallets) {
+		t.Errorf("wallets of %s: got %v, want %v", who.name, got, who.wallets)
+	}
 }
 
 // TestFlow é a etapa 1 inteira, pelas rotas HTTP e pela página do provedor, com os binários de verdade.
@@ -491,9 +516,9 @@ func (f *flow) traced(t *testing.T) {
 var (
 	laterForCustomers = map[string]bool{"lowerDailyLimit": true, "requestReversal": true, "listReversalRequests": true}
 	laterForAdmins    = map[string]bool{
-		"findCustomer": true, "getCustomer": true, "listCustomerTransactions": true, "listDeposits": true, "listActions": true,
-		"createAction": true, "confirmAction": true, "denyAction": true, "listReversalRequests": true, "approveReversal": true,
-		"denyReversal": true, "listAlerts": true, "resolveAlert": true, "getSystemStatus": true,
+		"listCustomerTransactions": true, "listDeposits": true, "listActions": true, "createAction": true, "confirmAction": true,
+		"denyAction": true, "listReversalRequests": true, "approveReversal": true, "denyReversal": true, "listAlerts": true,
+		"resolveAlert": true, "getSystemStatus": true,
 	}
 )
 
