@@ -15,7 +15,10 @@ import { ReversalsScreen } from './features/reversals/ReversalsScreen'
 
 const title = 'Administração FlowBank'
 
-const links = [{ to: '/clientes', label: 'Clientes' }]
+const links = [
+  { to: '/clientes', label: 'Clientes' },
+  { to: '/atos', label: 'Atos' },
+]
 
 export const routes: RouteObject[] = [
   {

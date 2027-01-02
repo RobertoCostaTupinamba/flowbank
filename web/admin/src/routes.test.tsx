@@ -48,7 +48,7 @@ it.each(['/', '/entrar', '/nao-existe'])('o título da aba de %s termina em "· 
   expect(document.title).toMatch(/· Administração FlowBank$/)
 })
 
-it('o menu só tem Clientes, e / leva a /clientes', async () => {
+it('o menu tem Clientes e Atos, e / leva a /clientes', async () => {
   const router = createMemoryRouter(routes, { initialEntries: ['/'] })
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -56,6 +56,6 @@ it('o menu só tem Clientes, e / leva a /clientes', async () => {
     </QueryClientProvider>,
   )
   const menu = await screen.findByRole('navigation', { name: 'Principal' })
-  expect([...menu.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Clientes'])
+  expect([...menu.querySelectorAll('a')].map((link) => link.textContent)).toEqual(['Clientes', 'Atos'])
   expect(router.state.location.pathname).toBe('/clientes')
 })
