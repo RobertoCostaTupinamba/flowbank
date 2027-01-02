@@ -1,7 +1,7 @@
 import { StepUpDialog } from '@flowbank/shared/components'
 import { codeOf } from '@flowbank/shared/problem'
 import { useAttempt } from '@flowbank/shared/useAttempt'
-import { useState, type ReactNode, type SyntheticEvent } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { api } from '../../api'
 
 const stop = (event: SyntheticEvent) => event.stopPropagation()
@@ -17,6 +17,11 @@ export function useAct<T>({ send, onSuccess }: { send: () => Promise<T>; onSucce
   dialog: ReactNode // quem usa desenha na tela
 } {
   const [asking, setAsking] = useState(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => void (mounted.current = false)
+  }, [])
   const attempt = useAttempt({
     send,
     onSuccess,
@@ -39,7 +44,8 @@ export function useAct<T>({ send, onSuccess }: { send: () => Promise<T>; onSucce
           // Um reenvio por confirmação: se o servidor pedir o código de novo, a pessoa é perguntada de novo.
           onSuccess={() => {
             close()
-            attempt.mutate()
+            // A tela pode ter saído enquanto o código era conferido: sem ela, o ato não é mais pedido.
+            if (mounted.current) attempt.mutate()
           }}
           onCancel={close}
           // Quem encerra sessão é o SessionGate.
