@@ -15,6 +15,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	adminserver "flowbank/core/internal/adminapi/server"
+	"flowbank/core/internal/administration"
 	appserver "flowbank/core/internal/appapi/server"
 	"flowbank/core/internal/deposits"
 	"flowbank/core/internal/identity"
@@ -188,7 +189,7 @@ func work(ctx context.Context) error {
 		{Name: "o leitor dos retornos", Run: func(ctx context.Context) error { return feedback.Run(ctx, js) }},
 	}
 	for _, module := range []func(*pgxpool.Pool, jetstream.JetStream) ([]process.Loop, error){
-		deposits.Loops, notifications.Loops, identity.Loops,
+		deposits.Loops, notifications.Loops, identity.Loops, administration.Loops,
 	} {
 		more, err := module(pool, js)
 		if err != nil {
