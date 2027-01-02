@@ -50,8 +50,8 @@ async function inside() {
   return app
 }
 
-const problem = (method: 'get' | 'post' | 'delete', path: string, status: number, code: string) =>
-  http[method](`*/v1${path}`, () => HttpResponse.json({ title: `Mensagem de ${code}.`, status, code }, { status }))
+const problem = (method: 'get' | 'post' | 'delete', path: string, status: number, code: string, options?: { once: boolean }) =>
+  http[method](`*/v1${path}`, () => HttpResponse.json({ title: `Mensagem de ${code}.`, status, code }, { status }), options)
 
 // Segura o GET /me até o teste soltar.
 function holdMe() {
@@ -172,11 +172,63 @@ describe('portão da sessão', () => {
 
   it('401 em outro pedido limpa os dados e avisa quem estava dentro', async () => {
     const app = await inside()
-    server.use(problem('get', '/deposits', 401, 'unauthenticated'))
+    server.use(problem('get', '/deposits', 401, 'unauthenticated'), problem('get', '/me', 401, 'unauthenticated'))
     await act(() => api.GET('/deposits').catch(() => {}))
     await h1('Entrar')
     expect(screen.getByRole('alert').textContent).toBe(ENDED)
     expect(app.client.getQueryCache().getAll()).toEqual([])
+  })
+
+  it('um 401 de passagem, na troca do token, não encerra a sessão', async () => {
+    const app = await inside()
+    server.use(problem('get', '/deposits', 401, 'unauthenticated'), problem('get', '/me', 401, 'unauthenticated', { once: true }))
+    await act(() => api.GET('/deposits').catch(() => {}))
+    // Passa da pausa entre as duas conferências: um pedido a mais já teria saído.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)))
+    await waitFor(() => expect(shown(screen.getByRole('heading', { level: 1, name: 'Clientes' }))).toBe(true))
+    expect(app.client.getQueryData(['clientes'])).toBeTruthy()
+    expect(requests).toEqual(['GET /v1/deposits', 'GET /v1/me', 'GET /v1/me'])
+  })
+
+  it('a segunda conferência espera a escrita em voo terminar', async () => {
+    await inside()
+    // A confirmação do código troca o token: até ela responder, o GET /me leva o anterior.
+    let rotated = false
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    server.use(
+      problem('get', '/deposits', 401, 'unauthenticated'),
+      http.post('*/v1/sessions/current/step-up', async () => {
+        await gate
+        rotated = true
+        return HttpResponse.json({ stage: 'full' })
+      }),
+      http.get('*/v1/me', () =>
+        rotated
+          ? HttpResponse.json({ id: '019b5170-0a00-7000-8000-000000000001', email: 'admin@exemplo.test', display_name: 'Admin' })
+          : HttpResponse.json({ title: 'Entre.', status: 401, code: 'unauthenticated' }, { status: 401 }),
+      ),
+    )
+    const write = api.POST('/sessions/current/step-up', { body: { code: '123456' } })
+    await act(() => api.GET('/deposits').catch(() => {}))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)))
+    expect(requests.filter((request) => request === 'GET /v1/me')).toHaveLength(1)
+    await act(async () => {
+      release()
+      await write
+    })
+    await waitFor(() => expect(shown(screen.getByRole('heading', { level: 1, name: 'Clientes' }))).toBe(true))
+    expect(requests.filter((request) => request === 'GET /v1/me')).toHaveLength(2)
+  })
+
+  it('o 401 repetido só encerra depois da segunda conferência', async () => {
+    const app = await inside()
+    server.use(problem('get', '/deposits', 401, 'unauthenticated'), problem('get', '/me', 401, 'unauthenticated'))
+    await act(() => api.GET('/deposits').catch(() => {}))
+    await h1('Entrar')
+    expect(screen.getByRole('alert').textContent).toBe(ENDED)
+    expect(app.client.getQueryCache().getAll()).toEqual([])
+    expect(requests).toEqual(['GET /v1/deposits', 'GET /v1/me', 'GET /v1/me'])
   })
 
   it('401 de código errado não encerra a sessão', async () => {
