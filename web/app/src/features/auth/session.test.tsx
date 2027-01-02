@@ -665,27 +665,106 @@ describe('"Sair" com a resposta a caminho', () => {
     await user.click(screen.getByRole('button', { name: 'Criar conta' }))
   }
 
-  it.each([
-    ['entrou', login],
-    ['se cadastrou', register],
-  ])('quem %s de novo antes da resposta continua dentro', async (_, enter) => {
-    const app = await leaveSlowly()
-    await goOut(app)
-    await enter(app)
-    await screen.findByText(/Bruno Fictício/)
-    await answer(app)
+  // Como o servidor e o navegador: entrar grava o cookie da sessão, a resposta do Sair o apaga, e sem ele o /me é 401.
+  function cookie() {
+    const jar = { session: true, entries: 0 }
+    const enter =
+      (body: object, status = 200) =>
+      () => {
+        jar.entries++
+        jar.session = true
+        return HttpResponse.json(body, { status })
+      }
+    server.use(
+      http.get('*/v1/me', () => (jar.session ? HttpResponse.json(me) : unauthenticated())),
+      http.post('*/v1/users', enter(me, 201)),
+      http.post('*/v1/sessions', enter({ stage: 'full' })),
+      http.post('*/v1/sessions/current/second-factor', enter({ stage: 'full' })),
+    )
+    const clear = (response: () => Response) => () => {
+      jar.session = false
+      return response()
+    }
+    return { jar, clear }
+  }
+  // Entrou, e continua dentro depois de a aplicação perguntar de novo quem é.
+  async function stayedIn({ client }: Slow) {
+    await h1('Visão geral')
+    await act(() => client.refetchQueries({ queryKey: ['me'] }))
+    await pause()
     expect(title()).toBe('Visão geral')
     expect(marker()).toBe(me.id)
+  }
+  async function sendCode({ router, user }: Slow) {
+    await act(() => router.navigate('/entrar/codigo'))
+    await user.type(screen.getByLabelText('Código'), '123456')
+    await user.click(screen.getByRole('button', { name: 'Continuar' }))
+  }
+
+  it.each([
+    ['entra', login],
+    ['se cadastra', register],
+    ['manda o código', sendCode],
+  ])('quem %s antes da resposta: o pedido só sai depois dela, e a pessoa fica dentro', async (_, enter) => {
+    const { jar, clear } = cookie()
+    const app = await leaveSlowly(clear(done))
+    await goOut(app)
+    await enter(app)
+    await pause()
+    expect(jar.entries).toBe(0)
+    await answer(app)
+    await stayedIn(app)
+    expect(jar.entries).toBe(1)
   })
 
-  it('o DELETE recusado não é repetido contra quem entrou de novo', async () => {
-    const app = await leaveSlowly(unauthenticated)
+  it('o Sair recusado confere a sessão antes de o login sair, sem um esperar o outro para sempre', async () => {
+    const { jar, clear } = cookie()
+    const app = await leaveSlowly(clear(unauthenticated))
     await goOut(app)
     await login(app)
-    await screen.findByText(/Bruno Fictício/)
+    await pause()
+    expect(jar.entries).toBe(0)
     await answer(app)
+    await stayedIn(app)
     expect(app.logout.calls()).toBe(1)
-    expect(title()).toBe('Visão geral')
+  })
+
+  it.each([
+    ['com 503', () => HttpResponse.json({ title: 'x', status: 503, code: 'temporarily_unavailable' }, { status: 503 })],
+    ['sem resposta', () => HttpResponse.error()],
+  ])('o Sair que falha %s não prende o login', async (_, failure) => {
+    const { jar } = cookie()
+    const app = await leaveSlowly(failure)
+    await goOut(app)
+    await login(app)
+    await pause()
+    expect(jar.entries).toBe(0)
+    await answer(app)
+    await stayedIn(app)
+  })
+
+  it('o Sair que nunca responde segura o login só até o prazo do cliente', async () => {
+    const { jar } = cookie()
+    const app = await home()
+    server.use(http.delete('*/v1/sessions/current', () => new Promise<never>(() => {})))
+    // O próximo prazo pedido é o do DELETE: aqui ele vence quando o teste mandar.
+    const deadline = new AbortController()
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal)
+    await app.user.click(screen.getByRole('button', { name: 'Sair' }))
+    await act(() => app.router.navigate('/entrar'))
+    await login(app)
+    await pause()
+    expect(jar.entries).toBe(0)
+    await act(async () => deadline.abort())
+    await h1('Visão geral')
+    expect(jar.entries).toBe(1)
+  })
+
+  it('com o marcador de outra pessoa a saída não vale, e o botão volta a funcionar', async () => {
+    const app = await leaveSlowly()
+    localStorage.setItem('flowbank.user', bia.id)
+    await answer(app)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Sair' }).disabled).toBe(false)
   })
 
   it('outra pessoa entrou em outra aba: a sessão e o marcador dela ficam', async () => {

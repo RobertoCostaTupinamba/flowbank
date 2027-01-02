@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { api } from '../../api'
 import { codeOf } from './problems'
 import { rememberedUser, rememberUser } from './rememberUser'
-import { currentUser, entries, leaving, signal } from './session'
+import { currentUser, leaving, signal } from './session'
 
 const unauthenticated = (error: unknown) => {
   if (codeOf(error) !== 'unauthenticated') throw error
@@ -21,10 +21,9 @@ export function LogoutButton() {
     setBusy(true)
     setProblem(null)
     leaving.current = true
-    const entry = entries.current
     const owner = rememberedUser()
-    // Alguém entrou enquanto a resposta vinha, aqui ou em outra aba: a saída era da sessão anterior.
-    const replaced = () => entries.current !== entry || ![owner, null].includes(rememberedUser())
+    // Outra pessoa entrou em outra aba enquanto a resposta vinha: a saída era da sessão anterior.
+    const replaced = () => ![owner, null].includes(rememberedUser())
     try {
       await api.DELETE('/sessions/current').catch(async (error: unknown) => {
         unauthenticated(error)
@@ -43,7 +42,7 @@ export function LogoutButton() {
       return
     }
     leaving.current = false
-    if (replaced()) return
+    if (replaced()) return setBusy(false)
     signal('logout')
     // O botão pode ter saído da tela, e sem o SessionGate ninguém ouve o aviso: a limpeza não depende dele.
     queryClient.clear()
@@ -55,7 +54,7 @@ export function LogoutButton() {
       <button
         type="button"
         disabled={busy}
-        onClick={() => void leave()}
+        onClick={() => void (leaving.done = Promise.allSettled([leaving.done, leave()]))}
         className={`min-h-11 rounded-full bg-brand-dark px-4 font-semibold ${focusRing}`}
       >
         Sair
