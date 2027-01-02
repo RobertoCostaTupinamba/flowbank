@@ -21,20 +21,12 @@ export function CustomerScreen() {
   })
   // 400 é um id mal formado no endereço: para quem lê, é o mesmo que não existir.
   const missing = ['not_found', 'invalid_request'].includes(codeOf(customer.error) ?? '')
-  const data = customer.data
+  // Um "Atualizar" que volta "não encontrado" não deixa os dados antigos ao lado da mensagem.
+  const data = missing ? undefined : customer.data
   return (
     <div className="mx-auto flex max-w-md flex-col gap-6">
       <title>Cliente · Administração FlowBank</title>
       <h1 className="text-2xl font-bold">Cliente</h1>
-      <ProblemAlert problem={customer.error} />
-      {missing && (
-        <Link
-          to="/clientes"
-          className={`inline-flex min-h-11 items-center self-start rounded-sm font-semibold text-brand underline ${focusRing}`}
-        >
-          Voltar à busca
-        </Link>
-      )}
       {!data && !customer.error && <Skeleton />}
       {data && (
         <>
@@ -80,6 +72,16 @@ export function CustomerScreen() {
             </section>
           )}
         </>
+      )}
+      {/* Depois dos dados, junto do botão: a falha de um "Atualizar" aparece onde a pessoa está. */}
+      <ProblemAlert problem={customer.error} />
+      {missing && (
+        <Link
+          to="/clientes"
+          className={`inline-flex min-h-11 items-center self-start rounded-sm font-semibold text-brand underline ${focusRing}`}
+        >
+          Voltar à busca
+        </Link>
       )}
       {!missing && (
         <Button variant="secondary" className="self-start" disabled={customer.isFetching} onClick={() => void customer.refetch()}>

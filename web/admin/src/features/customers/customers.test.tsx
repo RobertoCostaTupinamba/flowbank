@@ -1,4 +1,4 @@
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -7,7 +7,6 @@ import { StrictMode } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { handlers } from '../../mocks/handlers'
-import { createQueryClient } from '../../queryClient'
 import { routes } from '../../routes'
 import type { components } from '../../schema'
 
@@ -62,7 +61,8 @@ const h1 = (name: string) => screen.findByRole('heading', { level: 1, name })
 const text = () => screen.getByRole('main').textContent!.replace(/\s/g, ' ')
 
 function open(path: string, { strict = false } = {}) {
-  const client = createQueryClient()
+  // Sem os padrões do admin: as opções que seguram os pedidos e o cache têm de estar na própria tela.
+  const client = new QueryClient()
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   const app = (
     <QueryClientProvider client={client}>
@@ -86,6 +86,7 @@ async function page() {
   return app
 }
 
+const follows = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 const update = () => screen.getByRole('button', { name: 'Atualizar' })
 const address = (app: ReturnType<typeof open>) => {
   const { pathname, search, hash, state } = app.router.state.location
@@ -212,8 +213,32 @@ describe('página do cliente', () => {
 
     problem('/customers/:userId', 429, 'rate_limited', { retryAfter: 30 })
     await app.user.click(update())
-    expect((await screen.findByRole('alert')).textContent).toContain('Mensagem de rate_limited.')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Mensagem de rate_limited.')
     expect(requests).toHaveLength(3)
+    // Junto do botão, depois dos dados: no fim da página, um aviso no topo não seria visto.
+    expect(follows(screen.getByRole('list', { name: 'Carteiras' }), alert)).toBe(true)
+    expect(follows(alert, update())).toBe(true)
+  })
+
+  it('"Atualizar" que volta "não encontrado" tira os dados da tela', async () => {
+    answer(detail)
+    const app = await page()
+    problem('/customers/:userId', 404, 'not_found')
+    await app.user.click(update())
+    expect((await screen.findByRole('alert')).textContent).toContain('Mensagem de not_found.')
+    expect(screen.queryByText('ana@exemplo.test')).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Carteiras' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Voltar à busca' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Atualizar' })).toBeNull()
+  })
+
+  it('sair da página tira o cliente do cache', async () => {
+    const app = await page()
+    expect(app.client.getQueryCache().getAll()).toHaveLength(1)
+    // Continua dentro do portão: não é ele que limpa.
+    await act(() => app.router.navigate('/clientes'))
+    await waitFor(() => expect(app.client.getQueryCache().getAll()).toEqual([]))
   })
 
   it('no StrictMode a chegada faz um pedido só', async () => {
