@@ -5,7 +5,7 @@ import { delay, http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../api'
 import { me } from './mocks'
-import { signal } from './session'
+import { leaving, signal } from './session'
 import { open, problem, setup } from './testing'
 
 const server = setup()
@@ -616,11 +616,14 @@ describe('por que a tela "Entrar" apareceu', () => {
     await user.click(screen.getByRole('button', { name: 'Sair' }))
     await h1('Entrar')
     expect(checks).toBe(4)
+    // A resposta atrasada é do botão: sem esperar, o aviso de saída cai no teste seguinte.
+    await waitFor(() => expect(leaving.current).toBe(false))
     expect(notice()).toBeUndefined()
   })
 
   it('uma sessão que acabou antes não explica a saída de agora', async () => {
     const app = await expired()
+    expect(notice()).toBe(NOTICE)
     server.resetHandlers()
     await login(app)
     await screen.findByText(/Bruno Fictício/)
