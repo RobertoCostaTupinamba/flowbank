@@ -42,7 +42,7 @@ func Handler(audience string, api http.Handler, static fs.FS, pool *pgxpool.Pool
 		otelhttp.WithPublicEndpointFn(func(*http.Request) bool { return true })))
 	mux.HandleFunc("GET /healthz", Healthz)
 	mux.HandleFunc("GET /readyz", Readyz(pool))
-	mux.Handle("/", serveStatic(static))
+	mux.Handle("/", serveStatic(audience, static))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", contentPolicy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")

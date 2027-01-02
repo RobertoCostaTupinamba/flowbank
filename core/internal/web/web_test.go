@@ -669,6 +669,23 @@ func TestStatic(t *testing.T) {
 	}
 }
 
+// Só o documento do admin não pode ser guardado; os arquivos com hash e o app do cliente seguem como estavam.
+func TestStaticCache(t *testing.T) {
+	files := fstest.MapFS{"index.html": {Data: []byte("app")}, "assets/main.js": {Data: []byte("main()")}}
+	for _, tc := range []struct{ audience, path, want string }{
+		{"admin", "/", "no-store"},
+		{"admin", "/clientes/" + id, "no-store"},
+		{"admin", "/assets/main.js", "no-cache"},
+		{"app", "/", "no-cache"},
+		{"app", "/assets/main.js", "no-cache"},
+	} {
+		res := send(web.Handler(tc.audience, nil, files, nil), "GET", tc.path, "", nil)
+		if got := res.Header.Get("Cache-Control"); res.Status != 200 || got != tc.want {
+			t.Errorf("%s %s: %d %q, want %q", tc.audience, tc.path, res.Status, got, tc.want)
+		}
+	}
+}
+
 // O ServeMux mandaria um redirecionamento em HTML, e o ServeFileFS, um 400 em texto puro.
 func TestUncleanPaths(t *testing.T) {
 	h := web.Handler("app", http.NotFoundHandler(), fstest.MapFS{"index.html": {Data: []byte("app")}}, nil)
