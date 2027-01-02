@@ -3,8 +3,7 @@ import { codeOf } from '@flowbank/shared/problem'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { api } from '../../api'
-import { deadline, onSignal } from './session'
+import { currentUser, deadline, onSignal } from './session'
 
 const IDLE_MS = 15 * 60_000
 // `click` e `input` cobrem leitor de tela e ditado.
@@ -37,7 +36,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     }
     setCheck('checking')
     try {
-      const { id } = (await api.GET('/me')).data!
+      const { id } = await currentUser()
       if (mine !== turn.current) return
       // O cookie agora é de outra pessoa: a tela continua escondida até a página recarregar.
       if (person.current && person.current !== id) return window.location.reload()
@@ -45,16 +44,17 @@ export function SessionGate({ children }: { children: ReactNode }) {
       setEntered(true)
       setCheck('ok')
     } catch (error) {
-      // O 401 chega pelo aviso de session.ts.
-      if (mine === turn.current && codeOf(error) !== 'unauthenticated') setCheck({ error })
+      if (mine !== turn.current) return
+      if (codeOf(error) === 'unauthenticated') finish()
+      else setCheck({ error })
     }
-  }, [])
+  }, [finish])
 
   // Todo fim de sessão sai do portão, assim como o Voltar, um endereço que não existe ou um erro de tela:
   // é aqui que os dados saem da memória.
   useEffect(() => () => queryClient.clear(), [queryClient])
 
-  useEffect(() => onSignal((signal) => finish(signal === 'logout' ? 'out' : undefined)), [finish])
+  useEffect(() => onSignal((signal) => (signal === 'logout' ? finish('out') : void verify())), [finish, verify])
 
   useEffect(() => {
     // Pelo relógio, e não por um prazo só: o temporizador não anda com o computador suspenso.
