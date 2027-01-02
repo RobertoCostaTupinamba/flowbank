@@ -1,12 +1,13 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { api } from '../../api'
 import { handlers } from '../../mocks/handlers'
+import { createQueryClient } from '../../queryClient'
 import { routes } from '../../routes'
 
 const server = setupServer(...handlers)
@@ -27,9 +28,9 @@ const ENDED = 'Sua sessão terminou. Entre de novo para continuar.'
 const h1 = (name: string) => screen.findByRole('heading', { level: 1, name })
 const shown = (node: Element) => node.isConnected && !node.closest('[hidden]')
 
-function open(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const router = createMemoryRouter(routes, { initialEntries: [path] })
+function open(path: string, table = routes) {
+  const client = createQueryClient()
+  const router = createMemoryRouter(table, { initialEntries: [path] })
   render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
@@ -81,6 +82,16 @@ async function sendCode(app: Awaited<ReturnType<typeof login>>, code: string) {
   await app.user.type(screen.getByLabelText('Código'), code)
   await app.user.click(screen.getByRole('button', { name: 'Continuar' }))
 }
+
+function Probe() {
+  const { data } = useQuery({ queryKey: ['deposits'], queryFn: async () => (await api.GET('/deposits')).data! })
+  return <p>{data ? 'dado na tela' : 'buscando'}</p>
+}
+const withProbe = routes.map((group) =>
+  group.children?.some((route) => route.path === '/clientes')
+    ? ({ ...group, children: [...group.children, { path: '/sonda', element: <Probe /> }] } as RouteObject)
+    : group,
+)
 
 describe('entrar', () => {
   it('manda e-mail e senha, depois o código, e abre os clientes sem guardar nada', async () => {
@@ -202,6 +213,68 @@ describe('portão da sessão', () => {
     await waitFor(() => expect(shown(title)).toBe(true))
     expect(document.activeElement).toBe(button)
     expect(requests).toEqual(['GET /v1/me'])
+  })
+
+  it('voltar à aba ou à rede não refaz as consultas da tela: só o /me sai', async () => {
+    open('/sonda', withProbe)
+    await screen.findByText('dado na tela')
+    requests.length = 0
+    await showTab()
+    await act(async () => {
+      window.dispatchEvent(new Event('offline'))
+      window.dispatchEvent(new Event('online'))
+    })
+    await waitFor(() => expect(shown(screen.getByText('dado na tela'))).toBe(true))
+    expect(requests).toEqual(['GET /v1/me'])
+  })
+
+  it.each(['/entrar', '/nao-existe'])('sair do portão por %s tira os dados da memória', async (path) => {
+    const app = await inside()
+    await act(() => app.router.navigate(path))
+    expect(app.client.getQueryCache().getAll()).toEqual([])
+  })
+
+  it('voltar de novo durante a conferência faz valer a resposta mais nova', async () => {
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: window.location.origin, reload })
+    await inside()
+    const title = screen.getByRole('heading', { level: 1 })
+    // O primeiro pedido saiu antes da troca de conta; o segundo, depois.
+    const releases: (() => void)[] = []
+    let calls = 0
+    server.use(
+      http.get('*/v1/me', async () => {
+        const id = ++calls === 1 ? '019b5170-0a00-7000-8000-000000000001' : '019b5170-0a00-7000-8000-000000000099'
+        await new Promise<void>((resolve) => releases.push(resolve))
+        return HttpResponse.json({ id, email: 'admin@exemplo.test', display_name: 'Admin' })
+      }),
+    )
+    await focusWindow()
+    await waitFor(() => expect(releases).toHaveLength(1))
+    await focusWindow()
+    await waitFor(() => expect(releases).toHaveLength(2))
+    await act(async () => releases[0]!())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(shown(title)).toBe(false)
+    await act(async () => releases[1]!())
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    expect(shown(title)).toBe(false)
+  })
+
+  it('"Tentar de novo" devolve a rolagem de antes de a tela ser escondida', async () => {
+    const app = await inside()
+    // O jsdom não rola: um valor gravável no lugar.
+    const page = document.documentElement
+    Object.defineProperty(page, 'scrollTop', { configurable: true, writable: true, value: 300 })
+    server.use(problem('get', '/me', 503, 'temporarily_unavailable'))
+    await focusWindow()
+    await screen.findByRole('alert')
+    page.scrollTop = 0 // a página encurta e o navegador a leva ao topo
+    server.resetHandlers()
+    await app.user.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    await waitFor(() => expect(shown(screen.getByRole('heading', { level: 1, name: 'Clientes' }))).toBe(true))
+    expect(page.scrollTop).toBe(300)
+    Reflect.deleteProperty(page, 'scrollTop')
   })
 
   it('outra pessoa na mesma sessão recarrega a página', async () => {

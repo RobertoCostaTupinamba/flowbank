@@ -18,30 +18,27 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const [entered, setEntered] = useState(false)
   const [end, setEnd] = useState<'expired' | 'out'>()
   const person = useRef<string>(undefined)
-  const checking = useRef(false)
+  const turn = useRef(0)
   const focused = useRef<Element>(null)
   const scrolled = useRef(0)
 
-  // Limpa na hora, e não num efeito: nada que rode neste mesmo evento encontra dado para refazer.
-  const finish = useCallback(
-    (reason?: 'out') => {
-      queryClient.clear()
-      // Só quem já estava dentro tem o que ser avisado.
-      setEnd((decided) => decided ?? reason ?? (person.current ? 'expired' : 'out'))
-    },
-    [queryClient],
-  )
+  const finish = useCallback((reason?: 'out') => {
+    // Só quem já estava dentro tem o que ser avisado.
+    setEnd((decided) => decided ?? reason ?? (person.current ? 'expired' : 'out'))
+  }, [])
 
+  // Cada volta pede de novo e só a resposta mais nova vale: a anterior pode ser de antes de a conta mudar.
   const verify = useCallback(async () => {
-    if (checking.current) return
-    checking.current = true
-    if (person.current) {
-      focused.current ??= document.activeElement
+    const mine = ++turn.current
+    // Uma vez só: com a tela já escondida, a rolagem não é mais a dela.
+    if (person.current && !focused.current) {
+      focused.current = document.activeElement
       scrolled.current = document.documentElement.scrollTop
     }
     setCheck('checking')
     try {
       const { id } = (await api.GET('/me')).data!
+      if (mine !== turn.current) return
       // O cookie agora é de outra pessoa: a tela continua escondida até a página recarregar.
       if (person.current && person.current !== id) return window.location.reload()
       person.current = id
@@ -49,11 +46,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
       setCheck('ok')
     } catch (error) {
       // O 401 chega pelo aviso de session.ts.
-      if (codeOf(error) !== 'unauthenticated') setCheck({ error })
-    } finally {
-      checking.current = false
+      if (mine === turn.current && codeOf(error) !== 'unauthenticated') setCheck({ error })
     }
   }, [])
+
+  // Todo fim de sessão sai do portão, assim como o Voltar, um endereço que não existe ou um erro de tela:
+  // é aqui que os dados saem da memória.
+  useEffect(() => () => queryClient.clear(), [queryClient])
 
   useEffect(() => onSignal((signal) => finish(signal === 'logout' ? 'out' : undefined)), [finish])
 
@@ -75,7 +74,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     }
     deadline.passed = passed
     const timer = setInterval(passed, 1000)
-    // Na captura: antes da tela e antes do TanStack Query, que refaz consultas quando a aba volta.
+    // Na captura: o prazo é conferido antes de a tela tratar o mesmo evento.
     gestures.forEach((name) => window.addEventListener(name, interact, { capture: true, passive: true }))
     window.addEventListener('visibilitychange', comeBack, true)
     // Sem captura: ela traria também o foco de cada campo.
