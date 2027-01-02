@@ -215,6 +215,17 @@ describe('quem pode decidir', () => {
       expect(line.textContent).not.toMatch(/Você|administrador/)
     }
   })
+
+  it('um 401 passageiro no /me é conferido de novo, e os botões aparecem', async () => {
+    answer(() => page([item(1)]))
+    // O primeiro /me é o do portão; o segundo, o da fila.
+    let asked = 0
+    server.use(http.get('*/v1/me', () => (++asked === 2 ? problem(401, 'unauthenticated', 'Passageiro.') : undefined)))
+    open()
+    expect(await within(await row(1)).findByRole('button', { name: 'Confirmar' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(asked).toBe(3)
+  })
 })
 
 describe('decidir', () => {

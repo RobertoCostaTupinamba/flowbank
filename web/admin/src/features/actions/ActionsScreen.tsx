@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../../api'
 import type { components } from '../../schema'
+import { currentUser } from '../auth/session'
 import { useAct } from '../auth/useAct'
 
 type S = components['schemas']
@@ -59,7 +60,8 @@ export function ActionsScreen() {
     refetchOnWindowFocus: 'always',
   })
   const items = list.data?.pages.flatMap((page) => page.items)
-  const me = useQuery({ queryKey: ['me'], staleTime: Infinity, queryFn: async ({ signal }) => (await api.GET('/me', { signal })).data! })
+  // currentUser confere um 401 passageiro antes de desistir: o SessionGate não ouve o /me.
+  const me = useQuery({ queryKey: ['me'], staleTime: Infinity, queryFn: currentUser })
   // Na tela, e não na linha: depois de um 409 a linha some de "Aguardando" e o diálogo continua.
   const [asked, setAsked] = useState<{ action: Action; decision: Decision }>()
   const queryClient = useQueryClient()
