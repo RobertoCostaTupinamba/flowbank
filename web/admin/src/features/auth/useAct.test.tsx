@@ -1,9 +1,9 @@
 import { Button, Dialog, ProblemAlert, TextField } from '@flowbank/shared/components'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { useState } from 'react'
+import { StrictMode, useState } from 'react'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { api } from '../../api'
 import { handlers } from '../../mocks/handlers'
@@ -75,7 +75,12 @@ it('com código recente, envia uma vez só e entrega o que voltou', async () => 
 
 it('sem código recente, pede o código e envia de novo', async () => {
   server.use(needsCode({ once: true }))
-  const user = await send()
+  // StrictMode monta, desmonta e monta de novo: o reenvio não pode achar que a tela saiu.
+  const user = await send(
+    <StrictMode>
+      <Screen />
+    </StrictMode>,
+  )
   await confirmCode(user)
   expect(await screen.findByText('Feito: pending')).toBeTruthy()
   expect(requests).toEqual(['POST /v1/actions', 'POST /v1/sessions/current/step-up', 'POST /v1/actions'])
@@ -102,6 +107,36 @@ it('código errado mantém o diálogo e não reenvia', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe('Mensagem de invalid_code.')
   await settle()
   expect(codeDialog().open).toBe(true)
+  expect(requests).toEqual(['POST /v1/actions', 'POST /v1/sessions/current/step-up'])
+})
+
+it('sessão encerrada ao confirmar o código fecha o diálogo e não reenvia', async () => {
+  server.use(needsCode(), problem('/sessions/current/step-up', 401, 'unauthenticated'))
+  const user = await send()
+  await confirmCode(user)
+  await waitFor(() => expect(codeDialog().open).toBe(false))
+  await settle()
+  expect(screen.getByLabelText<HTMLInputElement>('Motivo').value).toBe('Conta invadida.')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(requests).toEqual(['POST /v1/actions', 'POST /v1/sessions/current/step-up'])
+})
+
+it('se a tela sai antes de o código ser aceito, não reenvia', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  server.use(
+    needsCode(),
+    http.post('*/v1/sessions/current/step-up', async () => {
+      await gate
+      return HttpResponse.json({ stage: 'full' })
+    }),
+  )
+  const user = await send()
+  await confirmCode(user)
+  await waitFor(() => expect(requests).toHaveLength(2))
+  cleanup()
+  release()
+  await settle()
   expect(requests).toEqual(['POST /v1/actions', 'POST /v1/sessions/current/step-up'])
 })
 
