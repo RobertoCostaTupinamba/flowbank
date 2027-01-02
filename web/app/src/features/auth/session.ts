@@ -10,7 +10,11 @@ export type Signal =
   | 'drop' // outra aba trocou de usuário: sumir agora, quem chamou recarrega
 
 // A pessoa tocou em "Sair" e a resposta está a caminho: um 401 agora não é a sessão que acabou sozinha.
-export const leaving = { current: false }
+export const leaving = { current: false, done: Promise.resolve<unknown>(undefined) }
+
+// Os pedidos que gravam o cookie da sessão. A resposta do "Sair" o apaga: saindo antes dela, o novo se perderia.
+// Só nesta aba. Cada pedido do "Sair" tem o prazo do cliente, então a espera acaba.
+const opensSession = ['/users', '/sessions', '/sessions/current/second-factor']
 
 const listeners = new Set<(signal: Signal) => void>()
 export const signal = (value: Signal) => listeners.forEach((listener) => listener(value))
@@ -27,7 +31,9 @@ const finish = (request: Request) => {
   if (request.method !== 'GET') writing--
 }
 api.use({
-  onRequest({ request }) {
+  async onRequest({ request, schemaPath }) {
+    // Antes de contar a escrita: o "Sair" espera as escritas terminarem, e os dois ficariam parados.
+    if (request.method === 'POST' && opensSession.includes(schemaPath)) await leaving.done
     noteRequest()
     if (request.method !== 'GET') writing++
   },
