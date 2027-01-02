@@ -3,7 +3,7 @@ import { codeOf } from '@flowbank/shared/problem'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { currentUser, deadline, onSignal } from './session'
+import { currentUser, deadline, onSignal, signedIn } from './session'
 
 const IDLE_MS = 15 * 60_000
 // `click` e `input` cobrem leitor de tela e ditado.
@@ -40,7 +40,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       if (mine !== turn.current) return
       // O cookie agora é de outra pessoa: a tela continua escondida até a página recarregar.
       if (person.current && person.current !== id) return window.location.reload()
-      person.current = id
+      person.current = signedIn.id = id
       setEntered(true)
       setCheck('ok')
     } catch (error) {
