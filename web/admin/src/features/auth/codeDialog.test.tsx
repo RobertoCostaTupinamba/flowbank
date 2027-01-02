@@ -90,7 +90,7 @@ describe.each(screens)('diálogo do código $name', (where) => {
     expect(field.value).toBe('123456')
   })
 
-  it('com outra pessoa na sessão, não reaparece e nada é enviado', async () => {
+  it('com outra pessoa na sessão, não reaparece e nada sai sozinho', async () => {
     const reload = vi.fn()
     const { field } = await askCode(where)
     vi.stubGlobal('location', { ...window.location, origin: window.location.origin, reload })
