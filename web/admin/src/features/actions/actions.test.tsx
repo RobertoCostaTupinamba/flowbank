@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -16,16 +16,20 @@ type S = components['schemas']
 const server = setupServer(...handlers)
 // A consulta de cada pedido à fila, na ordem.
 const lists: string[] = []
+// Os demais pedidos, menos o /me: decisões e consultas de cliente.
+const calls: string[] = []
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' })
   server.events.on('request:start', ({ request }) => {
     const url = new URL(request.url)
     if (request.method === 'GET' && url.pathname === '/v1/actions') lists.push(url.search)
+    else if (url.pathname !== '/v1/me') calls.push(`${request.method} ${url.pathname}${url.search}`)
   })
 })
 afterEach(() => {
   server.resetHandlers()
   lists.length = 0
+  calls.length = 0
   vi.useRealTimers()
 })
 afterAll(() => server.close())
@@ -158,6 +162,192 @@ describe('fila de atos', () => {
     await act(async () => void document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
     await row(2)
     await waitFor(() => expect(lists).toHaveLength(2))
+  })
+})
+
+const buttons = (element: Element) =>
+  within(element as HTMLElement)
+    .queryAllByRole('button')
+    .map((button) => button.textContent)
+
+const problem = (status: number, code: string, title: string) => HttpResponse.json({ title, status, code }, { status })
+
+const decide = (verb: 'confirm' | 'deny', reply: () => Response | Promise<Response>) =>
+  server.use(http.post(`*/v1/actions/:actionId/${verb}`, reply))
+
+// Abre o diálogo pelo botão da linha; o que volta é o diálogo aberto.
+async function ask(app: ReturnType<typeof open>, n: number, name: string) {
+  await app.user.click(await within(await row(n)).findByRole('button', { name }))
+  return screen.getByRole('dialog')
+}
+const press = (app: ReturnType<typeof open>, dialog: HTMLElement, name: string) =>
+  app.user.click(within(dialog).getByRole('button', { name }))
+const disabled = (dialog: HTMLElement, name: string) => within(dialog).getByRole<HTMLButtonElement>('button', { name }).disabled
+
+describe('quem pode decidir', () => {
+  it('pedido de outro confirma ou recusa; o próprio só desiste; decidido, ninguém', async () => {
+    answer(() => page([item(1), item(2, { requested_by: ME }), item(3, { status: 'applied', requested_by: ME })]))
+    open()
+    const other = await row(1)
+    await within(other).findByRole('button', { name: 'Confirmar' })
+    expect(buttons(other)).toEqual(['Ver cliente', 'Confirmar', 'Recusar'])
+    expect(within(other).getByText('Outro administrador')).toBeTruthy()
+    const own = await row(2)
+    expect(buttons(own)).toEqual(['Ver cliente', 'Desistir'])
+    expect(within(own).getByText('Você')).toBeTruthy()
+    expect(within(own).getByText('Outro administrador precisa confirmar.')).toBeTruthy()
+    const done = await row(3)
+    expect(buttons(done)).toEqual(['Ver cliente'])
+    expect(within(done).getByText('Você')).toBeTruthy()
+    expect(done.textContent).not.toContain('precisa confirmar')
+  })
+
+  it('sem o /me, não diz por quem nem oferece decisão, e mostra o erro', async () => {
+    answer(() => page([item(1), item(2, { requested_by: ME })]))
+    // O primeiro /me é o do portão; o segundo, o da fila.
+    server.use(http.get('*/v1/me', () => problem(503, 'temporarily_unavailable', 'Sem o /me.')))
+    server.use(http.get('*/v1/me', () => HttpResponse.json({ id: ME, email: 'a@exemplo.test', display_name: 'A' }), { once: true }))
+    open()
+    expect((await screen.findByRole('alert')).textContent).toContain('Sem o /me.')
+    for (const n of [1, 2]) {
+      const line = await row(n)
+      expect(buttons(line)).toEqual(['Ver cliente'])
+      expect(line.textContent).not.toMatch(/Você|administrador/)
+    }
+  })
+})
+
+describe('decidir', () => {
+  it('mostra o que vai acontecer antes de enviar; Voltar não envia nada', async () => {
+    answer(() => page([item(1)]))
+    const app = open()
+    const dialog = await ask(app, 1, 'Confirmar')
+    for (const shown of ['Desbloqueio de carteira', uuid(201), 'Motivo 1.', 'A carteira volta a enviar dinheiro na hora.'])
+      expect(dialog.textContent).toContain(shown)
+    await press(app, dialog, 'Voltar')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(calls).toEqual([])
+  })
+
+  it.each([
+    ['Confirmar', 'raise_limit', OTHER, 'confirm', 'O pedido passa a valer na hora.'],
+    ['Confirmar', 'unfreeze_wallet', OTHER, 'confirm', 'A carteira volta a enviar dinheiro na hora.'],
+    ['Recusar', 'unfreeze_wallet', OTHER, 'deny', 'O pedido é encerrado sem ser aplicado. A carteira continua bloqueada.'],
+    ['Recusar', 'raise_limit', OTHER, 'deny', 'O pedido é encerrado sem ser aplicado.'],
+    ['Desistir', 'unfreeze_wallet', ME, 'deny', 'O pedido é encerrado sem ser aplicado. A carteira continua bloqueada.'],
+  ] as const)('%s (%s): envia uma vez, fecha e refaz a lista', async (name, kind, requested_by, verb, consequence) => {
+    answer(() => page([item(1, { kind, requested_by })]))
+    const app = open()
+    const dialog = await ask(app, 1, name)
+    expect(within(dialog).getByText(consequence)).toBeTruthy()
+    answer(() => page([]))
+    await press(app, dialog, name)
+    expect(await screen.findByRole('heading', { name: 'Nenhum pedido aguardando.' })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(calls).toEqual([`POST /v1/actions/${uuid(101)}/${verb}`])
+    expect(lists).toHaveLength(2)
+  })
+
+  it('enquanto envia, nem o envio nem o Voltar nem o Esc funcionam', async () => {
+    answer(() => page([item(1)]))
+    let release = () => {}
+    decide('confirm', async () => {
+      await new Promise<void>((resolve) => (release = resolve))
+      return HttpResponse.json(item(1, { status: 'applied' }))
+    })
+    const app = open()
+    const dialog = await ask(app, 1, 'Confirmar')
+    await press(app, dialog, 'Confirmar')
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect([disabled(dialog, 'Confirmar'), disabled(dialog, 'Voltar')]).toEqual([true, true])
+    fireEvent(dialog, new Event('cancel', { cancelable: true }))
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    await act(async () => release())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('409: a lista se refaz, a linha sai e o diálogo fica com a mensagem', async () => {
+    answer(() => page([item(1)]))
+    decide('confirm', () => problem(409, 'already_decided', 'Este pedido já foi decidido, cancelado ou venceu.'))
+    const app = open()
+    const dialog = await ask(app, 1, 'Confirmar')
+    answer(() => page([]))
+    await press(app, dialog, 'Confirmar')
+    expect(await screen.findByRole('heading', { name: 'Nenhum pedido aguardando.' })).toBeTruthy()
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    expect(within(dialog).getByRole('alert').textContent).toContain('Este pedido já foi decidido, cancelado ou venceu.')
+    expect(dialog.textContent).toContain('Motivo 1.')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('outra recusa fica no diálogo, sem repetir o envio, e não passa para o próximo', async () => {
+    answer(() => page([item(1), item(2)]))
+    decide('confirm', () => problem(403, 'second_person_required', 'Outro administrador precisa confirmar este pedido.'))
+    const app = open()
+    const dialog = await ask(app, 1, 'Confirmar')
+    await press(app, dialog, 'Confirmar')
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('Outro administrador precisa confirmar este pedido.')
+    expect(calls).toHaveLength(1)
+    expect(lists).toHaveLength(1)
+    await press(app, dialog, 'Voltar')
+    expect(within(await ask(app, 2, 'Recusar')).queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('Ver cliente', () => {
+  const lookup = `GET /v1/customers?q=${uuid(201)}`
+
+  it('consulta só no clique e abre a ficha do dono', async () => {
+    answer(() => page([item(1), item(2, { wallet_id: null })]))
+    const app = open()
+    const line = await row(1)
+    expect(buttons(await row(2))).not.toContain('Ver cliente')
+    expect(calls).toEqual([])
+    await app.user.click(within(line).getByRole('button', { name: 'Ver cliente' }))
+    await screen.findByRole('heading', { level: 1, name: 'Cliente' })
+    expect(app.router.state.location.pathname).toBe(`/clientes/${uuid(1)}`)
+    expect(calls[0]).toBe(lookup)
+    expect(calls.filter((call) => call === lookup)).toHaveLength(1)
+  })
+
+  it('sem dono, avisa na linha', async () => {
+    answer(() => page([item(1)]))
+    server.use(http.get('*/v1/customers', () => HttpResponse.json({ items: [] })))
+    const app = open()
+    const line = await row(1)
+    await app.user.click(within(line).getByRole('button', { name: 'Ver cliente' }))
+    expect(await within(line).findByText('Não encontramos o dono desta carteira.')).toBeTruthy()
+    expect(app.router.state.location.pathname).toBe('/atos')
+  })
+
+  it('a falha aparece na linha', async () => {
+    answer(() => page([item(1)]))
+    server.use(http.get('*/v1/customers', () => problem(429, 'rate_limited', 'Muitas consultas.')))
+    const app = open()
+    const line = await row(1)
+    await app.user.click(within(line).getByRole('button', { name: 'Ver cliente' }))
+    expect((await within(line).findByRole('alert')).textContent).toContain('Muitas consultas.')
+    expect(calls).toEqual([lookup])
+  })
+
+  it('quem saiu da fila antes da resposta não é levado à ficha', async () => {
+    answer(() => page([item(1)]))
+    let release = () => {}
+    server.use(
+      http.get('*/v1/customers', async () => {
+        await new Promise<void>((resolve) => (release = resolve))
+        return HttpResponse.json({
+          items: [{ id: uuid(1), email: 'a@exemplo.test', display_name: 'A', created_at: '2026-12-20T12:00:00Z' }],
+        })
+      }),
+    )
+    const app = open()
+    await app.user.click(within(await row(1)).getByRole('button', { name: 'Ver cliente' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await act(() => app.router.navigate('/alertas'))
+    await act(async () => release())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(app.router.state.location.pathname).toBe('/alertas')
   })
 })
 
