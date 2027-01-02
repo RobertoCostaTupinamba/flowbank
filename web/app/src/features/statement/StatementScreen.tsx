@@ -2,6 +2,7 @@ import { Amount, Button, EmptyState, ListRow, TextField } from '@flowbank/shared
 import { formatDateTime } from '@flowbank/shared/format'
 import { formatCents } from '@flowbank/shared/money'
 import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { api } from '../../api'
 import { walletsQuery } from '../../queries'
@@ -23,6 +24,9 @@ export function StatementScreen() {
   const de = validDay(params.get('de'))
   const ate = validDay(params.get('ate'))
   const inverted = de !== undefined && ate !== undefined && de > ate
+  // Campo em que já se digitou ignora o novo defaultValue: reset() o traz de volta ao endereço sem perder o foco.
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => form.current?.reset(), [walletId, de, ate])
   return (
     <>
       <title>Extrato · FlowBank</title>
@@ -30,6 +34,7 @@ export function StatementScreen() {
       <p className="mb-4 text-muted">{wallet?.name}</p>
       {/* Os campos não são controlados para não atrapalhar quem digita a data; o navegador barra a incompleta. */}
       <form
+        ref={form}
         className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
         onSubmit={(event) => {
           event.preventDefault()

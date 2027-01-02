@@ -326,3 +326,19 @@ it('extrato: ano incompleto não filtra', async () => {
   expect(asked).toEqual([])
   expect(router.state.location.search).toBe('?de=2026-12-01')
 })
+
+it('extrato: ao voltar a outra entrada do extrato, os campos acompanham o endereço', async () => {
+  const { router } = open(statement)
+  await wait(10)
+  // O link "Ir para o conteúdo" cria uma entrada a mais sem trocar de tela.
+  await act(() => router.navigate(`${statement}#conteudo`))
+  await filter('2026-12-20', '2026-12-31')
+  await act(() => router.navigate(`${statement}?de=2026-12-20&ate=2026-12-31#conteudo`))
+  await filter('2026-12-21', '2026-12-30')
+  await act(() => router.navigate(-1))
+  await wait(10)
+  expect(period()).toEqual(['2026-12-20', '2026-12-31'])
+  await act(() => router.navigate(-1))
+  await wait(10)
+  expect(period()).toEqual(['', ''])
+})
