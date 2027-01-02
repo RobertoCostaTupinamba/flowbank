@@ -24,7 +24,7 @@ func (h AdminHandler) FindCustomer(ctx context.Context, req adminapi.FindCustome
 	}
 	email, isEmail := credential.NormalizeEmail(q)
 	id, err := uuid.Parse(q)
-	if !isEmail && err != nil {
+	if !isEmail && (err != nil || len(q) != 36) { // uuid.Parse aceita quaisquer dois caracteres em volta do id
 		return nil, web.Invalid(web.Field{Name: "q", Message: "Digite o e-mail completo, o id da pessoa ou o id da carteira."})
 	}
 	var items []adminapi.Customer

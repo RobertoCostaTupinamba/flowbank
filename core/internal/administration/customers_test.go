@@ -143,17 +143,22 @@ func TestFindCustomer(t *testing.T) {
 func TestUnusableText(t *testing.T) {
 	w := start(t)
 	_, rita := w.signIn(t)
+	id := uuid.NewString() // só a forma de 36 caracteres é um id
 
 	for q, message := range map[string]string{
-		"ab":                     "Use de 3 a 254 caracteres.",
-		"   a   ":                "Use de 3 a 254 caracteres.",
-		strings.Repeat("a", 255): "Use de 3 a 254 caracteres.",
-		"a\nb@example.com":       "Retire as quebras de linha e os caracteres especiais invisíveis.",
-		"ana":                    notFindable,
-		"ana@":                   notFindable,
-		"a na@example.com":       notFindable,
-		"12345678-1234":          notFindable,
-		"":                       "", // quem recusa é o código gerado, com a mensagem dele
+		"ab":                            "Use de 3 a 254 caracteres.",
+		"   a   ":                       "Use de 3 a 254 caracteres.",
+		strings.Repeat("a", 255):        "Use de 3 a 254 caracteres.",
+		"a\nb@example.com":              "Retire as quebras de linha e os caracteres especiais invisíveis.",
+		"ana":                           notFindable,
+		"ana@":                          notFindable,
+		"a na@example.com":              notFindable,
+		"12345678-1234":                 notFindable,
+		"x" + id + "x":                  notFindable,
+		"{" + id + "}":                  notFindable,
+		"urn:uuid:" + id:                notFindable,
+		strings.ReplaceAll(id, "-", ""): notFindable,
+		"":                              "", // quem recusa é o código gerado, com a mensagem dele
 	} {
 		a := w.find(t, rita, q)
 		if a.status != http.StatusUnprocessableEntity || a.Code != "validation_failed" || a.Fields["q"] == "" || message != "" && a.Fields["q"] != message {
@@ -287,7 +292,7 @@ func TestLookupEvents(t *testing.T) {
 	w.get(t, token, "/customers/"+rita.ID.String())
 
 	rows, _ := w.Owner.Query(t.Context(), `SELECT coalesce(data->>'subject_user_id', 'nobody') || ' ' || (data->'details')::text
-		FROM outbox_events WHERE data->>'action' = 'customer_viewed' ORDER BY seq`)
+		FROM outbox_events WHERE data->>'action' = 'customer_viewed' ORDER BY id`) // seq só existe depois de publicado
 	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		t.Fatal(err)
@@ -312,7 +317,7 @@ func TestNoEventNoData(t *testing.T) {
 	w := start(t)
 	ana := coretest.Customer(t, w.PG)
 	wallet := coretest.Wallet(t, w.PG, ana.ID)
-	_, rita := w.signIn(t)
+	admin, rita := w.signIn(t)
 	w.exec(t, `CREATE FUNCTION refuse_view() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
 		CREATE TRIGGER refuse_view BEFORE INSERT ON outbox_events FOR EACH ROW
 			WHEN (NEW.data->>'action' = 'customer_viewed') EXECUTE FUNCTION refuse_view()`)
@@ -330,5 +335,9 @@ func TestNoEventNoData(t *testing.T) {
 				t.Errorf("%s: %q left without an event: %s", path, secret, a.raw)
 			}
 		}
+	}
+	// A contagem é da mesma transação do evento: se ele não entra, ela também não.
+	if n := w.count(t, "SELECT count(*) FROM auth_counters WHERE bucket LIKE '%:' || $1", admin.ID.String()); n != 0 {
+		t.Errorf("%d counters, want none: the count outlived its event", n)
 	}
 }
