@@ -14,12 +14,30 @@ export function onSignal(listener: (signal: Signal) => void) {
 // O SessionGate diz aqui se o prazo de inatividade passou: depois dele, pedido nenhum renova a sessão.
 export const deadline = { passed: () => false }
 
+// De quem é a sessão que o SessionGate abriu: quem entrou depois, em outra janela, é outro id.
+export const signedIn: { id?: string } = {}
+
+// A resposta do "Sair" apaga o cookie: senha e código esperam por ela, ou a sessão nova se perderia.
+// Só nesta aba. Cada pedido do "Sair" tem o prazo do cliente, então a espera acaba.
+export const leaving = { done: Promise.resolve<unknown>(undefined) }
+const opensSession = ['/sessions', '/sessions/current/second-factor']
+
+// "Sair" vale para todas as janelas, e o aviso passa entre elas sem gravar nada no navegador.
+const windows = new BroadcastChannel('flowbank.admin.logout')
+// Com `only`, sai apenas a janela daquela pessoa: as outras são de quem entrou depois.
+windows.onmessage = ({ data: only }) => {
+  if (!only || only === signedIn.id) signal('logout')
+}
+export const announceLogout = (only?: string) => windows.postMessage(only ?? null)
+
 let writing = 0
 const finish = (request: Request) => {
   if (request.method !== 'GET') writing--
 }
 api.use({
-  onRequest({ request }) {
+  async onRequest({ request, schemaPath }) {
+    // Antes de contar a escrita: o "Sair" espera as escritas terminarem, e os dois ficariam parados.
+    if (request.method === 'POST' && opensSession.includes(schemaPath)) await leaving.done
     if (deadline.passed()) throw new DOMException('Sessão inativa.', 'AbortError')
     if (request.method !== 'GET') writing++
   },
@@ -29,10 +47,10 @@ api.use({
   onError({ request, schemaPath, error }) {
     finish(request)
     // O 401 do próprio "Sair" é uma saída pedida, sem aviso de sessão encerrada.
-    const leaving = request.method === 'DELETE' && schemaPath === '/sessions/current'
+    const signingOut = request.method === 'DELETE' && schemaPath === '/sessions/current'
     // GET /me é a própria conferência.
     const checking = request.method === 'GET' && schemaPath === '/me'
-    if (codeOf(error) === 'unauthenticated' && !leaving && !checking) signal('unauthenticated')
+    if (codeOf(error) === 'unauthenticated' && !signingOut && !checking) signal('unauthenticated')
   },
 })
 

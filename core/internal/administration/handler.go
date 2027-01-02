@@ -35,22 +35,6 @@ func (AdminHandler) ListDeposits(context.Context, adminapi.ListDepositsRequestOb
 	return nil, web.ErrNotImplemented
 }
 
-func (AdminHandler) ListActions(context.Context, adminapi.ListActionsRequestObject) (adminapi.ListActionsResponseObject, error) {
-	return nil, web.ErrNotImplemented
-}
-
-func (AdminHandler) CreateAction(context.Context, adminapi.CreateActionRequestObject) (adminapi.CreateActionResponseObject, error) {
-	return nil, web.ErrNotImplemented
-}
-
-func (AdminHandler) ConfirmAction(context.Context, adminapi.ConfirmActionRequestObject) (adminapi.ConfirmActionResponseObject, error) {
-	return nil, web.ErrNotImplemented
-}
-
-func (AdminHandler) DenyAction(context.Context, adminapi.DenyActionRequestObject) (adminapi.DenyActionResponseObject, error) {
-	return nil, web.ErrNotImplemented
-}
-
 func (AdminHandler) ListAlerts(context.Context, adminapi.ListAlertsRequestObject) (adminapi.ListAlertsResponseObject, error) {
 	return nil, web.ErrNotImplemented
 }

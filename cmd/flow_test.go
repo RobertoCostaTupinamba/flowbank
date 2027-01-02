@@ -347,8 +347,35 @@ func (f *flow) administrator(t *testing.T) {
 	a.must(t, http.StatusOK, rita, http.MethodPost, "/v1/sessions/current/step-up", "", code(phone.code(t)))
 	a.must(t, http.StatusOK, rita, http.MethodGet, "/v1/me", "", "")
 	a.findsCustomer(t, rita, f.people[0])
+	f.freezeAndUnfreeze(t, a, rita)
 	a.implemented(t, rita)
 	a.login(t, rita, "second_factor")
+}
+
+// freezeAndUnfreeze bloqueia a carteira de Ana e a libera: um administrador pede o desbloqueio e só outro o confirma.
+func (f *flow) freezeAndUnfreeze(t *testing.T, a *flow, rita *customer) {
+	t.Helper()
+	const name = "Lia"
+	_, phone := f.createAdmin(t, "lia@example.com", name, "uma senha bem longa")
+	lia := &customer{name: name, cookies: map[string]string{}}
+	a.login(t, lia, "second_factor")
+	a.must(t, http.StatusOK, lia, http.MethodPost, "/v1/sessions/current/second-factor", "", code(phone.code(t)))
+	a.must(t, http.StatusOK, lia, http.MethodPost, "/v1/sessions/current/step-up", "", code(phone.code(t)))
+
+	ana, bia := f.people[0], f.people[1]
+	from, to := ana.wallets[0], bia.wallets[0]
+	act := func(kind string) reply {
+		return a.must(t, http.StatusCreated, rita, http.MethodPost, "/v1/actions", "",
+			fmt.Sprintf(`{"kind":%q,"wallet_id":%q,"reason":"suspeita de golpe"}`, kind, from))
+	}
+	act("freeze_wallet")
+	if r := f.must(t, http.StatusUnprocessableEntity, ana, http.MethodPost, "/v1/transfers", uuid.NewString(), order(from, to, 500)); r.Code != "wallet_frozen" {
+		t.Fatalf("frozen wallet: got %s, want wallet_frozen", r.raw)
+	}
+	confirm := "/v1/actions/" + act("unfreeze_wallet").ID.String() + "/confirm"
+	a.must(t, http.StatusForbidden, rita, http.MethodPost, confirm, "", "")
+	a.must(t, http.StatusOK, lia, http.MethodPost, confirm, "", "")
+	f.transfer(t, ana, uuid.NewString(), from, to, 500)
 }
 
 // findsCustomer busca who pelo e-mail e abre a ficha, que mostra as carteiras dele com o saldo de cada uma.
@@ -516,9 +543,8 @@ func (f *flow) traced(t *testing.T) {
 var (
 	laterForCustomers = map[string]bool{"lowerDailyLimit": true, "requestReversal": true, "listReversalRequests": true}
 	laterForAdmins    = map[string]bool{
-		"listCustomerTransactions": true, "listDeposits": true, "listActions": true, "createAction": true, "confirmAction": true,
-		"denyAction": true, "listReversalRequests": true, "approveReversal": true, "denyReversal": true, "listAlerts": true,
-		"resolveAlert": true, "getSystemStatus": true,
+		"listCustomerTransactions": true, "listDeposits": true, "listReversalRequests": true, "approveReversal": true,
+		"denyReversal": true, "listAlerts": true, "resolveAlert": true, "getSystemStatus": true,
 	}
 )
 
