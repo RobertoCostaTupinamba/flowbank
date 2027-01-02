@@ -28,7 +28,7 @@ function Screen() {
   const [reason, setReason] = useState('')
   const [done, setDone] = useState('')
   const act = useAct({
-    send: async () => (await api.POST('/actions', { body: { kind: 'freeze_wallet', wallet_id, reason } })).data!,
+    send: async () => (await api.POST('/actions', { body: { kind: 'unfreeze_wallet', wallet_id, reason } })).data!,
     onSuccess: (data) => setDone(`Feito: ${data.status}`),
   })
   return (
