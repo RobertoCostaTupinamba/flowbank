@@ -307,3 +307,69 @@ it('depois de entrar, buscar, abrir a página e sair, o navegador não guarda na
   await h1('Entrar')
   expect([localStorage.length, sessionStorage.length]).toEqual([0, 0])
 })
+
+it('bloquear pela página faz a carteira aparecer bloqueada', async () => {
+  let frozen_at: string | null = null
+  server.use(
+    http.get('*/v1/customers/:userId', () => HttpResponse.json({ ...detail, wallets: [{ ...detail.wallets[0]!, frozen_at }] })),
+    http.post('*/v1/actions', () => {
+      frozen_at = '2026-12-22T15:30:00Z'
+      return HttpResponse.json({ status: 'applied' }, { status: 201 })
+    }),
+  )
+  const app = await page()
+  expect(text()).not.toContain('Bloqueada')
+  await app.user.click(screen.getByRole('button', { name: 'Bloquear Viagem' }))
+  const field = screen.getByLabelText('Motivo')
+  // O diálogo não pode ficar dentro do <span> da linha.
+  expect(field.closest('span')).toBeNull()
+  await app.user.type(field, 'Conta invadida.')
+  await app.user.click(within(field.closest('dialog')!).getByRole('button', { name: 'Bloquear' }))
+  await waitFor(() => expect(text()).toContain('Bloqueada desde 22/12/2026, 12:30'))
+  expect(requests).toHaveLength(2)
+})
+
+it('com duas carteiras, o diálogo diz em qual age e o pedido leva o id dela', async () => {
+  const bodies: unknown[] = []
+  answer(detail)
+  server.use(
+    http.post('*/v1/actions', async ({ request }) => {
+      bodies.push(await request.json())
+      return HttpResponse.json({ status: 'pending' }, { status: 201 })
+    }),
+  )
+  const app = await page()
+  const second = detail.wallets[1]!
+  const button = screen.getByRole('button', { name: 'Pedir desbloqueio Casa' })
+  expect(button.textContent).toBe('Pedir desbloqueio')
+  await app.user.click(button)
+  const dialog = screen.getByRole('dialog')
+  expect(within(dialog).getByText(second.name)).toBeTruthy()
+  expect(within(dialog).getByText(second.id)).toBeTruthy()
+  await app.user.type(within(dialog).getByLabelText('Motivo'), 'Conta conferida.')
+  await app.user.click(within(dialog).getByRole('button', { name: 'Pedir desbloqueio' }))
+  await waitFor(() => expect(bodies).toEqual([{ kind: 'unfreeze_wallet', wallet_id: second.id, reason: 'Conta conferida.' }]))
+})
+
+it('enquanto a sessão é reconferida, o diálogo do motivo some junto com a ficha', async () => {
+  answer(detail)
+  const app = await page()
+  await app.user.click(screen.getByRole('button', { name: 'Bloquear Viagem' }))
+  const field = within(screen.getByRole('dialog')).getByLabelText<HTMLInputElement>('Motivo')
+  await app.user.type(field, 'Conta invadida.')
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  server.use(
+    http.get('*/v1/me', async () => {
+      await held
+      return HttpResponse.json({ id: '019b5170-0a00-7000-8000-000000000001', email: 'admin@exemplo.test', display_name: 'Admin' })
+    }),
+  )
+  // Voltar à aba: outro administrador pode ter entrado neste navegador.
+  await act(async () => void window.dispatchEvent(new Event('focus')))
+  await waitFor(() => expect(field.closest('[hidden]')).not.toBeNull())
+  await act(async () => release())
+  await waitFor(() => expect(field.closest('[hidden]')).toBeNull())
+  expect(field.closest('dialog')!.open).toBe(true)
+  expect(field.value).toBe('Conta invadida.')
+})
