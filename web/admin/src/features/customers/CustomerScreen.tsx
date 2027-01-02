@@ -17,7 +17,7 @@ export function CustomerScreen() {
   // quem entra depois a consultaria, e a consulta é auditada no nome dele.
   const by = (location.state as { by?: string } | null)?.by
   const foreign = !!by && by !== signedIn.id
-  // Entrada sem o id (endereço digitado, a âncora "Ir para o conteúdo"): passa a ser de quem a está vendo.
+  // Toda entrada chega sem o id (link, endereço digitado, âncora): passa a ser de quem a está vendo.
   useEffect(() => {
     if (!by) void navigate(location, { replace: true, state: { by: signedIn.id } })
   }, [by, location, navigate])

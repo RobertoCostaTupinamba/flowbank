@@ -3,7 +3,6 @@ import { fieldsOf } from '@flowbank/shared/problem'
 import { useAttempt } from '@flowbank/shared/useAttempt'
 import { useState } from 'react'
 import { api } from '../../api'
-import { signedIn } from '../auth/session'
 
 export function CustomersScreen() {
   const [q, setQ] = useState('')
@@ -34,13 +33,7 @@ export function CustomersScreen() {
         {!!search.data?.length && (
           <ul className="divide-y divide-brand-soft">
             {search.data.map((customer) => (
-              <ListRow
-                key={customer.id}
-                to={`/clientes/${customer.id}`}
-                state={{ by: signedIn.id }}
-                title={customer.display_name}
-                detail={customer.email}
-              />
+              <ListRow key={customer.id} to={`/clientes/${customer.id}`} title={customer.display_name} detail={customer.email} />
             ))}
           </ul>
         )}

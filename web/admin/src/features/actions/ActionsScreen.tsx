@@ -6,7 +6,6 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../../api'
-import { signedIn } from '../auth/session'
 import type { components } from '../../schema'
 import { currentUser } from '../auth/session'
 import { useAct } from '../auth/useAct'
@@ -153,7 +152,7 @@ function ActionRow({
   const ownerId = owner.data?.[0]?.id
   // Por efeito: quem saiu da tela antes da resposta não é levado à ficha, e uma decisão aberta termina antes.
   useEffect(() => {
-    if (ownerId && !deciding) void navigate(`/clientes/${ownerId}`, { state: { by: signedIn.id } })
+    if (ownerId && !deciding) void navigate(`/clientes/${ownerId}`)
   }, [ownerId, deciding, navigate])
   const own = me === action.requested_by
   const button = (decision: Decision) => (

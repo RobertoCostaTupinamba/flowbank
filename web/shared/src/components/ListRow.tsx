@@ -5,19 +5,7 @@ import { focusRing } from './Button'
 const row = 'flex min-h-14 items-center justify-between gap-3 py-3'
 
 // Item de uma <ul className="divide-y divide-brand-soft">. Com `to`, a linha inteira é o link.
-export function ListRow({
-  to,
-  state,
-  title,
-  detail,
-  end,
-}: {
-  to?: string
-  state?: unknown // vai para o histórico junto com o link
-  title: ReactNode
-  detail?: ReactNode
-  end?: ReactNode
-}) {
+export function ListRow({ to, title, detail, end }: { to?: string; title: ReactNode; detail?: ReactNode; end?: ReactNode }) {
   const content = (
     <>
       <span className="min-w-0 break-words">
@@ -30,7 +18,7 @@ export function ListRow({
   return (
     <li>
       {to ? (
-        <Link to={to} state={state} className={`${row} rounded-md hover:bg-brand-soft ${focusRing}`}>
+        <Link to={to} className={`${row} rounded-md hover:bg-brand-soft ${focusRing}`}>
           {content}
         </Link>
       ) : (
