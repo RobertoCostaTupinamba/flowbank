@@ -26,8 +26,16 @@ const decided = (status: S['AdminAction']['status']) => ({
 })
 
 export const handlers = [
-  http.get('*/v1/actions', () => HttpResponse.json({ items: [action], next_cursor: null })),
-  http.post('*/v1/actions', () => HttpResponse.json(action, { status: 201 })),
+  http.get('*/v1/actions', ({ request }) => {
+    const status = new URL(request.url).searchParams.get('status')
+    return HttpResponse.json({ items: [action].filter((a) => !status || a.status === status), next_cursor: null })
+  }),
+  // O bloqueio vale na hora; o desbloqueio espera outra pessoa. O teste do contrato chama sem corpo.
+  http.post('*/v1/actions', async ({ request }) => {
+    const input = (await request.json().catch(() => null)) as S['ActionInput'] | null
+    const applied = { ...action, kind: 'freeze_wallet', status: 'applied', decided_at: action.requested_at } satisfies S['AdminAction']
+    return HttpResponse.json(input?.kind === 'freeze_wallet' ? applied : action, { status: 201 })
+  }),
   http.post('*/v1/actions/:actionId/confirm', () => HttpResponse.json(decided('applied'))),
   http.post('*/v1/actions/:actionId/deny', () => HttpResponse.json(decided('denied'))),
 ]
