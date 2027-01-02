@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
@@ -60,7 +60,7 @@ const h1 = (name: string) => screen.findByRole('heading', { level: 1, name })
 // O texto que a tela mostra, sem os espaços não separáveis do Intl.
 const text = () => screen.getByRole('main').textContent!.replace(/\s/g, ' ')
 
-function open(path: string, { strict = false } = {}) {
+function open(path: string | { pathname: string; state: unknown }, { strict = false } = {}) {
   // Sem os padrões do admin: as opções que seguram os pedidos e o cache têm de estar na própria tela.
   const client = new QueryClient()
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -372,4 +372,86 @@ it('enquanto a sessão é reconferida, o diálogo do motivo some junto com a fic
   await waitFor(() => expect(field.closest('[hidden]')).toBeNull())
   expect(field.closest('dialog')!.open).toBe(true)
   expect(field.value).toBe('Conta invadida.')
+})
+
+describe('voltar até a ficha que outro administrador abriu', () => {
+  const consulted = () => requests.filter((request) => request === `/v1/customers/${id}`).length
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  const ways: [string, () => Promise<ReturnType<typeof open>>][] = [
+    [
+      'pela busca',
+      async () => {
+        const app = open('/clientes')
+        await search(app, 'ana@exemplo.test')
+        await app.user.click(await screen.findByRole('link', { name: /Ana Fictícia/ }))
+        return app
+      },
+    ],
+    [
+      'por "Ver cliente"',
+      async () => {
+        const app = open('/atos')
+        await app.user.click(await screen.findByRole('button', { name: 'Ver cliente' }))
+        return app
+      },
+    ],
+    ['pelo endereço digitado', async () => open(`/clientes/${id}`)],
+    [
+      'por "Ir para o conteúdo"',
+      async () => {
+        const app = await page()
+        // A âncora cria no histórico uma entrada nova da ficha, sem state.
+        await act(() => app.router.navigate({ hash: 'conteudo' }))
+        return app
+      },
+    ],
+  ]
+
+  it.each(ways)('aberta %s: quem entra depois não a consulta', async (_, reach) => {
+    answer(detail)
+    const app = await reach()
+    await screen.findByText('ana@exemplo.test')
+    await app.user.click(screen.getByRole('link', { name: 'Atos' }))
+    await h1('Atos')
+    await app.user.click(screen.getByRole('button', { name: 'Sair' }))
+    await h1('Entrar')
+
+    server.use(
+      http.get('*/v1/me', () =>
+        HttpResponse.json({ id: '019b5170-0a00-7000-8000-000000000099', email: 'outra@exemplo.test', display_name: 'Outra' }),
+      ),
+    )
+    await app.user.type(screen.getByLabelText('E-mail'), 'outra@exemplo.test')
+    await app.user.type(screen.getByLabelText('Senha'), 'uma senha comprida')
+    await app.user.click(screen.getByRole('button', { name: 'Entrar' }))
+    await app.user.type(await screen.findByLabelText('Código'), '123456')
+    await app.user.click(screen.getByRole('button', { name: 'Continuar' }))
+    await h1('Clientes')
+    requests.length = 0
+
+    // Voltar, passando pela tela "Entrar", até a ficha; e mais um passo, que na âncora é a outra entrada dela.
+    await act(() => app.router.navigate(-2))
+    await settle()
+    expect(consulted()).toBe(0)
+    expect(app.router.state.location.pathname).toBe('/clientes')
+    await act(() => app.router.navigate(-1))
+    await settle()
+    expect(consulted()).toBe(0)
+  })
+
+  it('quem abriu a ficha volta e recarrega como antes', async () => {
+    answer(detail)
+    const app = await page()
+    await app.user.click(screen.getByRole('link', { name: 'Atos' }))
+    await h1('Atos')
+    await act(() => app.router.navigate(-1))
+    await screen.findByText('ana@exemplo.test')
+    expect(consulted()).toBe(2)
+    // F5: a mesma entrada do histórico, em uma página nova.
+    const entry = app.router.state.location
+    cleanup()
+    open(entry)
+    await screen.findByText('ana@exemplo.test')
+    expect(consulted()).toBe(3)
+  })
 })

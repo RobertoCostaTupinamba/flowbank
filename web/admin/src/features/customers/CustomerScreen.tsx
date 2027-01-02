@@ -2,15 +2,27 @@ import { Amount, Button, Card, EmptyState, focusRing, ListRow, ProblemAlert, Ske
 import { formatDate, formatDateTime } from '@flowbank/shared/format'
 import { codeOf } from '@flowbank/shared/problem'
 import { useQuery } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { api } from '../../api'
+import { signedIn } from '../auth/session'
 import { WalletActions } from './WalletActions'
 
 export function CustomerScreen() {
   const id = useParams().userId!
   const [dialogs, setDialogs] = useState<HTMLDivElement | null>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  // O histórico da aba guarda o id do administrador que abriu a ficha (nada do cliente): sem isso, o Voltar de
+  // quem entra depois a consultaria, e a consulta é auditada no nome dele.
+  const by = (location.state as { by?: string } | null)?.by
+  const foreign = !!by && by !== signedIn.id
+  // Toda entrada chega sem o id (link, endereço digitado, âncora): passa a ser de quem a está vendo.
+  useEffect(() => {
+    if (!by) void navigate(location, { replace: true, state: { by: signedIn.id } })
+  }, [by, location, navigate])
   const customer = useQuery({
+    enabled: !foreign,
     queryKey: ['customers', id],
     queryFn: async ({ signal }) => (await api.GET('/customers/{user_id}', { params: { path: { user_id: id } }, signal })).data!,
     gcTime: 0,
@@ -25,6 +37,7 @@ export function CustomerScreen() {
   const missing = ['not_found', 'invalid_request'].includes(codeOf(customer.error) ?? '')
   // Um "Atualizar" que volta "não encontrado" não deixa os dados antigos ao lado da mensagem.
   const data = missing ? undefined : customer.data
+  if (foreign) return <Navigate to="/clientes" replace />
   return (
     <div className="mx-auto flex max-w-md flex-col gap-6">
       <title>Cliente · Administração FlowBank</title>
