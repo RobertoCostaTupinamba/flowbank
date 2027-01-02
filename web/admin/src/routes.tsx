@@ -1,6 +1,6 @@
 // Todas as telas já estão registradas: cada frente edita só a sua pasta em features/.
 import { ErrorScreen, Layout, NotFoundScreen } from '@flowbank/shared/components'
-import type { RouteObject } from 'react-router'
+import { Navigate, type RouteObject } from 'react-router'
 import { AccountScreen } from './features/account/AccountScreen'
 import { ActionsScreen } from './features/actions/ActionsScreen'
 import { AlertsScreen } from './features/alerts/AlertsScreen'
@@ -9,20 +9,13 @@ import { CustomersScreen } from './features/customers/CustomersScreen'
 import { DepositsScreen } from './features/deposits/DepositsScreen'
 import { LoginCodeScreen } from './features/auth/LoginCodeScreen'
 import { LoginScreen } from './features/auth/LoginScreen'
+import { LogoutButton } from './features/auth/LogoutButton'
+import { SessionGate } from './features/auth/SessionGate'
 import { ReversalsScreen } from './features/reversals/ReversalsScreen'
-import { SystemStatusScreen } from './features/system/SystemStatusScreen'
 
 const title = 'Administração FlowBank'
 
-const links = [
-  { to: '/', label: 'Situação' },
-  { to: '/clientes', label: 'Clientes' },
-  { to: '/depositos', label: 'Depósitos' },
-  { to: '/atos', label: 'Atos' },
-  { to: '/estornos', label: 'Estornos' },
-  { to: '/alertas', label: 'Alertas' },
-  { to: '/conta', label: 'Minha conta' },
-]
+const links = [{ to: '/clientes', label: 'Clientes' }]
 
 export const routes: RouteObject[] = [
   {
@@ -35,10 +28,14 @@ export const routes: RouteObject[] = [
     ],
   },
   {
-    element: <Layout name="FlowBank Administração" titleSuffix={title} links={links} />,
+    element: (
+      <SessionGate>
+        <Layout name="FlowBank Administração" titleSuffix={title} links={links} actions={<LogoutButton />} />
+      </SessionGate>
+    ),
     errorElement: <ErrorScreen titleSuffix={title} />,
     children: [
-      { path: '/', element: <SystemStatusScreen /> },
+      { path: '/', element: <Navigate to="/clientes" replace /> },
       { path: '/conta', element: <AccountScreen /> },
       { path: '/clientes', element: <CustomersScreen /> },
       { path: '/clientes/:userId', element: <CustomerScreen /> },

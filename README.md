@@ -74,7 +74,7 @@ Uma porta já está em uso? Troque-a no `.env`. O [.env.example](.env.example) m
 
 A conta e o dinheiro do cliente estão prontos. Ainda faltam:
 
-- **o administrador:** a conta dele existe e o servidor já aceita a entrada, mas as telas dizem "Tela em construção";
+- **o administrador:** já entra, busca um cliente e vê a página dele; os atos e as outras telas ainda não existem;
 - **o estorno e a redução do próprio limite:** respondem "ainda não está disponível" (501);
 - **a auditoria e o risco:** ficam ligados, mas ainda não leem os eventos;
 - **`make verify`, `make demo` e os comandos de conferência da documentação:** ainda não existem;
