@@ -1,0 +1,57 @@
+import { StepUpDialog } from '@flowbank/shared/components'
+import { codeOf } from '@flowbank/shared/problem'
+import { useAttempt } from '@flowbank/shared/useAttempt'
+import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
+import { api } from '../../api'
+
+const stop = (event: SyntheticEvent) => event.stopPropagation()
+// Em objeto: os tipos do React só declaram estes dois no <dialog>, mas o evento sobe por qualquer elemento.
+const keepInside = { onClose: stop, onCancel: stop }
+
+// Envio de um ato que pode exigir o código de confirmação.
+export function useAct<T>({ send, onSuccess }: { send: () => Promise<T>; onSuccess: (data: T) => void }): {
+  run: () => void // envia; se faltar código, pede e envia de novo
+  busy: boolean
+  error: unknown // nunca é step_up_required
+  reset: () => void
+  dialog: ReactNode // quem usa desenha na tela
+} {
+  const [asking, setAsking] = useState(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => void (mounted.current = false)
+  }, [])
+  const attempt = useAttempt({
+    send,
+    onSuccess,
+    onError: (error) => {
+      if (codeOf(error) === 'step_up_required') setAsking(true)
+    },
+  })
+  const close = () => setAsking(false)
+  return {
+    run: attempt.mutate,
+    busy: attempt.isPending,
+    error: codeOf(attempt.error) === 'step_up_required' ? null : attempt.error,
+    reset: attempt.reset,
+    dialog: (
+      // Pelo portal, o React leva `close` e `cancel` até um <Dialog> de fora, que fecharia junto.
+      <div className="contents" {...keepInside}>
+        <StepUpDialog
+          open={asking}
+          onSubmit={(code) => api.POST('/sessions/current/step-up', { body: { code } })}
+          // Um reenvio por confirmação: se o servidor pedir o código de novo, a pessoa é perguntada de novo.
+          onSuccess={() => {
+            close()
+            // A tela pode ter saído enquanto o código era conferido: sem ela, o ato não é mais pedido.
+            if (mounted.current) attempt.mutate()
+          }}
+          onCancel={close}
+          // Quem encerra sessão é o SessionGate.
+          onUnauthenticated={close}
+        />
+      </div>
+    ),
+  }
+}
