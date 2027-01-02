@@ -1,4 +1,4 @@
-import { QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { QueryClientProvider, useQuery, type QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -27,6 +27,8 @@ afterAll(() => server.close())
 const ENDED = 'Sua sessão terminou. Entre de novo para continuar.'
 const h1 = (name: string) => screen.findByRole('heading', { level: 1, name })
 const shown = (node: Element) => node.isConnected && !node.closest('[hidden]')
+// A limpeza é um efeito do React e pode rodar depois de o "Entrar" já estar na tela.
+const cleared = (app: { client: QueryClient }) => waitFor(() => expect(app.client.getQueryCache().getAll()).toEqual([]))
 
 function open(path: string, table = routes) {
   const client = createQueryClient()
@@ -176,7 +178,7 @@ describe('portão da sessão', () => {
     await act(() => api.GET('/deposits').catch(() => {}))
     await h1('Entrar')
     expect(screen.getByRole('alert').textContent).toBe(ENDED)
-    expect(app.client.getQueryCache().getAll()).toEqual([])
+    await cleared(app)
   })
 
   it('um 401 de passagem, na troca do token, não encerra a sessão', async () => {
@@ -227,7 +229,7 @@ describe('portão da sessão', () => {
     await act(() => api.GET('/deposits').catch(() => {}))
     await h1('Entrar')
     expect(screen.getByRole('alert').textContent).toBe(ENDED)
-    expect(app.client.getQueryCache().getAll()).toEqual([])
+    await cleared(app)
     expect(requests).toEqual(['GET /v1/deposits', 'GET /v1/me', 'GET /v1/me'])
   })
 
@@ -356,7 +358,7 @@ describe('inatividade', () => {
   async function ended(app: Awaited<ReturnType<typeof inside>>) {
     await h1('Entrar')
     expect(screen.getByRole('alert').textContent).toBe(ENDED)
-    expect(app.client.getQueryCache().getAll()).toEqual([])
+    await cleared(app)
     expect(requests).toEqual([])
   }
 
@@ -426,7 +428,7 @@ describe('sair', () => {
     await app.user.click(screen.getByRole('button', { name: 'Sair' }))
     await h1('Entrar')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(app.client.getQueryCache().getAll()).toEqual([])
+    await cleared(app)
     expect(requests).toEqual(['DELETE /v1/sessions/current', ...(status === 401 ? ['GET /v1/me', 'GET /v1/me'] : [])])
   })
 
@@ -435,7 +437,7 @@ describe('sair', () => {
     const app = await logout()
     await h1('Entrar')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(app.client.getQueryCache().getAll()).toEqual([])
+    await cleared(app)
     expect(requests).toEqual(['DELETE /v1/sessions/current', 'GET /v1/me', 'DELETE /v1/sessions/current'])
   })
 
