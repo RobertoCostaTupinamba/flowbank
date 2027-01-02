@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { api } from '../../api'
+import { WalletActions } from './WalletActions'
 
 export function CustomerScreen() {
   const id = useParams().userId!
@@ -63,6 +64,7 @@ export function CustomerScreen() {
                       <>
                         <span className="block break-all font-mono">{wallet.id}</span>
                         {wallet.frozen_at && <span className="block">Bloqueada desde {formatDateTime(wallet.frozen_at)}</span>}
+                        <WalletActions wallet={wallet} onChanged={() => void customer.refetch()} />
                       </>
                     }
                     end={<Amount cents={wallet.balance_cents} />}

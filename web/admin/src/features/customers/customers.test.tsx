@@ -307,3 +307,24 @@ it('depois de entrar, buscar, abrir a página e sair, o navegador não guarda na
   await h1('Entrar')
   expect([localStorage.length, sessionStorage.length]).toEqual([0, 0])
 })
+
+it('bloquear pela página faz a carteira aparecer bloqueada', async () => {
+  let frozen_at: string | null = null
+  server.use(
+    http.get('*/v1/customers/:userId', () => HttpResponse.json({ ...detail, wallets: [{ ...detail.wallets[0]!, frozen_at }] })),
+    http.post('*/v1/actions', () => {
+      frozen_at = '2026-12-22T15:30:00Z'
+      return HttpResponse.json({ status: 'applied' }, { status: 201 })
+    }),
+  )
+  const app = await page()
+  expect(text()).not.toContain('Bloqueada')
+  await app.user.click(screen.getByRole('button', { name: 'Bloquear' }))
+  const field = screen.getByLabelText('Motivo')
+  // O texto do diálogo não pode ficar dentro do <span> da linha.
+  expect(field.closest('dialog')!.parentElement).toBe(document.body)
+  await app.user.type(field, 'Conta invadida.')
+  await app.user.click(within(field.closest('dialog')!).getByRole('button', { name: 'Bloquear' }))
+  await waitFor(() => expect(text()).toContain('Bloqueada desde 22/12/2026, 12:30'))
+  expect(requests).toHaveLength(2)
+})
