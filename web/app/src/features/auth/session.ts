@@ -12,6 +12,9 @@ export type Signal =
 // A pessoa tocou em "Sair" e a resposta está a caminho: um 401 agora não é a sessão que acabou sozinha.
 export const leaving = { current: false }
 
+// Quantas vezes alguém entrou nesta aba: a resposta de um pedido anterior não vale para a sessão nova.
+export const entries = { current: 0 }
+
 const listeners = new Set<(signal: Signal) => void>()
 export const signal = (value: Signal) => listeners.forEach((listener) => listener(value))
 export function onSignal(listener: (signal: Signal) => void) {
@@ -33,6 +36,8 @@ api.use({
   },
   onResponse({ request, schemaPath }) {
     finish(request)
+    // Só resposta de sucesso chega aqui. Cadastrar também já abre a sessão.
+    if (request.method === 'POST' && (schemaPath === '/sessions' || schemaPath === '/users')) entries.current++
     if (!isMe(request, schemaPath)) signal('response')
   },
   onError({ request, schemaPath, error }) {

@@ -36,7 +36,7 @@ function watch() {
   }
 }
 // Segura a resposta até o teste soltar.
-function held(method: 'get' | 'post', path: string, response: () => Response) {
+function held(method: 'get' | 'post' | 'delete', path: string, response: () => Response) {
   let release!: () => void
   const gate = new Promise<void>((resolve) => (release = resolve))
   let calls = 0
@@ -64,6 +64,12 @@ async function home() {
   const app = open('/')
   await screen.findByText(/Bruno Fictício/)
   return app
+}
+
+async function login({ user }: Pick<ReturnType<typeof open>, 'user'>) {
+  await user.type(screen.getByLabelText('E-mail'), 'ana@exemplo.test')
+  await user.type(screen.getByLabelText('Senha'), 'uma senha comprida')
+  await user.click(screen.getByRole('button', { name: 'Entrar' }))
 }
 
 describe('sessão que acabou', () => {
@@ -538,12 +544,6 @@ describe('por que a tela "Entrar" apareceu', () => {
     await h1('Entrar')
     return app
   }
-  async function login({ user }: Pick<ReturnType<typeof open>, 'user'>) {
-    await user.type(screen.getByLabelText('E-mail'), 'ana@exemplo.test')
-    await user.type(screen.getByLabelText('Senha'), 'uma senha comprida')
-    await user.click(screen.getByRole('button', { name: 'Entrar' }))
-  }
-
   it('a sessão acabou com a tela aberta: diz, sem nada da pessoa', async () => {
     await expired()
     expect(notice()).toBe(NOTICE)
@@ -634,5 +634,100 @@ describe('por que a tela "Entrar" apareceu', () => {
     open('/')
     await h1('Entrar')
     expect(notice()).toBeUndefined()
+  })
+})
+
+describe('"Sair" com a resposta a caminho', () => {
+  const done = () => new HttpResponse(null, { status: 204 })
+  const title = () => screen.queryByRole('heading', { level: 1 })?.textContent
+  const marker = () => localStorage.getItem('flowbank.user')
+  async function leaveSlowly(response: () => Response = done) {
+    const app = await home()
+    const logout = held('delete', '/sessions/current', response)
+    await app.user.click(screen.getByRole('button', { name: 'Sair' }))
+    await waitFor(() => expect(logout.calls()).toBe(1))
+    return { ...app, logout }
+  }
+  type Slow = Awaited<ReturnType<typeof leaveSlowly>>
+  // Como o Voltar do navegador depois de entrar: a área protegida sai da tela, com o botão.
+  const goOut = ({ router }: Slow) => act(() => router.navigate('/entrar'))
+  // Solta a resposta e espera o botão acabar, para nada sobrar para o teste seguinte.
+  async function answer({ logout }: Slow) {
+    await logout.release()
+    await waitFor(() => expect(leaving.current).toBe(false))
+    await pause()
+  }
+  async function register({ router, user }: Slow) {
+    await act(() => router.navigate('/cadastro'))
+    await user.type(screen.getByLabelText('E-mail'), 'ana@exemplo.test')
+    await user.type(screen.getByLabelText('Seu nome'), 'Ana Fictícia')
+    await user.type(screen.getByLabelText('Senha'), 'uma senha comprida')
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }))
+  }
+
+  it.each([
+    ['entrou', login],
+    ['se cadastrou', register],
+  ])('quem %s de novo antes da resposta continua dentro', async (_, enter) => {
+    const app = await leaveSlowly()
+    await goOut(app)
+    await enter(app)
+    await screen.findByText(/Bruno Fictício/)
+    await answer(app)
+    expect(title()).toBe('Visão geral')
+    expect(marker()).toBe(me.id)
+  })
+
+  it('o DELETE recusado não é repetido contra quem entrou de novo', async () => {
+    const app = await leaveSlowly(unauthenticated)
+    await goOut(app)
+    await login(app)
+    await screen.findByText(/Bruno Fictício/)
+    await answer(app)
+    expect(app.logout.calls()).toBe(1)
+    expect(title()).toBe('Visão geral')
+  })
+
+  it('outra pessoa entrou em outra aba: a sessão e o marcador dela ficam', async () => {
+    const app = await leaveSlowly(unauthenticated)
+    await goOut(app)
+    localStorage.setItem('flowbank.user', bia.id)
+    server.use(http.get('*/v1/me', () => HttpResponse.json(bia)))
+    await answer(app)
+    expect(app.logout.calls()).toBe(1)
+    expect(marker()).toBe(bia.id)
+  })
+
+  it('trocar de tela dentro da área protegida não perde a saída', async () => {
+    const app = await leaveSlowly()
+    await act(() => app.router.navigate('/carteiras'))
+    await answer(app)
+    await h1('Entrar')
+    expect(marker()).toBeNull()
+  })
+
+  it('quem foi para uma tela sem sessão e voltou antes da resposta sai do mesmo jeito', async () => {
+    const app = await leaveSlowly()
+    await goOut(app)
+    await act(() => app.router.navigate('/'))
+    await screen.findByText(/Bruno Fictício/)
+    await answer(app)
+    await h1('Entrar')
+    expect(marker()).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('quem ficou fora também saiu: nada guardado, e a volta não fala em sessão encerrada', async () => {
+    const app = await leaveSlowly()
+    await goOut(app)
+    await answer(app)
+    expect(marker()).toBeNull()
+    expect(app.client.getQueryCache().getAll()).toEqual([])
+    app.unmount()
+    server.use(problem('get', '/me', 401, 'unauthenticated'))
+    open('/')
+    await h1('Entrar')
+    await pause()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

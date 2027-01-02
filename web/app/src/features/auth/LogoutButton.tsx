@@ -1,9 +1,11 @@
 import { focusRing, ProblemAlert } from '@flowbank/shared/components'
 import { ApiProblem } from '@flowbank/shared/problem'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../../api'
 import { codeOf } from './problems'
-import { currentUser, leaving, signal } from './session'
+import { rememberedUser, rememberUser } from './rememberUser'
+import { currentUser, entries, leaving, signal } from './session'
 
 const unauthenticated = (error: unknown) => {
   if (codeOf(error) !== 'unauthenticated') throw error
@@ -11,6 +13,7 @@ const unauthenticated = (error: unknown) => {
 }
 
 export function LogoutButton() {
+  const queryClient = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<unknown>(null)
 
@@ -18,11 +21,15 @@ export function LogoutButton() {
     setBusy(true)
     setProblem(null)
     leaving.current = true
+    const entry = entries.current
+    const owner = rememberedUser()
+    // Alguém entrou enquanto a resposta vinha, aqui ou em outra aba: a saída era da sessão anterior.
+    const replaced = () => entries.current !== entry || ![owner, null].includes(rememberedUser())
     try {
       await api.DELETE('/sessions/current').catch(async (error: unknown) => {
         unauthenticated(error)
         // O token pode ter mudado no meio do caminho: se a sessão ainda vale, o DELETE é repetido.
-        if (await currentUser().then(() => true, unauthenticated)) await api.DELETE('/sessions/current')
+        if ((await currentUser().then(() => true, unauthenticated)) && !replaced()) await api.DELETE('/sessions/current')
       })
     } catch (error) {
       // Só o DELETE repetido chega aqui com 401: se a sessão acabou mesmo, o SessionGate leva ao login.
@@ -35,8 +42,12 @@ export function LogoutButton() {
       leaving.current = false
       return
     }
-    signal('logout')
     leaving.current = false
+    if (replaced()) return
+    signal('logout')
+    // O botão pode ter saído da tela, e sem o SessionGate ninguém ouve o aviso: a limpeza não depende dele.
+    queryClient.clear()
+    rememberUser(null)
   }
 
   return (
