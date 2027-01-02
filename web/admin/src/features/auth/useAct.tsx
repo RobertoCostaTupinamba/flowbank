@@ -31,9 +31,18 @@ export function useAct<T>({ send, onSuccess }: { send: () => Promise<T>; onSucce
       if (codeOf(error) === 'step_up_required') setAsking(true)
     },
   })
+  // Quem envia fica desabilitado durante o envio e o navegador lhe tira o foco, antes de o diálogo do código
+  // abrir: ao fechar, ele não teria para onde voltar.
+  const sender = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!asking && !attempt.isPending) sender.current?.focus()
+  }, [asking, attempt.isPending])
   const close = () => setAsking(false)
   return {
-    run: attempt.mutate,
+    run: () => {
+      sender.current = document.activeElement as HTMLElement | null
+      attempt.mutate()
+    },
     busy: attempt.isPending,
     error: codeOf(attempt.error) === 'step_up_required' ? null : attempt.error,
     reset: attempt.reset,
