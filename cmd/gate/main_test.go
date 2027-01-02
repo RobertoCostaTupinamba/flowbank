@@ -204,7 +204,8 @@ func TestLimitMakesTheNextOneWait(t *testing.T) {
 
 func TestStopFinishesWhatIsInProgress(t *testing.T) {
 	to, conns := behind(t)
-	g := start(t, to, 2, wait)
+	// Prazo menor que o de wantEnd: uma discagem da volta abaixo, aceita depois do stop, segura o gate por ele inteiro.
+	g := start(t, to, 2, wait/2)
 	client := g.dial(t)
 	server := next(t, conns)
 	send(t, client, "pedido")
