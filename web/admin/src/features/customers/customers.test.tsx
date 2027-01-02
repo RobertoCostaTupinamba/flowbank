@@ -319,7 +319,7 @@ it('bloquear pela página faz a carteira aparecer bloqueada', async () => {
   )
   const app = await page()
   expect(text()).not.toContain('Bloqueada')
-  await app.user.click(screen.getByRole('button', { name: 'Bloquear' }))
+  await app.user.click(screen.getByRole('button', { name: 'Bloquear Viagem' }))
   const field = screen.getByLabelText('Motivo')
   // O texto do diálogo não pode ficar dentro do <span> da linha.
   expect(field.closest('dialog')!.parentElement).toBe(document.body)
@@ -327,4 +327,26 @@ it('bloquear pela página faz a carteira aparecer bloqueada', async () => {
   await app.user.click(within(field.closest('dialog')!).getByRole('button', { name: 'Bloquear' }))
   await waitFor(() => expect(text()).toContain('Bloqueada desde 22/12/2026, 12:30'))
   expect(requests).toHaveLength(2)
+})
+
+it('com duas carteiras, o diálogo diz em qual age e o pedido leva o id dela', async () => {
+  const bodies: unknown[] = []
+  answer(detail)
+  server.use(
+    http.post('*/v1/actions', async ({ request }) => {
+      bodies.push(await request.json())
+      return HttpResponse.json({ status: 'pending' }, { status: 201 })
+    }),
+  )
+  const app = await page()
+  const second = detail.wallets[1]!
+  const button = screen.getByRole('button', { name: 'Pedir desbloqueio Casa' })
+  expect(button.textContent).toBe('Pedir desbloqueio')
+  await app.user.click(button)
+  const dialog = screen.getByRole('dialog')
+  expect(within(dialog).getByText(second.name)).toBeTruthy()
+  expect(within(dialog).getByText(second.id)).toBeTruthy()
+  await app.user.type(within(dialog).getByLabelText('Motivo'), 'Conta conferida.')
+  await app.user.click(within(dialog).getByRole('button', { name: 'Pedir desbloqueio' }))
+  await waitFor(() => expect(bodies).toEqual([{ kind: 'unfreeze_wallet', wallet_id: second.id, reason: 'Conta conferida.' }]))
 })
