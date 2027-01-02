@@ -280,6 +280,25 @@ describe('decidir', () => {
     expect(calls).toHaveLength(1)
   })
 
+  it('"Carregar mais" logo depois de decidir não cancela o refazer da lista', async () => {
+    answer(() => page([item(1)], 'mais'))
+    const app = open()
+    const dialog = await ask(app, 1, 'Confirmar')
+    let release = () => {}
+    server.use(
+      http.get('*/v1/actions', async ({ request }) => {
+        if (new URL(request.url).searchParams.get('cursor')) return page([item(2)])
+        await new Promise<void>((resolve) => (release = resolve))
+        return page([])
+      }),
+    )
+    await press(app, dialog, 'Confirmar')
+    await waitFor(() => expect(lists).toHaveLength(2))
+    await app.user.click(screen.getByRole('button', { name: /^Carrega/ }))
+    await act(async () => release())
+    expect(await screen.findByRole('heading', { name: 'Nenhum pedido aguardando.' })).toBeTruthy()
+  })
+
   it('outra recusa fica no diálogo, sem repetir o envio, e não passa para o próximo', async () => {
     answer(() => page([item(1), item(2)]))
     decide('confirm', () => problem(403, 'second_person_required', 'Outro administrador precisa confirmar este pedido.'))
@@ -292,6 +311,35 @@ describe('decidir', () => {
     await press(app, dialog, 'Voltar')
     expect(within(await ask(app, 2, 'Recusar')).queryByRole('alert')).toBeNull()
   })
+})
+
+// Segura a resposta da busca de cliente até a função devolvida ser chamada.
+function slowLookup() {
+  let release = () => {}
+  server.use(
+    http.get('*/v1/customers', async () => {
+      await new Promise<void>((resolve) => (release = resolve))
+      return HttpResponse.json({
+        items: [{ id: uuid(1), email: 'a@exemplo.test', display_name: 'A', created_at: '2026-12-20T12:00:00Z' }],
+      })
+    }),
+  )
+  return () => release()
+}
+
+it('confirmar sem código recente pede o código; cancelar volta ao pedido, sem erro e sem repetir', async () => {
+  answer(() => page([item(1)]))
+  decide('confirm', () => problem(403, 'step_up_required', 'Confirme sua identidade.'))
+  const app = open()
+  const dialog = await ask(app, 1, 'Confirmar')
+  await press(app, dialog, 'Confirmar')
+  const code = await screen.findByRole('dialog', { name: 'Confirme sua identidade' })
+  await press(app, code, 'Cancelar')
+  expect(screen.queryByRole('dialog', { name: 'Confirme sua identidade' })).toBeNull()
+  expect(screen.getByRole('dialog', { name: 'Confirmar pedido' })).toBe(dialog)
+  expect(within(dialog).queryByRole('alert')).toBeNull()
+  expect(disabled(dialog, 'Confirmar')).toBe(false)
+  expect(calls).toEqual([`POST /v1/actions/${uuid(101)}/confirm`])
 })
 
 describe('Ver cliente', () => {
@@ -332,15 +380,7 @@ describe('Ver cliente', () => {
 
   it('quem saiu da fila antes da resposta não é levado à ficha', async () => {
     answer(() => page([item(1)]))
-    let release = () => {}
-    server.use(
-      http.get('*/v1/customers', async () => {
-        await new Promise<void>((resolve) => (release = resolve))
-        return HttpResponse.json({
-          items: [{ id: uuid(1), email: 'a@exemplo.test', display_name: 'A', created_at: '2026-12-20T12:00:00Z' }],
-        })
-      }),
-    )
+    const release = slowLookup()
     const app = open()
     await app.user.click(within(await row(1)).getByRole('button', { name: 'Ver cliente' }))
     await waitFor(() => expect(calls).toHaveLength(1))
@@ -348,6 +388,20 @@ describe('Ver cliente', () => {
     await act(async () => release())
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
     expect(app.router.state.location.pathname).toBe('/alertas')
+  })
+
+  it('a resposta que chega no meio de uma decisão espera o diálogo fechar', async () => {
+    answer(() => page([item(1), item(2)]))
+    const release = slowLookup()
+    const app = open()
+    await app.user.click(within(await row(1)).getByRole('button', { name: 'Ver cliente' }))
+    const dialog = await ask(app, 2, 'Confirmar')
+    await act(async () => release())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(app.router.state.location.pathname).toBe('/atos')
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    await press(app, dialog, 'Voltar')
+    await screen.findByRole('heading', { level: 1, name: 'Cliente' })
   })
 })
 

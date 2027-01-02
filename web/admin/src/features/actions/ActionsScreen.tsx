@@ -97,11 +97,12 @@ export function ActionsScreen() {
       {!!items?.length && (
         <ul className="divide-y divide-brand-soft">
           {items.map((action) => (
-            <ActionRow key={action.id} action={action} me={me.data?.id} onDecide={(decision) => ask(action, decision)} />
+            <ActionRow key={action.id} action={action} me={me.data?.id} deciding={!!asked} onDecide={(decision) => ask(action, decision)} />
           ))}
         </ul>
       )}
-      <LoadMore hasMore={list.hasNextPage} loading={list.isFetchingNextPage} onLoadMore={() => void list.fetchNextPage()} />
+      {/* Qualquer busca em curso: pedir a próxima página cancelaria o refazer da lista depois de uma decisão. */}
+      <LoadMore hasMore={list.hasNextPage} loading={list.isFetching} onLoadMore={() => void list.fetchNextPage()} />
       <Dialog
         open={!!asked}
         title={asked ? decisions[asked.decision].title : ''}
@@ -130,17 +131,27 @@ export function ActionsScreen() {
   )
 }
 
-function ActionRow({ action, me, onDecide }: { action: Action; me: string | undefined; onDecide: (decision: Decision) => void }) {
+function ActionRow({
+  action,
+  me,
+  deciding,
+  onDecide,
+}: {
+  action: Action
+  me: string | undefined
+  deciding: boolean
+  onDecide: (decision: Decision) => void
+}) {
   const navigate = useNavigate()
   // Sem useQuery: a consulta do cliente é auditada e só sai pelo clique.
   const owner = useAttempt({
     send: async () => (await api.GET('/customers', { params: { query: { q: action.wallet_id! } } })).data!.items,
   })
   const ownerId = owner.data?.[0]?.id
-  // Por efeito: quem saiu da tela antes da resposta não é levado à ficha.
+  // Por efeito: quem saiu da tela antes da resposta não é levado à ficha, e uma decisão aberta termina antes.
   useEffect(() => {
-    if (ownerId) void navigate(`/clientes/${ownerId}`)
-  }, [ownerId, navigate])
+    if (ownerId && !deciding) void navigate(`/clientes/${ownerId}`)
+  }, [ownerId, deciding, navigate])
   const own = me === action.requested_by
   const button = (decision: Decision) => (
     <Button variant={decision === 'confirm' ? 'primary' : 'secondary'} onClick={() => onDecide(decision)}>
